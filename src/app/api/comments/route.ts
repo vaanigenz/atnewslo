@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSupabaseAdmin } from "@/lib/supabase";
+import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/security";
 
 const CommentSchema = z.object({
   articleId: z.string().min(1),
@@ -27,6 +28,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const rl = checkRateLimit(`comments-post:${getClientIp(req)}`, 12, 60_000);
+  if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
   try {
     const parsed = CommentSchema.parse(await req.json());
     const admin = getSupabaseAdmin();

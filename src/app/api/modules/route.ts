@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSupabaseAdmin } from "@/lib/supabase";
+import { requireEditorOrAdmin } from "@/lib/security";
 
 const ConfigSchema = z.object({
   kind: z.literal("config"),
@@ -74,6 +75,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const denied = await requireEditorOrAdmin(req);
+  if (denied) return denied;
   try {
     const raw = await req.json();
     const admin = getSupabaseAdmin();
@@ -156,6 +159,8 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const denied = await requireEditorOrAdmin(req);
+  if (denied) return denied;
   const { searchParams } = new URL(req.url);
   const table = searchParams.get("table");
   const id = searchParams.get("id");

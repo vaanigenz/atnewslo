@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSupabaseAdmin } from "@/lib/supabase";
+import { requireEditorOrAdmin } from "@/lib/security";
 
 const PushSchema = z.object({
   title: z.string().min(3).max(90),
@@ -19,6 +20,8 @@ function isQuietHoursIST(): boolean {
  * Enforces max 4 notifications/day and 10 PM–7 AM IST quiet hours unless breaking override is checked.
  */
 export async function POST(req: NextRequest) {
+  const denied = await requireEditorOrAdmin(req);
+  if (denied) return denied;
   try {
     const payload = PushSchema.parse(await req.json());
     const admin = getSupabaseAdmin();

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { generateBilingualNewsDraft } from "@/lib/gemini";
+import { checkRateLimit, getClientIp, rateLimitResponse, requireEditorOrAdmin } from "@/lib/security";
 
 interface ParsedItem {
   title: string;
@@ -105,6 +106,12 @@ export async function GET(req: NextRequest) {
 
   if (!secretOk && !isManual) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!secretOk && isManual) {
+    const denied = await requireEditorOrAdmin(req);
+    if (denied) return denied;
+    const rl = checkRateLimit(`cron-manual:${getClientIp(req)}`, 3, 10 * 60_000);
+    if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
   }
 
   const admin = getSupabaseAdmin();

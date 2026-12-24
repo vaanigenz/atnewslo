@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSupabaseAdmin } from "@/lib/supabase";
+import { checkRateLimit, getClientIp, rateLimitResponse, requireEditorOrAdmin } from "@/lib/security";
 import { mapDbRowToArticle } from "@/lib/articles-repo";
 import { SAMPLE_ARTICLES, SAMPLE_PENDING_DRAFTS } from "@/lib/demo-data";
 
@@ -55,7 +56,13 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ ok: true, source: fallback ? "sample" : "supabase", article: fallback });
     }
 
-    let query = admin.from("articles").select("*").order("created_at", { ascending: false }).limit(50);
+    const limit = Math.min(50, Math.max(1, Number(searchParams.get("limit") || 30)));
+    const offset = Math.max(0, Number(searchParams.get("offset") || 0));
+    let query = admin
+      .from("articles")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .range(offset, offset + limit - 1);
     if (status === "published") query = query.eq("status", "published");
     else if (status === "queue") query = query.in("status", ["draft", "submitted", "l1_verified", "l2_verified"]);
 
@@ -68,6 +75,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const rl = checkRateLimit(`articles-post:${getClientIp(req)}`, 10, 10 * 60_000);
+  if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
   try {
     const body = CreateSchema.parse(await req.json());
     const admin = getSupabaseAdmin();
@@ -116,6 +125,8 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
+  const denied = await requireEditorOrAdmin(req);
+  if (denied) return denied;
   try {
     const body = ReviewSchema.parse(await req.json());
     const admin = getSupabaseAdmin();
