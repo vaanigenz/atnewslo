@@ -788,10 +788,10 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
 
     return (
       <article className="w-full h-full bg-[var(--surface)] flex flex-col overflow-hidden">
-        {/* TOP 44%: Photo (or branded fallback) + Signature atn.co/ID Stamp */}
+        {/* TOP 48%: Photo (or branded fallback) + Signature atn.co/ID Stamp */}
         <div
           onClick={() => a.imageUrl && !(isSensitive && !isRevealed) && setZoomArticle(a)}
-          className={`relative h-[44%] w-full bg-[#062356] shrink-0 ${a.imageUrl && !(isSensitive && !isRevealed) ? "cursor-zoom-in" : ""}`}
+          className={`relative h-[48%] w-full bg-[#062356] shrink-0 ${a.imageUrl && !(isSensitive && !isRevealed) ? "cursor-zoom-in" : ""}`}
         >
           {a.imageUrl ? (
             <img
@@ -859,9 +859,20 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
             <h2 className={`font-display font-semibold leading-[1.3] tracking-tight text-[var(--ink)] ${largeFont ? "text-[20px]" : "text-[18px]"}`}>
               {title}
             </h2>
-            <p className={`text-[var(--ink-secondary)] leading-[1.6] ${largeFont ? "text-[15.5px]" : "text-[14px]"}`}>
+            <p className={`text-[var(--ink-secondary)] leading-[1.6] ${largeFont ? "text-[16px]" : "text-[14.5px]"}`}>
               {summary}
             </p>
+            {a.sourceUrl && (
+              <a
+                href={a.sourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-no-flip
+                className="inline-flex items-center gap-1 mt-1 px-3 py-1 rounded-full text-[11px] font-semibold bg-[var(--surface-raised)] text-[#062356] dark:text-[#FFD000] border border-[var(--hairline-strong)] pressable"
+              >
+                {lang === "te" ? "పూర్తి వార్త చదవండి" : "Read full story"} ↗
+              </a>
+            )}
           </div>
 
           <div className="space-y-2 shrink-0">

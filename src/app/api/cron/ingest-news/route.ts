@@ -31,10 +31,12 @@ export const maxDuration = 60;
 /**
  * Automated 6h cron & manual CMS ingest endpoint.
  *
- * Editorial Policy on auto-publish vs draft:
- *  - BOTH `partner_rss` (The Hindu, News18 Telugu, NDTV) and `official_govt` (PIB) items enter
- *    `status = "submitted"` so human L1/L2/L3 editors review attribution, Telugu accuracy,
- *    and Sensitivity Guard before anything goes live. We intentionally NEVER bypass L2/L3.
+ * Editorial Policy on auto-publish vs manual review:
+ *  - Trusted `official_govt` / `partner_rss` items that are NON-local (`state`, `national`, `international`)
+ *    AND `sensitivity_flag === "normal"` auto-publish (`status = "published"`) with source credit & link-out.
+ *  - ALL Markapur hyperlocal items (`scope === "local"`), ALL citizen reporter submissions, and ANY
+ *    sensitive flag (`politics_election`, `crime_legal`, `health_medical`, `pocso_restricted`, `sensitive_blur`)
+ *    ALWAYS enter `status = "submitted"` for human L1/L2/L3 review in `/admin`.
  */
 export async function GET(req: NextRequest) {
   const auth = req.headers.get("authorization");
@@ -99,6 +101,8 @@ export async function GET(req: NextRequest) {
   }
 
   let inserted = 0;
+  let autoPublished = 0;
+  let queuedForReview = 0;
   let skipped = 0;
   let withPhoto = 0;
   let aiDrafted = 0;
@@ -150,6 +154,12 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    const shouldAutoPublish =
+      scope !== "local" &&
+      sensitivityFlag === "normal" &&
+      (item.sourceType === "official_govt" || item.sourceType === "partner_rss");
+    const nowIso = new Date().toISOString();
+
     const { error } = await admin.from("articles").insert({
       slug: makeSlug(titleEn),
       short_code: makeShortCode(),
@@ -169,13 +179,17 @@ export async function GET(req: NextRequest) {
       author_name: "AT@NewsLo Wire",
       author_verified: true,
       sensitivity_flag: sensitivityFlag,
-      status: "submitted"
+      status: shouldAutoPublish ? "published" : "submitted",
+      published_at: shouldAutoPublish ? nowIso : null,
+      l3_published_at: shouldAutoPublish ? nowIso : null
     });
 
     if (error) {
       skipped++;
     } else {
       inserted++;
+      if (shouldAutoPublish) autoPublished++;
+      else queuedForReview++;
       if (item.imageUrl) withPhoto++;
       if (item.link) existingUrls.add(item.link);
       if (titleKey) existingTitles.add(titleKey);
@@ -187,10 +201,12 @@ export async function GET(req: NextRequest) {
     timestamp: new Date().toISOString(),
     fetched: fetched.length,
     inserted,
+    autoPublished,
+    queuedForReview,
     aiDrafted,
     withPhoto,
     skipped,
     sourceErrors,
-    note: "All partner_rss & official_govt items enter status='submitted' for human L1-L3 editorial approval."
+    note: "Non-local normal wire items auto-publish; all Markapur local and sensitive items wait in /admin."
   });
 }
