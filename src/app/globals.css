@@ -1,20 +1,20 @@
 @import "tailwindcss";
 
 :root {
-  /* AT@NewsLo Editorial Ink & Paper Ramp */
-  --ink: #0F172A;
-  --ink-secondary: #475569;
-  --ink-muted: #64748B;
+  /* AT@NewsLo Editorial Ink & Paper Ramp (Synced 1:1 with Mobile App) */
+  --ink: #111827;
+  --ink-secondary: #374151;
+  --ink-muted: #5B6472;
   --navy: #062356;
   --gold: #FFD000;
-  --gold-ink: #8A6A00;
-  --paper: #F5F6F8;
+  --gold-ink: #A67300;
+  --paper: #FAF9F6;
   --surface: #FFFFFF;
-  --surface-raised: #F8FAFC;
-  --hairline: rgba(15, 23, 42, 0.08);
-  --hairline-strong: rgba(15, 23, 42, 0.14);
+  --surface-raised: #F2F0EA;
+  --hairline: rgba(17, 24, 39, 0.08);
+  --hairline-strong: rgba(17, 24, 39, 0.14);
   --verified: #15803D;
-  --danger: #DC2626;
+  --danger: #B91C1C;
   --signal: #D9531E;
 
   /* Motion Tokens (emil-design-eng) */

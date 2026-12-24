@@ -83,6 +83,8 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
   const [magOpen, setMagOpen] = useState<string | null>(null);
   const [activeReel, setActiveReel] = useState<string | null>(null);
   const [marketsExpanded, setMarketsExpanded] = useState(false);
+  const [liveCricket, setLiveCricket] = useState<{ en: string; te: string } | null>(null);
+  const [liveBanners, setLiveBanners] = useState<Banner[]>(SAMPLE_BANNERS);
 
   const toastTimerRef = useRef<number | null>(null);
 
@@ -111,6 +113,38 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
       })
       .catch(() => {});
   }, [selectedMandal]);
+
+  // Sync live Supabase 004 modules (cricket ticker + sponsor banners) identically with Mobile App
+  useEffect(() => {
+    fetch("/api/modules")
+      .then((r) => r.json())
+      .then((d) => {
+        if (!d?.ok) return;
+        if (d.config?.live_cricket_en) {
+          setLiveCricket({
+            en: d.config.live_cricket_en,
+            te: d.config.live_cricket_te || d.config.live_cricket_en
+          });
+        }
+        if (Array.isArray(d.banners) && d.banners.length > 0) {
+          setLiveBanners(
+            d.banners.map((b: { id: string; kind: string; sponsor_name?: string; title_en: string; title_te: string; subtitle_en?: string; subtitle_te?: string; cta_label?: string }) => ({
+              id: b.id,
+              kind: b.kind === "wish" || b.kind === "festival" ? "wish" : "ad",
+              sponsor: b.sponsor_name || "Local Sponsor",
+              titleEn: b.title_en,
+              titleTe: b.title_te,
+              subtitleEn: b.subtitle_en || "",
+              subtitleTe: b.subtitle_te || "",
+              ctaLabel: b.cta_label || "Share on WhatsApp",
+              ctaUrl: `https://wa.me/?text=${encodeURIComponent(b.title_en)}`,
+              accent: "#062356"
+            }))
+          );
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const showToast = (msg: string, opts?: { undoLabel?: string; onUndo?: () => void }) => {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
@@ -175,15 +209,15 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
     let bIdx = 0;
     filteredArticles.forEach((art, idx) => {
       out.push({ kind: "article", id: art.id, data: art });
-      if ((idx + 1) % 2 === 0 && bIdx < SAMPLE_BANNERS.length) {
-        const b = SAMPLE_BANNERS[bIdx++];
+      if ((idx + 1) % 2 === 0 && bIdx < liveBanners.length) {
+        const b = liveBanners[bIdx++];
         out.push({ kind: "banner", id: `banner-${b.id}`, data: b });
       }
     });
     out.push({ kind: "invite", id: "invite-card" });
     out.push({ kind: "end", id: "end-card" });
     return out;
-  }, [filteredArticles]);
+  }, [filteredArticles, liveBanners]);
 
   const unreadCount = Math.max(0, filteredArticles.length - Math.min(filteredArticles.length, Math.max(0, activeIndex)));
 
@@ -575,8 +609,9 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
               <span>{idx + 1} / {flipDeck.length}</span>
             </div>
 
-            <div className="border-t border-[var(--hairline)] pt-2 pb-1 flex items-center justify-between">
-              <div className="flex items-center gap-1">
+            {/* Symmetric 3-Column Action Bar — WhatsApp mathematically dead center (matches Mobile App) */}
+            <div className="border-t border-[var(--hairline)] pt-2 pb-1 flex items-center">
+              <div className="flex-1 flex items-center justify-start gap-0.5">
                 <button
                   onClick={() => toggleLike(a.id)}
                   className={`inline-flex items-center gap-1 text-xs font-medium px-2 py-1.5 rounded-lg tap-pop tabular ${isLiked ? "text-[#062356] dark:text-[#FFD000]" : "text-[var(--ink-muted)] hover-surface"}`}
@@ -593,17 +628,19 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
                 </button>
               </div>
 
-              <button
-                onClick={() => setShareArticle(a)}
-                className="-mt-4 flex flex-col items-center pressable"
-                aria-label="Share card"
-              >
-                <span className="w-11 h-11 rounded-full bg-[#25D366] text-white flex items-center justify-center shadow-md ring-4 ring-[var(--surface)]">
-                  <MessageCircle className="w-5 h-5 fill-white" />
-                </span>
-              </button>
+              <div className="w-14 flex items-center justify-center shrink-0">
+                <button
+                  onClick={() => setShareArticle(a)}
+                  className="-mt-4 flex flex-col items-center pressable"
+                  aria-label="Share card"
+                >
+                  <span className="w-11 h-11 rounded-full bg-[#15803D] text-white flex items-center justify-center shadow-md ring-4 ring-[var(--surface)]">
+                    <MessageCircle className="w-5 h-5 fill-white" />
+                  </span>
+                </button>
+              </div>
 
-              <div className="flex items-center gap-0.5">
+              <div className="flex-1 flex items-center justify-end gap-0">
                 <button
                   onClick={() => setCommentArticle(a)}
                   className="inline-flex items-center gap-1 text-xs font-medium px-1.5 py-1.5 rounded-lg text-[var(--ink-muted)] hover-surface tap-pop tabular"
@@ -706,32 +743,44 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
 
                 <div className="flex items-center gap-1">
                   <button
+                    onClick={() => setFactCheckOpen(true)}
+                    className="p-2 rounded-lg text-[#062356] dark:text-[#FFD000] hover-surface pressable"
+                    aria-label="Verify screenshot"
+                  >
+                    <ShieldCheck className="w-[19px] h-[19px]" strokeWidth={1.7} />
+                  </button>
+                  <button
                     onClick={() => setSearchOpen(true)}
                     className="p-2 rounded-lg text-[var(--ink-secondary)] hover-surface pressable"
                     aria-label="Search news"
                   >
                     <Search className="w-[18px] h-[18px]" strokeWidth={1.6} />
                   </button>
-                  <Link
-                    href="/reporter"
-                    className="w-8 h-8 rounded-lg bg-[#062356] text-[#FFD000] flex items-center justify-center pressable"
-                    aria-label="Submit report"
+                  <button
+                    onClick={() => toggleLang(lang === "en" ? "te" : "en")}
+                    className="min-w-[34px] h-7 px-2 rounded-full border border-[var(--hairline-strong)] bg-[var(--surface-raised)] text-[11px] font-bold text-[var(--ink)] pressable"
+                    aria-label="Switch language"
                   >
-                    <Plus className="w-4 h-4" strokeWidth={2.25} />
-                  </Link>
+                    {lang === "en" ? "తె" : "EN"}
+                  </button>
                 </div>
               </div>
 
-              {/* Subtle Live Ticker (only on Home & Flip) */}
+              {/* Light Editorial Live Ticker Ribbon (Synced 1:1 with Mobile App) */}
               {(tab === "home" || tab === "flip") && (
-                <div className="bg-[#062356] text-white text-[11px] flex items-center overflow-hidden h-7">
-                  <span className="px-2.5 h-full flex items-center bg-[#FFD000] text-[#062356] font-semibold text-[10px] shrink-0">
+                <div className="bg-[var(--surface-raised)] border-t border-[var(--hairline)] text-[var(--ink-secondary)] text-[12px] flex items-center overflow-hidden h-8 px-3 gap-2.5">
+                  <span className="inline-flex items-center gap-1.5 text-[#B91C1C] dark:text-[#F87171] font-bold text-[11px] shrink-0">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#B91C1C] dark:bg-[#F87171]" />
                     Live
                   </span>
+                  <span className="w-px h-3 bg-[var(--hairline-strong)] shrink-0" />
                   <div className="overflow-hidden flex-1">
                     <div className="animate-marquee gap-10 pr-10">
-                      {[...SAMPLE_TICKER, { id: "cr", textEn: `Cricket: ${SAMPLE_CRICKET.score} (${SAMPLE_CRICKET.status})`, textTe: `క్రికెట్: ${SAMPLE_CRICKET.score}` }, ...SAMPLE_TICKER].map((t, i) => (
-                        <span key={`${t.id}-${i}`} className="whitespace-nowrap opacity-95">{lang === "te" ? t.textTe : t.textEn}</span>
+                      {[
+                        ...(liveCricket ? [{ id: "cr-live", textEn: liveCricket.en, textTe: liveCricket.te }] : [{ id: "cr", textEn: `Cricket: ${SAMPLE_CRICKET.score} (${SAMPLE_CRICKET.status})`, textTe: `క్రికెట్: ${SAMPLE_CRICKET.score}` }]),
+                        ...SAMPLE_TICKER
+                      ].map((t, i) => (
+                        <span key={`${t.id}-${i}`} className="whitespace-nowrap">{lang === "te" ? t.textTe : t.textEn}</span>
                       ))}
                     </div>
                   </div>
@@ -875,21 +924,19 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
                   )}
                 </section>
 
-                {/* 4. SINGLE Fact-Check Action Card (Signature trust tool) */}
+                {/* 4. Warm Gold-Tinted Fact-Check Strip (Synced 1:1 with Mobile App) */}
                 <button
                   onClick={() => setFactCheckOpen(true)}
-                  className="w-full rounded-xl bg-[var(--surface)] border border-[var(--hairline)] p-4 flex items-center justify-between gap-3 text-left hover-surface pressable"
+                  className="w-full rounded-2xl bg-[#FFF8DB] dark:bg-[#FFD000]/10 border border-[#A67300]/25 dark:border-[#FFD000]/30 p-3.5 flex items-center justify-between gap-3 text-left pressable"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-9 h-9 rounded-lg bg-[#062356] text-[#FFD000] flex items-center justify-center shrink-0">
-                      <ShieldCheck className="w-5 h-5" strokeWidth={1.75} />
-                    </span>
+                    <ShieldCheck className="w-5 h-5 text-[#A67300] dark:text-[#FFD000] shrink-0" strokeWidth={2} />
                     <div className="min-w-0">
-                      <div className="text-sm font-semibold">Verify a news screenshot</div>
-                      <div className="text-xs text-[var(--ink-muted)] truncate">Enter any atn.co/ID printed on a card</div>
+                      <div className="text-[13px] font-bold text-[var(--ink)]">Verify a news screenshot</div>
+                      <div className="text-xs text-[var(--ink-muted)] truncate">Check any atn.co/ID printed on a story card</div>
                     </div>
                   </div>
-                  <ChevronRight className="w-4 h-4 text-[var(--ink-muted)] shrink-0" />
+                  <ChevronRight className="w-4 h-4 text-[var(--ink-secondary)] shrink-0" />
                 </button>
 
                 {/* 5. News Reels Preview Strip */}
