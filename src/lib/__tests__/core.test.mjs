@@ -10,6 +10,7 @@ const {
 } = require("../../../.test-dist/rss-parser.js");
 const {
   canTransitionStatus,
+  isAuthorizedEditorRole,
   isValidMandalId,
   headlineSimilarity
 } = require("../../../.test-dist/editorial-guards.js");
@@ -103,4 +104,22 @@ test("headlineSimilarity catches duplicate reporter headlines and ignores unrela
   );
   assert.ok(dup >= 0.42, `Expected duplicate score >= 0.42, got ${dup}`);
   assert.ok(diff < 0.2, `Expected unrelated score < 0.2, got ${diff}`);
+});
+
+test("isAuthorizedEditorRole permits only editorial/admin roles", () => {
+  assert.equal(isAuthorizedEditorRole("admin"), true);
+  assert.equal(isAuthorizedEditorRole("chief_editor"), true);
+  assert.equal(isAuthorizedEditorRole("senior_editor"), true);
+  assert.equal(isAuthorizedEditorRole("sub_editor"), true);
+  assert.equal(isAuthorizedEditorRole("reporter"), false);
+  assert.equal(isAuthorizedEditorRole("reader"), false);
+  assert.equal(isAuthorizedEditorRole(null), false);
+  assert.equal(isAuthorizedEditorRole(undefined), false);
+});
+
+test("canTransitionStatus blocks sensitive_blur and health_medical bypasses", () => {
+  assert.equal(canTransitionStatus("submitted", "published", "sensitive_blur").allowed, false);
+  assert.equal(canTransitionStatus("l1_verified", "published", "health_medical").allowed, false);
+  assert.equal(canTransitionStatus("l2_verified", "published", "sensitive_blur").allowed, true);
+  assert.equal(canTransitionStatus("submitted", "rejected", "crime_legal").allowed, true);
 });

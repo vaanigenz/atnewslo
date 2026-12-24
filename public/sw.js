@@ -1,6 +1,7 @@
-// ATNewslo lightweight PWA service worker — offline shell & news cache
-const CACHE_NAME = "atnewslo-v1";
+// AT@NewsLo lightweight PWA service worker — offline shell & news cache
+const CACHE_NAME = "atnewslo-v2";
 const STATIC_ASSETS = ["/", "/manifest.json", "/brand/symbol.svg", "/brand/app-icon.svg"];
+const NO_CACHE_PREFIXES = ["/api/", "/admin", "/reporter", "/login"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -21,7 +22,7 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
-  if (url.pathname.startsWith("/api/")) return;
+  if (NO_CACHE_PREFIXES.some((p) => url.pathname.startsWith(p))) return;
 
   event.respondWith(
     fetch(event.request)
@@ -39,7 +40,7 @@ self.addEventListener("fetch", (event) => {
 self.addEventListener("push", (event) => {
   const data = event.data ? event.data.json() : {};
   event.waitUntil(
-    self.registration.showNotification(data.title || "ATNewslo", {
+    self.registration.showNotification(data.title || "AT@NewsLo", {
       body: data.body || "New verified update from your mandal.",
       icon: "/brand/app-icon.svg",
       badge: "/brand/symbol.svg",

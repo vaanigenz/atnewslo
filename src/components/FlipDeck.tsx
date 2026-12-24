@@ -42,6 +42,14 @@ export function FlipDeck<T>({
   const dragYRef = useRef(0);
   const pullDistRef = useRef(0);
   const wheelLockRef = useRef(0);
+  const stepTimerRef = useRef<number | null>(null);
+  const isAnimatingRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      if (stepTimerRef.current !== null) window.clearTimeout(stepTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -54,21 +62,45 @@ export function FlipDeck<T>({
   const stepTo = useCallback(
     (next: number) => {
       const clamped = Math.max(0, Math.min(items.length - 1, next));
-      if (trackRef.current) {
-        trackRef.current.style.transition = reducedMotion
-          ? "none"
-          : "transform 260ms cubic-bezier(0.23, 1, 0.32, 1)";
-        trackRef.current.style.transform = `translate3d(0, ${(activeIndex - clamped) * 100}%, 0)`;
+      if (clamped === activeIndex) {
+        if (trackRef.current) {
+          trackRef.current.style.transition = reducedMotion
+            ? "none"
+            : "transform 220ms cubic-bezier(0.23, 1, 0.32, 1)";
+          trackRef.current.style.transform = "translate3d(0, 0px, 0)";
+        }
+        return;
       }
-      if (clamped !== activeIndex) {
+
+      if (stepTimerRef.current !== null) {
+        window.clearTimeout(stepTimerRef.current);
+        stepTimerRef.current = null;
+      }
+
+      if (reducedMotion || !trackRef.current) {
         onIndexChange(clamped);
+        return;
       }
+
+      isAnimatingRef.current = true;
+      trackRef.current.style.transition = "transform 260ms cubic-bezier(0.23, 1, 0.32, 1)";
+      trackRef.current.style.transform = `translate3d(0, ${(activeIndex - clamped) * 100}%, 0)`;
+      stepTimerRef.current = window.setTimeout(() => {
+        stepTimerRef.current = null;
+        isAnimatingRef.current = false;
+        onIndexChange(clamped);
+      }, 260);
     },
     [activeIndex, items.length, onIndexChange, reducedMotion]
   );
 
-  // Reset track offset cleanly after index settles
+  // Reset track offset cleanly after index settles (and cancel any pending transition)
   useEffect(() => {
+    if (stepTimerRef.current !== null) {
+      window.clearTimeout(stepTimerRef.current);
+      stepTimerRef.current = null;
+    }
+    isAnimatingRef.current = false;
     if (!trackRef.current) return;
     trackRef.current.style.transition = "none";
     trackRef.current.style.transform = "translate3d(0, 0px, 0)";
@@ -101,7 +133,7 @@ export function FlipDeck<T>({
   };
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (pointerIdRef.current !== null || isInteractive(e.target)) return;
+    if (isAnimatingRef.current || pointerIdRef.current !== null || isInteractive(e.target)) return;
     if (e.button !== 0 && e.pointerType === "mouse") return;
     pointerIdRef.current = e.pointerId;
     startYRef.current = e.clientY;

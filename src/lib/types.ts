@@ -71,6 +71,7 @@ export interface Article {
   isBreaking?: boolean;
   views: number;
   likes: number;
+  dislikes?: number;
   shares: number;
   commentsCount?: number;
   publishedAt: string;

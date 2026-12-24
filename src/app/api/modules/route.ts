@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSupabaseAdmin } from "@/lib/supabase";
-import { requireEditorOrAdmin } from "@/lib/security";
-import { DEFAULT_DISTRICT_ID } from "@/lib/editorial-guards";
+import { getAuthenticatedUser, requireEditorOrAdmin } from "@/lib/security";
+import { DEFAULT_DISTRICT_ID, isAuthorizedEditorRole, isValidMandalId } from "@/lib/editorial-guards";
 
 const ConfigSchema = z.object({
   kind: z.literal("config"),
@@ -55,20 +55,41 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "Supabase service key not configured." }, { status: 503 });
   }
 
-  const districtId = req.nextUrl.searchParams.get("districtId") || DEFAULT_DISTRICT_ID;
-  const startOfDay = new Date();
-  startOfDay.setUTCHours(0, 0, 0, 0);
+  const rawDistrict = (req.nextUrl.searchParams.get("districtId") || DEFAULT_DISTRICT_ID).trim();
+  if (!isValidMandalId(rawDistrict) || rawDistrict === "all") {
+    return NextResponse.json({ ok: false, error: "Invalid districtId" }, { status: 400 });
+  }
+  const districtId = rawDistrict;
 
-  const [cfg, jobs, events, banners, polls, mandi, tokenCount, pushToday] = await Promise.all([
+  const authHeader = req.headers.get("authorization") || "";
+  const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  const authUser = token ? await getAuthenticatedUser(req) : null;
+  const isPrivileged = Boolean(
+    (token && process.env.CRON_SECRET && token === process.env.CRON_SECRET) ||
+      isAuthorizedEditorRole(authUser?.role)
+  );
+
+  const [cfg, jobs, events, banners, polls, mandi] = await Promise.all([
     admin.from("app_config").select("*").eq("id", 1).maybeSingle(),
     admin.from("jobs").select("*").eq("district_id", districtId).order("created_at", { ascending: false }).limit(20),
     admin.from("events").select("*").eq("district_id", districtId).order("event_date", { ascending: true }).limit(20),
     admin.from("banners").select("*").order("created_at", { ascending: false }).limit(15),
     admin.from("polls").select("*").eq("is_active", true).order("created_at", { ascending: false }).limit(5),
-    admin.from("mandi_prices").select("*").eq("district_id", districtId).order("updated_at", { ascending: false }).limit(10),
-    admin.from("push_tokens").select("id", { count: "exact", head: true }).eq("alerts_enabled", true),
-    admin.from("push_logs").select("id", { count: "exact", head: true }).gte("sent_at", startOfDay.toISOString())
+    admin.from("mandi_prices").select("*").eq("district_id", districtId).order("updated_at", { ascending: false }).limit(10)
   ]);
+
+  let pushTokenCount: number | undefined;
+  let pushSentToday: number | undefined;
+  if (isPrivileged) {
+    const startOfDay = new Date();
+    startOfDay.setUTCHours(0, 0, 0, 0);
+    const [tokenCount, pushToday] = await Promise.all([
+      admin.from("push_tokens").select("id", { count: "exact", head: true }).eq("alerts_enabled", true),
+      admin.from("push_logs").select("id", { count: "exact", head: true }).gte("sent_at", startOfDay.toISOString())
+    ]);
+    pushTokenCount = tokenCount.count || 0;
+    pushSentToday = pushToday.count || 0;
+  }
 
   return NextResponse.json({
     ok: true,
@@ -79,8 +100,7 @@ export async function GET(req: NextRequest) {
     banners: banners.data || [],
     polls: polls.data || [],
     mandiPrices: mandi.error ? [] : mandi.data || [],
-    pushTokenCount: tokenCount.count || 0,
-    pushSentToday: pushToday.count || 0
+    ...(isPrivileged ? { pushTokenCount, pushSentToday } : {})
   });
 }
 
@@ -180,7 +200,10 @@ export async function DELETE(req: NextRequest) {
   const admin = getSupabaseAdmin();
   if (!admin) return NextResponse.json({ ok: false, error: "Supabase service key not configured." }, { status: 503 });
 
-  const { error } = await admin.from(table).delete().eq("id", id);
+  const { data, error } = await admin.from(table).delete().eq("id", id).select("id");
   if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
-  return NextResponse.json({ ok: true });
+  if (!data || data.length === 0) {
+    return NextResponse.json({ ok: false, error: "Item not found" }, { status: 404 });
+  }
+  return NextResponse.json({ ok: true, deletedId: data[0].id });
 }

@@ -2,7 +2,7 @@
   "name": "atnewslo",
   "version": "1.0.0",
   "private": true,
-  "description": "ATNewslo — No Spin. Real Truth. Hyperlocal short-news platform for Markapur District, Andhra Pradesh & Telangana.",
+  "description": "AT@NewsLo — No Spin. Real Truth. Hyperlocal short-news platform for Markapur District, Andhra Pradesh & Telangana.",
   "scripts": {
     "dev": "next dev",
     "build": "next build",

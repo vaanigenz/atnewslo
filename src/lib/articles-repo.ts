@@ -89,6 +89,7 @@ export function mapDbRowToArticle(row: DbArticleRow): Article {
     isBreaking: Boolean(row.is_breaking),
     views: row.views_count || 0,
     likes: row.likes_count || 0,
+    dislikes: row.dislikes_count || 0,
     shares: row.shares_count || 0,
     publishedAt: relativeTime(row.published_at || row.created_at)
   };

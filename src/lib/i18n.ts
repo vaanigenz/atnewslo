@@ -47,7 +47,21 @@ export const UI_COPY = {
     summaryEn: "60-Word Summary (English)",
     summaryTe: "60-Word Summary (Telugu, optional or AI-generated)",
     liveMandi: "Live rates",
-    sampleMandi: "Sample rates"
+    sampleMandi: "Sample rates",
+    editionDigest: "Edition digest",
+    pullDownUpdate: "Pull down to update",
+    startReading: "Start reading",
+    dailyThought: "Daily Thought (Sample)",
+    shareOnWhatsapp: "Share on WhatsApp",
+    dailyQuiz: "Daily Quiz (Sample)",
+    correct: "Correct! ",
+    goodTry: "Good try. ",
+    quizExplain: "15 mandals in Markapuram division + 6 in Kanigiri division = 21 total.",
+    community: "Community",
+    inviteBody: "Share AT@NewsLo with neighbors across all 21 mandals so verified local updates reach everyone first.",
+    inviteWhatsapp: "Invite on WhatsApp",
+    flipToFinish: "Flip up to finish",
+    caughtUpBody: "Every verified story in this edition has been read. Return to the digest or switch scope."
   },
   te: {
     allNews: "అన్ని వార్తలు",
@@ -95,7 +109,21 @@ export const UI_COPY = {
     summaryEn: "60 పదాల సారాంశం (ఇంగ్లీష్)",
     summaryTe: "60 పదాల సారాంశం (తెలుగు - ఐచ్ఛికం లేదా AI)",
     liveMandi: "తాజా ధరలు",
-    sampleMandi: "నమూనా ధరలు"
+    sampleMandi: "నమూనా ధరలు",
+    editionDigest: "ప్రధాన వార్తల సారాంశం",
+    pullDownUpdate: "అప్‌డేట్ కోసం కిందకు లాగండి",
+    startReading: "చదవడం ప్రారంభించండి",
+    dailyThought: "నేటి సూక్తి (నమూనా)",
+    shareOnWhatsapp: "వాట్సాప్‌లో షేర్ చేయండి",
+    dailyQuiz: "నేటి క్విజ్ (నమూనా)",
+    correct: "సరైన సమాధానం! ",
+    goodTry: "మంచి ప్రయత్నం. ",
+    quizExplain: "మార్కాపురం డివిజన్‌లో 15 + కనిగిరి డివిజన్‌లో 6 = మొత్తం 21 మండలాలు.",
+    community: "సమాజం",
+    inviteBody: "21 మండలాల్లోని మీ స్నేహితులతో AT@NewsLo పంచుకోండి; ధృవీకరించబడిన స్థానిక వార్తలు అందరికీ చేరతాయి.",
+    inviteWhatsapp: "వాట్సాప్‌లో ఆహ్వానించండి",
+    flipToFinish: "ముగించడానికి పైకి స్వైప్ చేయండి",
+    caughtUpBody: "ఈ ఎడిషన్‌లోని అన్ని ధృవీకరించబడిన వార్తలు పూర్తయ్యాయి. మొదటికి వెళ్లండి లేదా విభాగాన్ని మార్చండి."
   }
 } as const;
 

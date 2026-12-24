@@ -57,6 +57,12 @@ export async function GET(req: NextRequest) {
   const status = searchParams.get("status") || "published";
   const shortCode = searchParams.get("shortCode")?.trim().toLowerCase().replace(/^atn\.co\//, "");
 
+  // Protect non-published drafts (including crime_legal / pocso_restricted submissions)
+  if (!shortCode && status !== "published") {
+    const denied = await requireEditorOrAdmin(req);
+    if (denied) return denied;
+  }
+
   const admin = getSupabaseAdmin();
   if (!admin) {
     if (shortCode) {
@@ -168,6 +174,7 @@ export async function PATCH(req: NextRequest) {
   if (denied) return denied;
   try {
     const body = ReviewSchema.parse(await req.json());
+    const authUser = await getAuthenticatedUser(req);
     const admin = getSupabaseAdmin();
     if (!admin) {
       return NextResponse.json({ ok: true, storedInDb: false, status: body.toStatus });
@@ -192,22 +199,31 @@ export async function PATCH(req: NextRequest) {
 
     const now = new Date().toISOString();
     const patch: Record<string, string | null> = { status: body.toStatus, updated_at: now };
-    if (body.toStatus === "l1_verified") patch.l1_verified_at = now;
-    if (body.toStatus === "l2_verified") patch.l2_verified_at = now;
+    if (body.toStatus === "l1_verified") {
+      patch.l1_verified_at = now;
+      if (authUser?.userId) patch.l1_reviewer_id = authUser.userId;
+    }
+    if (body.toStatus === "l2_verified") {
+      patch.l2_verified_at = now;
+      if (authUser?.userId) patch.l2_reviewer_id = authUser.userId;
+    }
     if (body.toStatus === "published") {
       patch.l3_published_at = now;
       patch.published_at = now;
+      if (authUser?.userId) patch.l3_reviewer_id = authUser.userId;
     }
 
     const { error: updErr } = await admin.from("articles").update(patch).eq("id", body.id);
     if (updErr) return NextResponse.json({ ok: false, error: updErr.message }, { status: 400 });
 
+    const actorLabel = authUser?.fullName || authUser?.email || body.actorName || "Editorial CMS";
     await admin.from("editorial_audit_logs").insert({
       article_id: body.id,
+      actor_id: authUser?.userId || null,
       action: body.toStatus,
       from_status: existing.status,
       to_status: body.toStatus,
-      note: body.note || `Updated by ${body.actorName || "Editorial CMS"}`
+      note: body.note || `Updated by ${actorLabel}`
     });
 
     return NextResponse.json({ ok: true, storedInDb: true, status: body.toStatus });

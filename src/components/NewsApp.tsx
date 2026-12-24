@@ -295,9 +295,18 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
     });
   };
 
+  const postReaction = (articleId: string, kind: "like" | "unlike" | "dislike" | "undislike") => {
+    fetch("/api/articles/react", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ articleId, kind })
+    }).catch(() => {});
+  };
+
   const toggleLike = (id: string) => {
-    const already = likedIds.includes(id);
-    const nextLikes = already ? likedIds.filter((x) => x !== id) : [...likedIds, id];
+    const alreadyLiked = likedIds.includes(id);
+    const wasDisliked = dislikedIds.includes(id);
+    const nextLikes = alreadyLiked ? likedIds.filter((x) => x !== id) : [...likedIds, id];
     const nextDislikes = dislikedIds.filter((x) => x !== id);
     setLikedIds(nextLikes);
     setDislikedIds(nextDislikes);
@@ -305,17 +314,27 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
       localStorage.setItem("at_likes", JSON.stringify(nextLikes));
       localStorage.setItem("at_dislikes", JSON.stringify(nextDislikes));
     } catch {}
-    setArticles((p) => p.map((a) => (a.id === id ? { ...a, likes: Math.max(0, a.likes + (already ? -1 : 1)) } : a)));
-    fetch("/api/articles/react", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ articleId: id, kind: already ? "unlike" : "like" })
-    }).catch(() => {});
+    setArticles((p) =>
+      p.map((a) =>
+        a.id === id
+          ? {
+              ...a,
+              likes: Math.max(0, a.likes + (alreadyLiked ? -1 : 1)),
+              dislikes: wasDisliked ? Math.max(0, (a.dislikes || 0) - 1) : a.dislikes || 0
+            }
+          : a
+      )
+    );
+    postReaction(id, alreadyLiked ? "unlike" : "like");
+    if (!alreadyLiked && wasDisliked) {
+      postReaction(id, "undislike");
+    }
   };
 
   const toggleDislike = (id: string) => {
-    const already = dislikedIds.includes(id);
-    const nextDislikes = already ? dislikedIds.filter((x) => x !== id) : [...dislikedIds, id];
+    const alreadyDisliked = dislikedIds.includes(id);
+    const wasLiked = likedIds.includes(id);
+    const nextDislikes = alreadyDisliked ? dislikedIds.filter((x) => x !== id) : [...dislikedIds, id];
     const nextLikes = likedIds.filter((x) => x !== id);
     setDislikedIds(nextDislikes);
     setLikedIds(nextLikes);
@@ -323,11 +342,21 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
       localStorage.setItem("at_dislikes", JSON.stringify(nextDislikes));
       localStorage.setItem("at_likes", JSON.stringify(nextLikes));
     } catch {}
-    fetch("/api/articles/react", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ articleId: id, kind: already ? "undislike" : "dislike" })
-    }).catch(() => {});
+    setArticles((p) =>
+      p.map((a) =>
+        a.id === id
+          ? {
+              ...a,
+              likes: wasLiked ? Math.max(0, a.likes - 1) : a.likes,
+              dislikes: Math.max(0, (a.dislikes || 0) + (alreadyDisliked ? -1 : 1))
+            }
+          : a
+      )
+    );
+    postReaction(id, alreadyDisliked ? "undislike" : "dislike");
+    if (!alreadyDisliked && wasLiked) {
+      postReaction(id, "unlike");
+    }
   };
 
   const handleVotePoll = (pollId: string, optionId: string) => {
@@ -504,7 +533,7 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
 
           <div className="space-y-4 my-auto">
             <div>
-              <p className="text-xs text-slate-300">Edition digest</p>
+              <p className="text-xs text-slate-300">{t(lang, "editionDigest")}</p>
               <h2 className="font-display font-semibold text-2xl leading-snug mt-1 tracking-tight">
                 {lang === "te" ? "ఈ ముఖ్య వార్తలు చదివారా?" : "Top verified stories right now"}
               </h2>
@@ -536,13 +565,13 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
           </div>
 
           <div className="flex items-center justify-between text-xs text-slate-300 pt-2">
-            <span>Pull down to update</span>
+            <span>{t(lang, "pullDownUpdate")}</span>
             <button
               data-no-flip
               onClick={() => setActiveIndex(1)}
               className="font-medium text-[#FFD000] inline-flex items-center gap-1 pressable"
             >
-              Start reading <ChevronRight className="w-4 h-4" />
+              {t(lang, "startReading")} <ChevronRight className="w-4 h-4" />
             </button>
           </div>
         </section>
@@ -558,7 +587,7 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
         <section className="w-full h-full bg-[#062356] text-white flex flex-col justify-between p-6 text-center">
           <div className="flex items-center justify-between">
             <WatermarkBadge />
-            <span className="text-[11px] font-semibold text-[#FFD000]">Daily Thought (Sample)</span>
+            <span className="text-[11px] font-semibold text-[#FFD000]">{t(lang, "dailyThought")}</span>
           </div>
           <div className="space-y-4 my-auto px-2">
             <h2 className="font-display font-semibold text-2xl leading-snug tracking-tight">&ldquo;{text}&rdquo;</h2>
@@ -568,7 +597,7 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
             onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(`"${text}" via AT@NewsLo`)}`, "_blank", "noopener,noreferrer")}
             className="mx-auto inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#FFD000] text-[#062356] text-xs font-bold pressable"
           >
-            <MessageCircle className="w-4 h-4" /> Share on WhatsApp
+            <MessageCircle className="w-4 h-4" /> {t(lang, "shareOnWhatsapp")}
           </button>
         </section>
       );
@@ -587,7 +616,7 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
         <section className="w-full h-full bg-[var(--surface)] text-[var(--ink)] flex flex-col justify-between p-6">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#FFF8DB] text-[#92400E] border border-amber-200">
-              Daily Quiz (Sample)
+              {t(lang, "dailyQuiz")}
             </span>
           </div>
           <div className="space-y-4 my-auto">
@@ -622,12 +651,12 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
             </div>
             {quizPicked && (
               <p className="text-xs text-[var(--ink-secondary)]">
-                {quizPicked === correctId ? "Correct! " : "Good try. "}
-                15 mandals in Markapuram division + 6 in Kanigiri division = 21 total.
+                {quizPicked === correctId ? t(lang, "correct") : t(lang, "goodTry")}
+                {t(lang, "quizExplain")}
               </p>
             )}
           </div>
-          <p className="text-[11px] text-center text-[var(--ink-muted)]">Swipe up for next story</p>
+          <p className="text-[11px] text-center text-[var(--ink-muted)]">{t(lang, "swipeHint")}</p>
         </section>
       );
     }
@@ -669,7 +698,7 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
               onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(shareText)}`, "_blank", "noopener,noreferrer")}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#25D366] text-white text-xs font-medium pressable"
             >
-              <MessageCircle className="w-4 h-4 fill-white" /> Share on WhatsApp
+              <MessageCircle className="w-4 h-4 fill-white" /> {t(lang, "shareOnWhatsapp")}
             </button>
           </div>
         </section>
@@ -682,7 +711,7 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
         <section className="w-full h-full bg-[#0A101D] text-white flex flex-col justify-between p-6 text-center">
           <div className="flex items-center justify-between">
             <WatermarkBadge />
-            <span className="text-[11px] text-slate-400">Community</span>
+            <span className="text-[11px] text-slate-400">{t(lang, "community")}</span>
           </div>
           <div className="space-y-4 my-auto">
             <div className="w-12 h-12 rounded-2xl bg-white/10 text-[#FFD000] mx-auto flex items-center justify-center">
@@ -692,7 +721,7 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
               {lang === "te" ? "నిజమైన వార్తలను పంచుకోండి" : "Help stop rumors in Markapur"}
             </h3>
             <p className="text-sm text-slate-300 max-w-xs mx-auto leading-relaxed">
-              Share AT@NewsLo with neighbors across all 21 mandals so verified local updates reach everyone first.
+              {t(lang, "inviteBody")}
             </p>
             <button
               onClick={() =>
@@ -704,10 +733,10 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
               }
               className="px-5 py-2.5 rounded-full bg-[#25D366] text-white font-medium text-sm inline-flex items-center gap-2 pressable"
             >
-              <MessageCircle className="w-4 h-4 fill-white" /> Invite on WhatsApp
+              <MessageCircle className="w-4 h-4 fill-white" /> {t(lang, "inviteWhatsapp")}
             </button>
           </div>
-          <p className="text-xs text-slate-500">Flip up to finish</p>
+          <p className="text-xs text-slate-500">{t(lang, "flipToFinish")}</p>
         </section>
       );
     }
@@ -721,10 +750,10 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
           </span>
           <div className="space-y-1">
             <h3 className="font-display font-semibold text-xl">
-              {lang === "te" ? "అన్ని వార్తలు చదివారు" : "You are caught up"}
+              {t(lang, "caughtUp")}
             </h3>
             <p className="text-xs text-[var(--ink-muted)] max-w-xs leading-relaxed">
-              Every verified story in this edition has been read. Return to the digest or switch scope.
+              {t(lang, "caughtUpBody")}
             </p>
           </div>
           <div className="flex flex-col gap-2 w-full max-w-[216px] pt-2">
@@ -732,13 +761,13 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
               onClick={() => setActiveIndex(0)}
               className="py-2.5 rounded-xl bg-[#062356] text-white text-xs font-medium pressable"
             >
-              Back to digest
+              {t(lang, "backToDigest")}
             </button>
             <button
               onClick={() => { setTab("home"); setActiveIndex(0); }}
               className="py-2.5 rounded-xl border border-[var(--hairline-strong)] text-xs font-medium pressable"
             >
-              Go to Home
+              {t(lang, "goToHome")}
             </button>
           </div>
         </section>

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSupabaseAdmin } from "@/lib/supabase";
+import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/security";
 
 const ReportSchema = z.object({
   articleId: z.string().min(1).max(100),
@@ -9,6 +10,9 @@ const ReportSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
+  const rl = checkRateLimit(`reports:${getClientIp(req)}`, 10, 10 * 60_000);
+  if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
+
   try {
     const body = ReportSchema.parse(await req.json());
     const admin = getSupabaseAdmin();

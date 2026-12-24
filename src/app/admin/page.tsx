@@ -16,6 +16,18 @@ type AdminSection = "queue" | "ai" | "live" | "modules" | "push" | "grievances";
 interface JobRow { id: string; category: string; title_en: string; org_name: string; salary: string; location: string; }
 interface EventRow { id: string; category: string; title_en: string; mandal_id: string; venue: string; event_date: string; }
 interface BannerRow { id: string; kind: string; sponsor_name: string; title_en: string; impressions?: number; clicks?: number; }
+interface GrievanceRow {
+  id: string;
+  ticket_no: string;
+  complainant_name: string;
+  contact_email: string;
+  article_url?: string | null;
+  complaint: string;
+  sla_due_at: string;
+  status: "open" | "in_progress" | "resolved";
+  resolution_note?: string | null;
+  created_at: string;
+}
 
 async function getAuthHeaders(): Promise<Record<string, string>> {
   const sb = getSupabaseBrowser();
@@ -53,6 +65,8 @@ export default function AdminCmsPage() {
   const [banners, setBanners] = useState<BannerRow[]>([]);
   const [pushCount, setPushCount] = useState(0);
   const [pushToday, setPushToday] = useState(0);
+  const [grievances, setGrievances] = useState<GrievanceRow[]>([]);
+  const [authRequired, setAuthRequired] = useState(false);
 
   // Quick Add Forms
   const [jobForm, setJobForm] = useState({ category: "Govt", titleEn: "", titleTe: "", orgName: "", salary: "", location: "Markapuram", phone: "" });
@@ -65,41 +79,84 @@ export default function AdminCmsPage() {
   const [pushMandal, setPushMandal] = useState("all");
   const [pushOverride, setPushOverride] = useState(false);
 
-  const loadQueue = () => {
-    fetch("/api/articles?status=queue")
-      .then((r) => r.json())
-      .then((d) => {
-        if (d?.ok && d?.source === "supabase" && Array.isArray(d?.items)) {
-          setDrafts(d.items as Article[]);
-        }
-      })
-      .catch(() => {});
+  const loadQueue = async () => {
+    try {
+      const auth = await getAuthHeaders();
+      const r = await fetch("/api/articles?status=queue", { headers: auth });
+      if (r.status === 401 || r.status === 403) {
+        setAuthRequired(true);
+        setBannerMsg("Editor/Admin sign-in required to view the review queue.");
+        return;
+      }
+      const d = await r.json();
+      if (d?.ok && d?.source === "supabase" && Array.isArray(d?.items)) {
+        setAuthRequired(false);
+        setDrafts(d.items as Article[]);
+      }
+    } catch {}
   };
 
-  const loadModules = () => {
-    fetch("/api/modules")
-      .then((r) => r.json())
-      .then((d) => {
-        if (!d?.ok) return;
-        if (d.config) {
-          setCricketEn(d.config.live_cricket_en || "");
-          setCricketTe(d.config.live_cricket_te || "");
-          setStreamOn(Boolean(d.config.is_stream_live));
-          setStreamTitle(d.config.live_stream_title || "Markapuram Town Live Desk");
-          setStreamUrl(d.config.live_stream_url || "");
-        }
-        setJobs(d.jobs || []);
-        setEvents(d.events || []);
-        setBanners(d.banners || []);
-        setPushCount(d.pushTokenCount || 0);
-        setPushToday(d.pushSentToday || 0);
-      })
-      .catch(() => {});
+  const loadGrievances = async () => {
+    try {
+      const auth = await getAuthHeaders();
+      const r = await fetch("/api/grievances", { headers: auth });
+      if (r.status === 401 || r.status === 403) {
+        setAuthRequired(true);
+        return;
+      }
+      const d = await r.json();
+      if (d?.ok && Array.isArray(d?.items)) {
+        setGrievances(d.items as GrievanceRow[]);
+      }
+    } catch {}
+  };
+
+  const updateGrievanceStatus = async (id: string, status: GrievanceRow["status"]) => {
+    setBusy(true);
+    try {
+      const auth = await getAuthHeaders();
+      const r = await fetch("/api/grievances", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", ...auth },
+        body: JSON.stringify({ id, status })
+      });
+      const d = await r.json();
+      if (d?.ok) {
+        setGrievances((prev) => prev.map((g) => (g.id === id ? { ...g, status } : g)));
+        setBannerMsg(`Grievance updated to ${status}.`);
+      } else {
+        setBannerMsg(d?.error || "Could not update grievance.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const loadModules = async () => {
+    try {
+      const auth = await getAuthHeaders();
+      const r = await fetch("/api/modules", { headers: auth });
+      const d = await r.json();
+      if (!d?.ok) return;
+      if (d.config) {
+        setCricketEn(d.config.live_cricket_en || "");
+        setCricketTe(d.config.live_cricket_te || "");
+        setStreamOn(Boolean(d.config.is_stream_live));
+        setStreamTitle(d.config.live_stream_title || "Markapuram Town Live Desk");
+        setStreamUrl(d.config.live_stream_url || "");
+      }
+      setJobs(d.jobs || []);
+      setEvents(d.events || []);
+      setBanners(d.banners || []);
+      if (typeof d.pushTokenCount === "number") setPushCount(d.pushTokenCount);
+      if (typeof d.pushSentToday === "number") setPushToday(d.pushSentToday);
+    } catch {}
   };
 
   useEffect(() => {
-    loadQueue();
-    loadModules();
+    void loadQueue();
+    void loadModules();
+    void loadGrievances();
   }, []);
 
   const advanceLevel = async (id: string, toStatus: "l1_verified" | "l2_verified" | "published" | "rejected") => {
@@ -131,7 +188,7 @@ export default function AdminCmsPage() {
 
   const runLiveIngest = async () => {
     setBusy(true);
-    setBannerMsg("Pulling official PIB & Google News RSS feeds into draft queue...");
+    setBannerMsg("Pulling The Hindu AP, News18 Telugu AP, NDTV & PIB feeds into draft queue...");
     try {
       const auth = await getAuthHeaders();
       const res = await fetch("/api/cron/ingest-news?manual=1", { headers: auth });
@@ -319,6 +376,15 @@ export default function AdminCmsPage() {
           })}
         </div>
 
+        {authRequired && (
+          <div className="bg-red-50 border border-red-300 text-red-900 px-3 py-2.5 rounded-lg text-xs flex items-center justify-between gap-3">
+            <span className="font-medium">Editor or admin session required to access protected queues.</span>
+            <Link href="/login" className="px-3 py-1.5 rounded-md bg-[#062356] text-[#FFD000] font-semibold shrink-0">
+              Sign in
+            </Link>
+          </div>
+        )}
+
         {bannerMsg && (
           <div className="bg-amber-50 border border-amber-300 text-amber-900 px-3 py-2 rounded-lg text-xs font-medium">
             {bannerMsg}
@@ -330,7 +396,7 @@ export default function AdminCmsPage() {
           <div className="space-y-3">
             <div className="flex justify-between items-center bg-white border border-slate-200 rounded-xl p-3">
               <div className="text-xs text-slate-600">
-                Pull fresh official PIB &amp; Google News AP items + images into the L1 review queue.
+                Pull fresh photo-rich The Hindu AP, News18 Telugu AP, NDTV &amp; PIB items into the L1 review queue.
               </div>
               <button
                 onClick={runLiveIngest}
@@ -521,9 +587,61 @@ export default function AdminCmsPage() {
 
         {/* 6. GRIEVANCES */}
         {section === "grievances" && (
-          <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2">
-            <h2 className="font-display font-bold text-base">IT Rules 2021 Grievance Desk (15-Day SLA)</h2>
-            <p className="text-xs text-slate-600">Public tickets submitted via <code>/grievance</code> appear here with 15-day SLA tracking.</p>
+          <div className="space-y-3">
+            <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display font-bold text-base">IT Rules 2021 Grievance Desk (15-Day SLA)</h2>
+                <p className="text-xs text-slate-600">Public tickets submitted via <code>/grievance</code> appear here with SLA tracking.</p>
+              </div>
+              <button
+                onClick={() => void loadGrievances()}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50 shrink-0"
+              >
+                Refresh
+              </button>
+            </div>
+            {grievances.length === 0 ? (
+              <div className="bg-white border border-slate-200 rounded-xl p-6 text-center text-xs text-slate-500">
+                No grievance tickets found.
+              </div>
+            ) : (
+              grievances.map((g) => (
+                <div key={g.id} className="bg-white border border-slate-200 rounded-xl p-4 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-mono font-bold text-[#062356]">{g.ticket_no}</span>
+                    <span className="uppercase font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">{g.status}</span>
+                  </div>
+                  <div className="text-xs text-slate-700 font-medium">
+                    {g.complainant_name} · {g.contact_email}
+                  </div>
+                  <p className="text-xs text-slate-600 bg-[#FAF9F6] p-2.5 rounded-lg">{g.complaint}</p>
+                  {g.article_url && (
+                    <div className="text-[11px] text-slate-500 truncate">URL: {g.article_url}</div>
+                  )}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                    <span className="text-[11px] text-slate-500">
+                      SLA due: {new Date(g.sla_due_at).toLocaleDateString("en-IN")}
+                    </span>
+                    <div className="flex gap-2">
+                      {(["open", "in_progress", "resolved"] as const).map((st) => (
+                        <button
+                          key={st}
+                          disabled={busy || g.status === st}
+                          onClick={() => void updateGrievanceStatus(g.id, st)}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border ${
+                            g.status === st
+                              ? "bg-[#062356] text-[#FFD000] border-[#062356]"
+                              : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
+                          }`}
+                        >
+                          {st.replace("_", " ")}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         )}
       </main>

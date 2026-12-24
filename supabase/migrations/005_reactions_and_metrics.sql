@@ -65,7 +65,8 @@ begin
 end;
 $$;
 
-grant execute on function public.increment_article_reaction(uuid, text) to anon, authenticated;
+revoke execute on function public.increment_article_reaction(uuid, text) from public, anon, authenticated;
+grant execute on function public.increment_article_reaction(uuid, text) to service_role;
 
 -- 4. Safe atomic poll voting RPC (updates matching option inside polls.options jsonb)
 create or replace function public.vote_poll(
@@ -98,7 +99,8 @@ begin
 end;
 $$;
 
-grant execute on function public.vote_poll(uuid, text) to anon, authenticated;
+revoke execute on function public.vote_poll(uuid, text) from public, anon, authenticated;
+grant execute on function public.vote_poll(uuid, text) to service_role;
 
 -- 5. Safe atomic sponsor banner impression / click counter RPC
 create or replace function public.increment_banner_metric(
@@ -126,4 +128,5 @@ begin
 end;
 $$;
 
-grant execute on function public.increment_banner_metric(uuid, text) to anon, authenticated;
+revoke execute on function public.increment_banner_metric(uuid, text) from public, anon, authenticated;
+grant execute on function public.increment_banner_metric(uuid, text) to service_role;
