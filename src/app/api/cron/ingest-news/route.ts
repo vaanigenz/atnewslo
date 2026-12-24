@@ -26,6 +26,8 @@ function makeSlug(title: string): string {
   return `${base || "news"}-${Date.now().toString(36).slice(-4)}-${Math.random().toString(36).slice(-2)}`;
 }
 
+export const maxDuration = 60;
+
 /**
  * Automated 6h cron & manual CMS ingest endpoint.
  *
@@ -99,7 +101,11 @@ export async function GET(req: NextRequest) {
   let inserted = 0;
   let skipped = 0;
   let withPhoto = 0;
+  let aiDrafted = 0;
   const MAX_PER_RUN = 24;
+  const MAX_GEMINI_PER_RUN = 8;
+  const GEMINI_BUDGET_MS = 40_000;
+  const startedAt = Date.now();
 
   for (const item of fetched) {
     if (inserted >= MAX_PER_RUN) break;
@@ -118,13 +124,19 @@ export async function GET(req: NextRequest) {
     let mandalId: string | null = item.mandalId;
     let sensitivityFlag = "normal";
 
-    // Optional Gemini 60-word bilingual draft (gracefully falls back to feed text)
-    if (process.env.GEMINI_API_KEY && item.description.length >= 25) {
+    // Optional Gemini 60-word bilingual draft (capped + time-budgeted to avoid serverless timeouts)
+    if (
+      process.env.GEMINI_API_KEY &&
+      item.description.length >= 25 &&
+      aiDrafted < MAX_GEMINI_PER_RUN &&
+      Date.now() - startedAt < GEMINI_BUDGET_MS
+    ) {
       try {
         const draft = await generateBilingualNewsDraft(
           `${item.title}\n${item.description}`,
           item.sourceName
         );
+        aiDrafted++;
         titleEn = draft.title_en;
         titleTe = draft.title_te;
         summaryEn = draft.summary_en;
@@ -175,6 +187,7 @@ export async function GET(req: NextRequest) {
     timestamp: new Date().toISOString(),
     fetched: fetched.length,
     inserted,
+    aiDrafted,
     withPhoto,
     skipped,
     sourceErrors,
