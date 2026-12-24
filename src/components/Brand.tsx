@@ -1,8 +1,8 @@
 import React from "react";
 
 /**
- * Polished geometric AT@NewsLo logo matching the user's reference:
- * Deep Navy (#062356) sweeping AT monogram + Golden Yellow (#FFD000) @ + Charcoal (#111827) NewsLo
+ * Polished geometric AT@NewsLo logo:
+ * Deep Navy (#062356) sweeping AT monogram + Golden Yellow (#FFD000) @ + Charcoal (#0F172A) NewsLo
  */
 export function BrandMark({ size = 32, inverted = false }: { size?: number; inverted?: boolean }) {
   const atColor = inverted ? "#FFFFFF" : "#062356";
@@ -35,13 +35,13 @@ export function BrandLogo({
   compact?: boolean;
 }) {
   const atColor = inverted ? "#FFFFFF" : "#062356";
-  const textColor = inverted ? "text-white" : "text-[#111827] dark:text-white";
+  const textColor = inverted ? "text-white" : "text-[#0F172A] dark:text-white";
   return (
     <div className="inline-flex flex-col select-none">
       <div className={`inline-flex items-center ${compact ? "gap-0.5" : "gap-1"} leading-none`}>
         <svg
-          width={compact ? 36 : showTagline ? 56 : 44}
-          height={compact ? 21 : showTagline ? 32 : 26}
+          width={compact ? 34 : showTagline ? 56 : 42}
+          height={compact ? 20 : showTagline ? 32 : 25}
           viewBox="0 0 112 96"
           fill="none"
           aria-hidden="true"
@@ -51,41 +51,41 @@ export function BrandLogo({
           <path fill={atColor} d="M48 10 H108 L102 25 H80 L65 70 C63 78, 69 83, 83 83 L79 90 C57 92, 46 82, 51 66 L64 25 H44 Z" />
         </svg>
         <span
-          className={`font-display font-extrabold leading-none ${compact ? "text-[16px]" : showTagline ? "text-[26px]" : "text-[20px]"}`}
+          className={`font-display font-bold leading-none ${compact ? "text-[16px]" : showTagline ? "text-[26px]" : "text-[20px]"}`}
           style={{ color: "#FFD000", marginLeft: "-3px", marginRight: "-1px" }}
         >
           @
         </span>
         <span
-          className={`font-display font-extrabold tracking-tight leading-none ${textColor} ${compact ? "text-[15px]" : showTagline ? "text-[24px]" : "text-[18px]"}`}
+          className={`font-display font-bold tracking-tight leading-none ${textColor} ${compact ? "text-[15px]" : showTagline ? "text-[24px]" : "text-[18px]"}`}
         >
           NewsLo
         </span>
       </div>
       {showTagline && (
-        <span className={`text-[9px] font-bold tracking-[0.18em] mt-1 ${inverted ? "text-slate-300" : "text-slate-500"}`}>
-          ANDHRA &amp; TELANGANA · NO SPIN. REAL TRUTH.
+        <span className={`text-[10px] font-medium mt-1 ${inverted ? "text-slate-300" : "text-slate-500"}`}>
+          Andhra &amp; Telangana · No spin, real truth
         </span>
       )}
     </div>
   );
 }
 
-/** Signature overlapping photo-seam watermark pill with optional short Article ID for Fact-Check */
+/** Signature seam verification stamp — one consistent detail across every news card */
 export function WatermarkBadge({ size = "sm", shortCode }: { size?: "sm" | "xs"; shortCode?: string }) {
   return (
-    <span className="inline-flex items-stretch rounded-sm overflow-hidden shadow-md border border-white/30">
+    <span className="inline-flex items-stretch rounded-md overflow-hidden border border-white/25 shadow-sm">
       <span
         className={`inline-flex items-center gap-0.5 bg-[#062356] ${
-          size === "xs" ? "px-1.5 py-0.5" : "px-2 py-0.5"
+          size === "xs" ? "px-1.5 py-0.5" : "px-2 py-1"
         }`}
       >
-        <span className="font-display font-extrabold text-white text-[10px] tracking-tight leading-none">AT</span>
-        <span className="font-display font-extrabold text-[#FFD000] text-[10px] leading-none">@</span>
-        <span className="font-display font-extrabold text-white text-[10px] tracking-tight leading-none">NewsLo</span>
+        <span className="font-display font-semibold text-white text-[10px] leading-none">AT</span>
+        <span className="font-display font-semibold text-[#FFD000] text-[10px] leading-none">@</span>
+        <span className="font-display font-semibold text-white text-[10px] leading-none">NewsLo</span>
       </span>
       {shortCode && (
-        <span className="inline-flex items-center px-1.5 py-0.5 bg-[#FFD000] text-[#062356] font-mono text-[9.5px] font-extrabold leading-none">
+        <span className="inline-flex items-center px-1.5 py-1 bg-[#FFD000] text-[#062356] font-mono text-[10px] font-semibold leading-none tabular">
           atn.co/{shortCode}
         </span>
       )}

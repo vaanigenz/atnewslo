@@ -106,7 +106,7 @@ export function FactCheckModal({
           <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 p-3.5 space-y-2">
             <div className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-300 text-xs font-extrabold">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
-              VERIFIED BY AT@NewsLo
+              Verified by AT@NewsLo
             </div>
             <p className="text-xs font-bold leading-snug">
               {lang === "te" ? matched.titleTe : matched.titleEn}
@@ -131,7 +131,7 @@ export function FactCheckModal({
           <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 p-3.5 space-y-1.5">
             <div className="flex items-center gap-1.5 text-amber-800 dark:text-amber-300 text-xs font-extrabold">
               <ShieldAlert className="w-4 h-4 shrink-0" />
-              NOT FOUND · POSSIBLE FAKE
+              Not found · unverified screenshot
             </div>
             <p className="text-[11px] text-amber-900/90 dark:text-amber-100/90 leading-relaxed">
               No verified AT@NewsLo story matches <strong>atn.co/{code}</strong>. Please do not forward edited or unverified screenshots on WhatsApp.

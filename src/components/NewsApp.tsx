@@ -4,10 +4,10 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Bell, Bookmark, Briefcase, Calendar, CalendarDays, Check, CheckCircle2,
-  ChevronLeft, ChevronRight, Eye, Flag, Flame, Home, Layers, MapPin, Menu,
+  ChevronLeft, ChevronRight, CloudSun, Eye, Flag, Home, Layers, MapPin, Menu,
   MessageCircle, MessageSquare, Moon, Play, Plus, Radio, RefreshCw, Search,
-  Send, Share2, ShieldAlert, ShieldCheck, Sparkles, Sun, ThumbsDown,
-  ThumbsUp, User, UserCheck, Users, Volume2, VolumeX, X
+  Send, ShieldAlert, ShieldCheck, Sparkles, Sun, ThumbsDown, ThumbsUp,
+  TrendingUp, User, UserCheck, Users, Volume2, VolumeX, X
 } from "lucide-react";
 import { BrandLogo, WatermarkBadge } from "./Brand";
 import { FlipDeck } from "./FlipDeck";
@@ -40,6 +40,12 @@ interface CommentItem {
   time: string;
 }
 
+interface ToastState {
+  msg: string;
+  undoLabel?: string;
+  onUndo?: () => void;
+}
+
 export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
   const [articles, setArticles] = useState<Article[]>(initialArticles?.length ? initialArticles : SAMPLE_ARTICLES);
   const [lang, setLang] = useState<Lang>("en");
@@ -52,6 +58,8 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
   const [tab, setTab] = useState<TabKey>("home");
   const [overlayView, setOverlayView] = useState<OverlayView>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [savedOpen, setSavedOpen] = useState(false);
   const [factCheckOpen, setFactCheckOpen] = useState(false);
   const [locationOpen, setLocationOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -68,15 +76,15 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
   const [reportArticle, setReportArticle] = useState<Article | null>(null);
   const [reportReason, setReportReason] = useState("Misinformation / Rumor");
   const [reportSent, setReportSent] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
   const [pollVotes, setPollVotes] = useState<Record<string, string>>({});
   const [activeIndex, setActiveIndex] = useState(0);
-  const [homeDot, setHomeDot] = useState(0);
   const [weatherSummary, setWeatherSummary] = useState<{ temp: number; wind: number } | null>(null);
   const [magOpen, setMagOpen] = useState<string | null>(null);
   const [activeReel, setActiveReel] = useState<string | null>(null);
+  const [marketsExpanded, setMarketsExpanded] = useState(false);
 
-  const carouselRef = useRef<HTMLDivElement>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     try {
@@ -104,9 +112,10 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
       .catch(() => {});
   }, [selectedMandal]);
 
-  const showToast = (msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => setToast(null), 3200);
+  const showToast = (msg: string, opts?: { undoLabel?: string; onUndo?: () => void }) => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    setToast({ msg, undoLabel: opts?.undoLabel, onUndo: opts?.onUndo });
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
   };
 
   const toggleLang = (next: Lang) => {
@@ -127,7 +136,7 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
     setOverlayView(null);
     setActiveIndex(0);
     try { localStorage.setItem("at_mandal", id); } catch {}
-    showToast(id === "all" ? "All 21 Markapur Mandals" : `${customLabel || MARKAPUR_MANDALS.find((m) => m.id === id)?.nameEn || id} selected`);
+    showToast(id === "all" ? "Showing all 21 Markapur mandals" : `Location set to ${customLabel || MARKAPUR_MANDALS.find((m) => m.id === id)?.nameEn || id}`);
   };
 
   const filteredArticles = useMemo(() => {
@@ -135,20 +144,31 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
       if (a.scope !== scope) return false;
       if (scope === "local" && selectedMandal !== "all" && a.mandalId !== selectedMandal) return false;
       if (categoryFilter !== "All" && a.category !== categoryFilter) return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        return (
-          a.titleEn.toLowerCase().includes(q) ||
-          a.titleTe.toLowerCase().includes(q) ||
-          a.category.toLowerCase().includes(q) ||
-          a.mandalNameEn.toLowerCase().includes(q)
-        );
-      }
       return true;
     });
-  }, [articles, scope, selectedMandal, categoryFilter, searchQuery]);
+  }, [articles, scope, selectedMandal, categoryFilter]);
 
-  // Complete Deck: Digest (#1) -> Articles + Interleaved Ads/Wishes -> Invite Card -> Caught-Up End Card
+  const searchResults = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return articles.filter(
+      (a) =>
+        a.titleEn.toLowerCase().includes(q) ||
+        a.titleTe.toLowerCase().includes(q) ||
+        a.category.toLowerCase().includes(q) ||
+        a.mandalNameEn.toLowerCase().includes(q) ||
+        (a.shortCode || "").toLowerCase().includes(q)
+    );
+  }, [articles, searchQuery]);
+
+  const savedArticles = useMemo(() => {
+    return articles.filter((a) => bookmarks.includes(a.id));
+  }, [articles, bookmarks]);
+
+  const leadArticle = useMemo(() => {
+    return articles.find((a) => a.scope === "local" && (selectedMandal === "all" || a.mandalId === selectedMandal)) || articles[0];
+  }, [articles, selectedMandal]);
+
   const flipDeck = useMemo<DeckCard[]>(() => {
     if (filteredArticles.length === 0) return [];
     const out: DeckCard[] = [{ kind: "digest", id: "digest-0" }];
@@ -171,21 +191,28 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
     setScope(art.scope);
     if (art.scope === "local") setSelectedMandal("all");
     setCategoryFilter("All");
-    setSearchQuery("");
+    setSearchOpen(false);
+    setSavedOpen(false);
     setOverlayView(null);
     setTab("flip");
-    // Locate index after next render cycle
     window.setTimeout(() => {
-      setActiveIndex(1);
+      const idx = flipDeck.findIndex((c) => c.kind === "article" && c.data.id === art.id);
+      setActiveIndex(idx >= 0 ? idx : 1);
     }, 30);
   };
 
   const toggleBookmark = (id: string) => {
-    setBookmarks((prev) => {
-      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
-      try { localStorage.setItem("at_bookmarks", JSON.stringify(next)); } catch {}
-      showToast(prev.includes(id) ? "Removed from Saved" : "Saved to Bookmarks");
-      return next;
+    const wasSaved = bookmarks.includes(id);
+    const next = wasSaved ? bookmarks.filter((x) => x !== id) : [...bookmarks, id];
+    setBookmarks(next);
+    try { localStorage.setItem("at_bookmarks", JSON.stringify(next)); } catch {}
+    showToast(wasSaved ? "Removed from saved" : "Saved to bookmarks", {
+      undoLabel: "Undo",
+      onUndo: () => {
+        setBookmarks(bookmarks);
+        try { localStorage.setItem("at_bookmarks", JSON.stringify(bookmarks)); } catch {}
+        setToast(null);
+      }
     });
   };
 
@@ -204,7 +231,7 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
 
   const speakStory = (article: Article) => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-      showToast("Audio read-aloud not supported on this browser");
+      showToast("Audio read-aloud is not supported in this browser");
       return;
     }
     if (speakingId === article.id) {
@@ -226,7 +253,7 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
     if (!commentArticle || !commentDraft.trim()) return;
     const item: CommentItem = {
       id: String(Date.now()),
-      author: "Reader (You)",
+      author: "Reader",
       text: commentDraft.trim(),
       time: "Just now"
     };
@@ -254,100 +281,64 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
     window.setTimeout(() => {
       setReportSent(false);
       setReportArticle(null);
-      showToast("Flagged — sent to L2 Fact-Check Desk.");
-    }, 850);
+      showToast("Flag sent to L2 fact-check desk");
+    }, 750);
   };
 
-  // Home 6-Deck Carousel config
-  const homeDecks = [
+  // Distinct, non-duplicate editions on Home (quiet ink & paper cards!)
+  const editionCards = [
     {
-      num: 1,
-      title: lang === "te" ? "తాజా వార్తలు" : "News",
-      sub: lang === "te" ? "ఆంధ్రప్రదేశ్ & దేశం" : "AP State & India",
-      badge: "60 Words",
-      bg: "linear-gradient(145deg, #062356 0%, #0D3A82 100%)",
-      numColor: "#FFD000",
-      action: () => { setScope("state"); setCategoryFilter("All"); setTab("flip"); setActiveIndex(0); }
-    },
-    {
-      num: 2,
-      title: lang === "te" ? "స్థానిక వార్తలు" : "Local News",
-      sub: `${mandalLabel} · 21 Mandals`,
-      badge: `${SAMPLE_ARTICLES.filter((a) => a.scope === "local").length} Live`,
-      bg: "linear-gradient(145deg, #111827 0%, #1F2937 100%)",
-      numColor: "#FFD000",
+      id: "local",
+      title: lang === "te" ? "మార్కాపురం" : "Local news",
+      meta: `${mandalLabel} · 21 mandals`,
+      icon: MapPin,
       action: () => { setScope("local"); setCategoryFilter("All"); setTab("flip"); setActiveIndex(0); }
     },
     {
-      num: 3,
-      title: lang === "te" ? "న్యూస్ రీల్స్" : "News Reels",
-      sub: lang === "te" ? "60 సెకన్ల వీడియోలు" : "Quick video updates",
-      badge: "NEW",
-      bg: "linear-gradient(145deg, #B45309 0%, #D97706 100%)",
-      numColor: "#FFFFFF",
-      action: () => setTab("reels")
+      id: "state",
+      title: lang === "te" ? "ఆంధ్రప్రదేశ్" : "State & India",
+      meta: lang === "te" ? "60 పదాల వార్తలు" : "60-word briefs",
+      icon: Layers,
+      action: () => { setScope("state"); setCategoryFilter("All"); setTab("flip"); setActiveIndex(0); }
     },
     {
-      num: 4,
-      title: lang === "te" ? "తెలుగు క్యాలెండర్" : "Calendar & Rasi",
-      sub: lang === "te" ? "పంచాంగం & రాశి ఫలాలు" : "Panchangam & Horoscope",
-      badge: "Today",
-      bg: "linear-gradient(145deg, #15803D 0%, #166534 100%)",
-      numColor: "#FFD000",
-      action: () => setOverlayView("calendar")
-    },
-    {
-      num: 5,
-      title: lang === "te" ? "వైరల్ & ఫాక్ట్-చెక్" : "Fact-Check",
-      sub: lang === "te" ? "atn.co ID తో నిర్ధారించండి" : "Verify forwarded cards",
-      badge: "Truth",
-      bg: "linear-gradient(145deg, #7C2D12 0%, #FF5A1F 100%)",
-      numColor: "#FFFFFF",
-      action: () => setFactCheckOpen(true)
-    },
-    {
-      num: 6,
-      title: lang === "te" ? "స్థానిక ఉద్యోగాలు" : "Local Jobs",
-      sub: lang === "te" ? "మార్కాపురం జిల్లా" : "Markapur District alerts",
-      badge: "Hiring",
-      bg: "linear-gradient(145deg, #1E293B 0%, #0F172A 100%)",
-      numColor: "#22C55E",
+      id: "jobs",
+      title: lang === "te" ? "స్థానిక ఉద్యోగాలు" : "Local jobs",
+      meta: "5 sample listings",
+      icon: Briefcase,
       action: () => setOverlayView("jobs")
+    },
+    {
+      id: "calendar",
+      title: lang === "te" ? "పంచాంగం" : "Calendar & Rasi",
+      meta: "Telugu panchangam",
+      icon: CalendarDays,
+      action: () => setOverlayView("calendar")
     }
   ];
 
-  const handleCarouselScroll = () => {
-    const el = carouselRef.current;
-    if (!el) return;
-    const cardW = el.firstElementChild ? (el.firstElementChild as HTMLElement).offsetWidth + 10 : 180;
-    const idx = Math.round(el.scrollLeft / cardW);
-    setHomeDot(Math.max(0, Math.min(homeDecks.length - 1, idx)));
-  };
-
   /* =================== DECK CARD RENDERER =================== */
   const renderDeckCard = (item: DeckCard, idx: number) => {
-    /* Card #1: Summary Digest ("Have you read these stories?") */
+    /* Card #1: Editorial Digest */
     if (item.kind === "digest") {
       return (
         <section className="w-full h-full bg-[#062356] text-white flex flex-col justify-between p-5 relative overflow-hidden">
           <div className="flex items-center justify-between">
             <WatermarkBadge />
-            <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#FFD000] text-[#062356]">
-              Quick Brief
+            <span className="text-[11px] font-medium text-[#FFD000]">
+              {scope === "local" ? mandalLabel : scope === "state" ? "Andhra Pradesh" : scope === "national" ? "India" : "World"}
             </span>
           </div>
 
           <div className="space-y-4 my-auto">
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-widest text-[#FFD000]">
-                {scope === "local" ? mandalLabel : scope.toUpperCase()} Edition
-              </p>
-              <h2 className="font-display font-extrabold text-2xl leading-tight mt-1">
-                {lang === "te" ? "ఈ ముఖ్య వార్తలు చదివారా?" : "Have you read these stories?"}
+              <p className="text-xs text-slate-300">Edition digest</p>
+              <h2 className="font-display font-semibold text-2xl leading-snug mt-1 tracking-tight">
+                {lang === "te" ? "ఈ ముఖ్య వార్తలు చదివారా?" : "Top verified stories right now"}
               </h2>
             </div>
 
-            <div className="space-y-2.5">
+            <div className="divide-y divide-white/10 border-y border-white/10">
               {filteredArticles.slice(0, 4).map((art, i) => {
                 const targetDeckIdx = flipDeck.findIndex((c) => c.kind === "article" && c.data.id === art.id);
                 return (
@@ -355,16 +346,16 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
                     key={art.id}
                     data-no-flip
                     onClick={() => targetDeckIdx >= 0 && setActiveIndex(targetDeckIdx)}
-                    className="w-full text-left flex items-start gap-3 p-2.5 rounded-2xl bg-white/10 border border-white/10 pressable"
+                    className="w-full text-left flex items-start gap-3 py-3 pressable"
                   >
-                    <span className="w-6 h-6 rounded-full bg-[#FFD000] text-[#062356] font-extrabold text-xs flex items-center justify-center shrink-0 mt-0.5">
-                      {i + 1}
+                    <span className="text-sm font-mono font-medium text-[#FFD000] w-5 shrink-0 tabular">
+                      0{i + 1}
                     </span>
-                    <div className="min-w-0">
-                      <p className="text-[12.5px] font-bold leading-snug line-clamp-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13px] font-medium leading-snug line-clamp-2 text-white">
                         {lang === "te" ? art.titleTe : art.titleEn}
                       </p>
-                      <span className="text-[10px] text-slate-300">{art.mandalNameEn} · {art.publishedAt}</span>
+                      <span className="text-[11px] text-slate-300 tabular">{art.mandalNameEn} · {art.publishedAt}</span>
                     </div>
                   </button>
                 );
@@ -372,145 +363,133 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
             </div>
           </div>
 
-          <div className="flex items-center justify-between text-[11px] text-slate-300 pt-2">
-            <span>Pull down to refresh</span>
+          <div className="flex items-center justify-between text-xs text-slate-300 pt-2">
+            <span>Pull down to update</span>
             <button
               data-no-flip
               onClick={() => setActiveIndex(1)}
-              className="font-extrabold text-[#FFD000] pressable"
+              className="font-medium text-[#FFD000] inline-flex items-center gap-1 pressable"
             >
-              Flip Up to Start ↑
+              Start reading <ChevronRight className="w-4 h-4" />
             </button>
           </div>
         </section>
       );
     }
 
-    /* Full-Bleed Sponsored Ad / Festival Wish Card */
+    /* Sponsored Ad / Wish Card */
     if (item.kind === "banner") {
       const b = item.data;
       const shareText = `${lang === "te" ? b.titleTe : b.titleEn}\n${lang === "te" ? b.subtitleTe : b.subtitleEn}\n— via AT@NewsLo`;
       return (
-        <section
-          className="w-full h-full flex flex-col justify-between p-6 text-white relative overflow-hidden"
-          style={{ background: `linear-gradient(160deg, #062356 0%, #0B1220 55%, ${b.accentHex} 165%)` }}
-        >
-          <div className="flex items-center justify-between pt-1">
+        <section className="w-full h-full flex flex-col justify-between p-6 text-white relative overflow-hidden bg-[#062356]">
+          <div className="flex items-center justify-between">
             <WatermarkBadge />
-            <span className="text-[10px] font-extrabold uppercase tracking-wider bg-white/15 px-2.5 py-0.5 rounded-full">
-              {b.sponsor}
-            </span>
+            <span className="text-[11px] font-medium text-slate-200">{b.sponsor}</span>
           </div>
 
           <div className="space-y-4 text-center my-auto px-2">
-            <div className="w-14 h-14 rounded-2xl bg-[#FFD000] text-[#062356] mx-auto flex items-center justify-center shadow-lg">
-              <Sparkles className="w-7 h-7" />
+            <div className="w-12 h-12 rounded-2xl bg-[#FFD000] text-[#062356] mx-auto flex items-center justify-center">
+              <Sparkles className="w-6 h-6" strokeWidth={1.75} />
             </div>
-            <h2 className="font-display font-extrabold text-[26px] leading-tight">
+            <h2 className="font-display font-semibold text-2xl leading-snug tracking-tight">
               {lang === "te" ? b.titleTe : b.titleEn}
             </h2>
-            <p className="text-sm text-slate-100 leading-relaxed max-w-xs mx-auto">
+            <p className="text-sm text-slate-200 leading-relaxed max-w-xs mx-auto">
               {lang === "te" ? b.subtitleTe : b.subtitleEn}
             </p>
             <a
               href={b.ctaUrl}
               target={b.ctaUrl.startsWith("http") ? "_blank" : undefined}
               rel="noreferrer"
-              className="inline-flex items-center justify-center px-6 py-2.5 rounded-full bg-[#FFD000] text-[#062356] font-extrabold text-sm shadow-lg pressable"
+              className="inline-flex items-center justify-center px-6 py-2.5 rounded-full bg-[#FFD000] text-[#062356] font-semibold text-sm pressable"
             >
-              {b.ctaLabel} →
+              {b.ctaLabel}
             </a>
           </div>
 
           <div className="flex flex-col items-center gap-2 pb-1">
-            <div className="flex gap-1.5">
-              {SAMPLE_BANNERS.map((sb) => (
-                <span key={sb.id} className={`h-1.5 rounded-full ${sb.id === b.id ? "w-5 bg-[#FFD000]" : "w-1.5 bg-white/40"}`} />
-              ))}
-            </div>
             <button
               onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(shareText)}`, "_blank", "noopener,noreferrer")}
-              className="inline-flex flex-col items-center gap-1 pressable"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#25D366] text-white text-xs font-medium pressable"
             >
-              <span className="w-11 h-11 rounded-full bg-[#25D366] text-white flex items-center justify-center shadow-lg">
-                <MessageCircle className="w-5 h-5 fill-white" />
-              </span>
-              <span className="text-[10px] font-bold tracking-wider uppercase text-white/90">Share</span>
+              <MessageCircle className="w-4 h-4 fill-white" /> Share on WhatsApp
             </button>
           </div>
         </section>
       );
     }
 
-    /* Invite Friends Community Card */
+    /* Invite Card */
     if (item.kind === "invite") {
       return (
-        <section className="w-full h-full bg-[#06132C] text-white flex flex-col justify-between p-6 text-center relative overflow-hidden">
+        <section className="w-full h-full bg-[#0A101D] text-white flex flex-col justify-between p-6 text-center">
           <div className="flex items-center justify-between">
             <WatermarkBadge />
-            <span className="text-[10px] font-bold text-[#FFD000]">Community</span>
+            <span className="text-[11px] text-slate-400">Community</span>
           </div>
           <div className="space-y-4 my-auto">
-            <div className="w-16 h-16 rounded-full bg-[#FFD000] text-[#062356] mx-auto flex items-center justify-center shadow-xl">
-              <Users className="w-8 h-8" />
+            <div className="w-12 h-12 rounded-2xl bg-white/10 text-[#FFD000] mx-auto flex items-center justify-center">
+              <Users className="w-6 h-6" strokeWidth={1.75} />
             </div>
-            <div className="font-display font-extrabold text-4xl text-[#FFD000]">21 Mandals</div>
-            <h3 className="font-display font-extrabold text-xl">
-              {lang === "te" ? "నిజమైన వార్తలను అందరితో పంచుకోండి" : "Share verified local news with your town"}
+            <h3 className="font-display font-semibold text-xl leading-snug">
+              {lang === "te" ? "నిజమైన వార్తలను పంచుకోండి" : "Help stop rumors in Markapur"}
             </h3>
-            <p className="text-xs text-slate-300 max-w-xs mx-auto leading-relaxed">
-              Help friends &amp; family in Markapur District stop fake WhatsApp forwards with 3-level verified 60-word updates.
+            <p className="text-sm text-slate-300 max-w-xs mx-auto leading-relaxed">
+              Share AT@NewsLo with neighbors across all 21 mandals so verified local updates reach everyone first.
             </p>
             <button
               onClick={() =>
                 window.open(
-                  `https://wa.me/?text=${encodeURIComponent("Read verified 60-word Markapur District news on AT@NewsLo — No Spin. Real Truth.")}`,
+                  `https://wa.me/?text=${encodeURIComponent("Read verified 60-word Markapur District news on AT@NewsLo")}`,
                   "_blank",
                   "noopener,noreferrer"
                 )
               }
-              className="px-6 py-3 rounded-full bg-[#25D366] text-white font-extrabold text-sm shadow-lg inline-flex items-center gap-2 pressable"
+              className="px-5 py-2.5 rounded-full bg-[#25D366] text-white font-medium text-sm inline-flex items-center gap-2 pressable"
             >
-              <MessageCircle className="w-4 h-4 fill-white" /> Invite Friends on WhatsApp
+              <MessageCircle className="w-4 h-4 fill-white" /> Invite on WhatsApp
             </button>
           </div>
-          <p className="text-[10px] text-slate-400">Flip up for summary →</p>
+          <p className="text-xs text-slate-500">Flip up to finish</p>
         </section>
       );
     }
 
-    /* Caught-Up End-of-Deck Card */
+    /* Caught-Up End Card */
     if (item.kind === "end") {
       return (
         <section className="w-full h-full bg-[var(--surface)] text-[var(--ink)] flex flex-col items-center justify-center p-8 text-center space-y-4">
-          <span className="w-16 h-16 rounded-full bg-emerald-100 dark:bg-emerald-950 text-[#15803D] flex items-center justify-center shadow-sm">
-            <Check className="w-9 h-9 stroke-[3]" />
+          <span className="w-14 h-14 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-[#15803D] dark:text-[#22C55E] flex items-center justify-center">
+            <Check className="w-7 h-7" strokeWidth={2.25} />
           </span>
-          <h3 className="font-display font-extrabold text-xl">
-            {lang === "te" ? "మీరు అన్ని వార్తలు చదివారు!" : "You've read all articles"}
-          </h3>
-          <p className="text-xs text-slate-500 max-w-xs leading-relaxed">
-            You&apos;re all caught up on this edition. Return to the top digest or switch scope to AP, India, or World.
-          </p>
-          <div className="flex flex-col gap-2 w-full max-w-[220px] pt-2">
+          <div className="space-y-1">
+            <h3 className="font-display font-semibold text-xl">
+              {lang === "te" ? "అన్ని వార్తలు చదివారు" : "You are caught up"}
+            </h3>
+            <p className="text-xs text-[var(--ink-muted)] max-w-xs leading-relaxed">
+              Every verified story in this edition has been read. Return to the digest or switch scope.
+            </p>
+          </div>
+          <div className="flex flex-col gap-2 w-full max-w-[216px] pt-2">
             <button
               onClick={() => setActiveIndex(0)}
-              className="py-2.5 rounded-xl bg-[#062356] text-[#FFD000] text-xs font-extrabold pressable"
+              className="py-2.5 rounded-xl bg-[#062356] text-white text-xs font-medium pressable"
             >
-              Back to Top Digest
+              Back to digest
             </button>
             <button
               onClick={() => { setTab("home"); setActiveIndex(0); }}
-              className="py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold pressable"
+              className="py-2.5 rounded-xl border border-[var(--hairline-strong)] text-xs font-medium pressable"
             >
-              Explore Home Decks
+              Go to Home
             </button>
           </div>
         </section>
       );
     }
 
-    /* Standard 60-Word Story Card */
+    /* Standard Verified 60-Word Story Card */
     const a = item.data;
     const isSensitive = a.sensitivityFlag === "sensitive_blur";
     const isRevealed = revealedSensitive.includes(a.id);
@@ -524,7 +503,7 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
 
     return (
       <article className="w-full h-full bg-[var(--surface)] flex flex-col overflow-hidden">
-        {/* TOP 44%: Full-Bleed HD Photo + Overlapping AT@NewsLo + atn.co/ID Watermark */}
+        {/* TOP 44%: Photo + Signature atn.co/ID Stamp */}
         <div className="relative h-[44%] w-full bg-slate-900 shrink-0">
           <img
             src={dataSaver ? a.imageUrl.replace("w=1200", "w=480") : a.imageUrl}
@@ -532,99 +511,129 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
             draggable={false}
             className={`w-full h-full object-cover ${isSensitive && !isRevealed ? "blur-xl scale-105" : ""}`}
           />
+          <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/55 to-transparent pointer-events-none" />
+
           {isSensitive && !isRevealed && (
             <div className="absolute inset-0 bg-black/55 flex flex-col items-center justify-center p-4 text-center text-white">
-              <ShieldAlert className="w-8 h-8 text-[#FFD000] mb-1" />
-              <p className="text-xs font-extrabold uppercase">Sensitive Content</p>
+              <ShieldAlert className="w-7 h-7 text-[#FFD000] mb-2" strokeWidth={1.75} />
+              <p className="text-xs font-medium">Sensitive photo hidden</p>
               <button
                 onClick={() => setRevealedSensitive((p) => [...p, a.id])}
-                className="mt-2 px-3 py-1.5 rounded-full bg-white text-[#062356] text-xs font-bold pressable"
+                className="mt-3 px-4 py-1.5 rounded-full bg-white text-[#062356] text-xs font-medium pressable"
               >
                 Tap to view
               </button>
             </div>
           )}
 
-          <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 bg-[#15803D] text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow">
-              <CheckCircle2 className="w-3 h-3" /> {mandal}
+          {/* Quiet Location & Category Tag */}
+          <div className="absolute top-3 left-3 flex items-center gap-2">
+            <span className="inline-flex items-center gap-1 bg-black/60 backdrop-blur-xs text-white text-[11px] font-medium px-2.5 py-1 rounded-full">
+              <CheckCircle2 className="w-3 h-3 text-[#22C55E]" strokeWidth={2} /> {mandal}
             </span>
-            {a.tagLabel && (
-              <span className="bg-[#FFD000] text-[#062356] text-[9.5px] font-extrabold px-2 py-0.5 rounded-full shadow">
-                {a.tagLabel}
-              </span>
-            )}
           </div>
 
-          {/* Signature Seam Watermark Pill with unique short Article ID! */}
+          {/* Signature seam verification stamp — tap to open Fact-Check verifier */}
           <button
             onClick={() => setFactCheckOpen(true)}
-            className="absolute -bottom-2.5 left-3 z-10 pressable"
-            title="Tap to verify this Article ID"
+            className="absolute -bottom-3 left-4 z-10 pressable"
+            aria-label={`Verify article ${a.shortCode || ""}`}
           >
             <WatermarkBadge shortCode={a.shortCode} />
           </button>
 
           <button
             onClick={() => setAuthorDrawer(a)}
-            className="absolute bottom-2 right-2.5 bg-black/65 backdrop-blur-xs text-white text-[10px] font-semibold px-2 py-0.5 rounded-full inline-flex items-center gap-1 pressable"
+            className="absolute bottom-2 right-3 text-white/95 text-[11px] font-medium inline-flex items-center gap-1 pressable"
           >
-            <UserCheck className="w-3 h-3 text-[#22C55E]" /> {a.authorName}
+            <UserCheck className="w-3.5 h-3.5 text-[#22C55E]" strokeWidth={1.75} /> {a.authorName}
           </button>
         </div>
 
-        {/* BOTTOM 56%: Crisp Story + Author Row + Action Bar */}
-        <div className="flex-1 px-4 pt-5 pb-1.5 flex flex-col justify-between min-h-0">
-          <div className="space-y-1.5 overflow-hidden">
-            <h2 className={`font-display font-extrabold leading-[1.28] text-[var(--ink)] ${largeFont ? "text-[20px]" : "text-[17.5px]"}`}>
+        {/* BOTTOM 56%: Editorial Typography + Calm Action Bar */}
+        <div className="flex-1 px-4 pt-6 pb-2 flex flex-col justify-between min-h-0">
+          <div className="space-y-2 overflow-hidden">
+            <div className="flex items-center gap-2 text-[11px] text-[var(--ink-muted)] tabular">
+              <span className="font-medium text-[#062356] dark:text-[#FFD000]">{a.category}</span>
+              <span>·</span>
+              <span>{a.publishedAt}</span>
+              <span>·</span>
+              <span className="inline-flex items-center gap-1"><Eye className="w-3 h-3" strokeWidth={1.5} /> {a.views.toLocaleString()}</span>
+            </div>
+
+            <h2 className={`font-display font-semibold leading-[1.3] tracking-tight text-[var(--ink)] ${largeFont ? "text-[20px]" : "text-[18px]"}`}>
               {title}
             </h2>
-            <p className={`text-slate-600 dark:text-slate-300 leading-[1.56] ${largeFont ? "text-[15.5px]" : "text-[13.5px]"}`}>
+            <p className={`text-[var(--ink-secondary)] leading-[1.6] ${largeFont ? "text-[15.5px]" : "text-[14px]"}`}>
               {summary}
             </p>
-            <div className="flex items-center justify-between text-[10.5px] text-slate-400 pt-1">
-              <span>{a.publishedAt} · <Eye className="w-3 h-3 inline -mt-0.5" /> {a.views.toLocaleString()}</span>
-              <span className="font-semibold text-slate-500">{idx + 1} of {flipDeck.length} Pages</span>
-            </div>
           </div>
 
-          {/* Action Bar w/ Floating Green WhatsApp Circle + Comments */}
-          <div className="border-t border-slate-200 dark:border-slate-800 pt-2 pb-1 flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-0.5">
-              <button onClick={() => toggleLike(a.id)} className={`flex items-center gap-1 text-[11px] font-bold px-1.5 py-1 rounded-lg pressable ${isLiked ? "text-[#062356] dark:text-[#FFD000]" : "text-slate-600 dark:text-slate-300"}`}>
-                <ThumbsUp className={`w-4 h-4 ${isLiked ? "fill-current" : ""}`} />
-                <span>{a.likes}</span>
-              </button>
-              <button onClick={() => toggleDislike(a.id)} className={`p-1.5 rounded-lg pressable ${isDisliked ? "text-red-500" : "text-slate-500"}`} aria-label="Dislike">
-                <ThumbsDown className="w-3.5 h-3.5" />
-              </button>
+          <div className="space-y-2 shrink-0">
+            <div className="flex items-center justify-between text-[11px] text-[var(--ink-muted)] tabular">
+              <span>{a.sourceName}</span>
+              <span>{idx + 1} / {flipDeck.length}</span>
             </div>
 
-            <button
-              onClick={() => setShareArticle(a)}
-              className="-mt-4 flex flex-col items-center pressable"
-              aria-label="Share on WhatsApp"
-            >
-              <span className="w-11 h-11 rounded-full bg-[#25D366] text-white flex items-center justify-center shadow-lg ring-4 ring-[var(--surface)]">
-                <MessageCircle className="w-5 h-5 fill-white" />
-              </span>
-              <span className="text-[8.5px] font-extrabold tracking-wide text-slate-500 mt-0.5">SHARE</span>
-            </button>
+            <div className="border-t border-[var(--hairline)] pt-2 pb-1 flex items-center justify-between">
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => toggleLike(a.id)}
+                  className={`inline-flex items-center gap-1 text-xs font-medium px-2 py-1.5 rounded-lg tap-pop tabular ${isLiked ? "text-[#062356] dark:text-[#FFD000]" : "text-[var(--ink-muted)] hover-surface"}`}
+                >
+                  <ThumbsUp className={`w-4 h-4 ${isLiked ? "fill-current" : ""}`} strokeWidth={1.6} />
+                  <span>{a.likes}</span>
+                </button>
+                <button
+                  onClick={() => toggleDislike(a.id)}
+                  className={`p-1.5 rounded-lg tap-pop ${isDisliked ? "text-[#DC2626]" : "text-[var(--ink-muted)] hover-surface"}`}
+                  aria-label="Dislike"
+                >
+                  <ThumbsDown className="w-4 h-4" strokeWidth={1.6} />
+                </button>
+              </div>
 
-            <div className="flex items-center gap-0.5">
-              <button onClick={() => setCommentArticle(a)} className="flex items-center gap-0.5 text-[11px] font-bold px-1.5 py-1 rounded-lg text-slate-600 dark:text-slate-300 pressable" aria-label="Comments">
-                <MessageSquare className="w-4 h-4" />
-                <span>{a.commentsCount || 0}</span>
+              <button
+                onClick={() => setShareArticle(a)}
+                className="-mt-4 flex flex-col items-center pressable"
+                aria-label="Share card"
+              >
+                <span className="w-11 h-11 rounded-full bg-[#25D366] text-white flex items-center justify-center shadow-md ring-4 ring-[var(--surface)]">
+                  <MessageCircle className="w-5 h-5 fill-white" />
+                </span>
               </button>
-              <button onClick={() => speakStory(a)} className={`p-1.5 rounded-lg pressable ${isSpeaking ? "text-[#15803D]" : "text-slate-500"}`} aria-label="Listen audio">
-                {isSpeaking ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-              </button>
-              <button onClick={() => toggleBookmark(a.id)} className={`p-1.5 rounded-lg pressable ${isSaved ? "text-[#FF5A1F]" : "text-slate-500"}`} aria-label="Bookmark">
-                <Bookmark className={`w-4 h-4 ${isSaved ? "fill-[#FF5A1F]" : ""}`} />
-              </button>
-              <button onClick={() => setReportArticle(a)} className="p-1.5 rounded-lg text-slate-400 pressable" aria-label="Flag story">
-                <Flag className="w-3.5 h-3.5" />
-              </button>
+
+              <div className="flex items-center gap-0.5">
+                <button
+                  onClick={() => setCommentArticle(a)}
+                  className="inline-flex items-center gap-1 text-xs font-medium px-1.5 py-1.5 rounded-lg text-[var(--ink-muted)] hover-surface tap-pop tabular"
+                  aria-label="Comments"
+                >
+                  <MessageSquare className="w-4 h-4" strokeWidth={1.6} />
+                  <span>{a.commentsCount || 0}</span>
+                </button>
+                <button
+                  onClick={() => speakStory(a)}
+                  className={`p-1.5 rounded-lg tap-pop ${isSpeaking ? "text-[#15803D]" : "text-[var(--ink-muted)] hover-surface"}`}
+                  aria-label="Listen"
+                >
+                  {isSpeaking ? <VolumeX className="w-4 h-4" strokeWidth={1.6} /> : <Volume2 className="w-4 h-4" strokeWidth={1.6} />}
+                </button>
+                <button
+                  onClick={() => toggleBookmark(a.id)}
+                  className={`p-1.5 rounded-lg tap-pop ${isSaved ? "text-[#062356] dark:text-[#FFD000]" : "text-[var(--ink-muted)] hover-surface"}`}
+                  aria-label="Bookmark"
+                >
+                  <Bookmark className={`w-4 h-4 ${isSaved ? "fill-current" : ""}`} strokeWidth={1.6} />
+                </button>
+                <button
+                  onClick={() => setReportArticle(a)}
+                  className="p-1.5 rounded-lg text-[var(--ink-muted)] hover-surface tap-pop"
+                  aria-label="Flag"
+                >
+                  <Flag className="w-3.5 h-3.5" strokeWidth={1.6} />
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -633,95 +642,105 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
   };
 
   return (
-    <div className="h-[100dvh] w-full bg-[#06132C] md:bg-[#E6EBF2] md:dark:bg-[#050B16] flex flex-col items-center overflow-hidden">
-      <div className="w-full md:max-w-[440px] h-full bg-[var(--paper)] text-[var(--ink)] flex flex-col relative md:shadow-2xl md:border-x md:border-slate-300/60 overflow-hidden">
+    <div className="h-[100dvh] w-full bg-[#0A0F1A] md:bg-[#E7EBF0] md:dark:bg-[#050811] flex flex-col items-center overflow-hidden">
+      <div className="w-full md:max-w-[440px] h-full bg-[var(--paper)] text-[var(--ink)] flex flex-col relative md:shadow-xl md:border-x md:border-[var(--hairline-strong)] overflow-hidden">
 
-        {/* In-App Notification Pop-Up Toast */}
+        {/* Toast w/ Undo (spatial consistency, never shouts) */}
         {toast && (
-          <div className="absolute top-14 left-3 right-3 z-50 bg-[#062356] text-white border-l-4 border-[#FFD000] px-3.5 py-2.5 rounded-xl shadow-2xl flex items-center justify-between gap-2 animate-sheet-up">
-            <div className="flex items-center gap-2 text-xs font-semibold min-w-0">
-              <Bell className="w-4 h-4 text-[#FFD000] shrink-0" />
-              <span className="truncate">{toast}</span>
+          <div className="absolute top-14 left-3 right-3 z-50 bg-[#062356] text-white px-4 py-2.5 rounded-xl shadow-lg flex items-center justify-between gap-3 animate-sheet-up">
+            <div className="flex items-center gap-2 text-xs font-medium min-w-0">
+              <Bell className="w-3.5 h-3.5 text-[#FFD000] shrink-0" strokeWidth={1.75} />
+              <span className="truncate">{toast.msg}</span>
             </div>
-            <button onClick={() => setToast(null)} className="pressable"><X className="w-3.5 h-3.5 text-slate-300" /></button>
+            <div className="flex items-center gap-2 shrink-0">
+              {toast.undoLabel && toast.onUndo && (
+                <button onClick={toast.onUndo} className="text-xs font-semibold text-[#FFD000] pressable">
+                  {toast.undoLabel}
+                </button>
+              )}
+              <button onClick={() => setToast(null)} className="text-slate-300 pressable" aria-label="Dismiss">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         )}
 
-        {/* Full-screen overlay sub-views (Jobs / Telugu Calendar & Rasi) */}
+        {/* Full-screen sub-views */}
         {overlayView === "jobs" ? (
           <JobsView
             lang={lang}
             onBack={() => setOverlayView(null)}
             onOpenLocation={() => setLocationOpen(true)}
             mandalLabel={mandalLabel}
-            onToast={showToast}
+            onToast={(m) => showToast(m)}
           />
         ) : overlayView === "calendar" ? (
           <CalendarRasiView lang={lang} onBack={() => setOverlayView(null)} />
         ) : (
           <>
-            {/* Top Bar — Dark Navy on Home Hub, crisp on Reader */}
-            <header className={`shrink-0 z-30 pt-safe ${tab === "home" ? "bg-[#062356] text-white" : "bg-[var(--surface)] border-b border-slate-200 dark:border-slate-800"}`}>
+            {/* Quiet Editorial Top Bar — ZERO duplicate icons */}
+            <header className="shrink-0 z-30 pt-safe bg-[var(--surface)] border-b border-[var(--hairline)]">
               <div className="px-3 h-12 flex items-center justify-between gap-2">
                 <button
                   onClick={() => setMenuOpen(true)}
-                  className={`p-1.5 rounded-xl pressable ${tab === "home" ? "bg-white/10 text-white" : "hover-tint text-[#062356] dark:text-white"}`}
-                  aria-label="Open Menu"
+                  className="p-2 rounded-lg text-[var(--ink-secondary)] hover-surface pressable"
+                  aria-label="Browse menu"
                 >
-                  <Menu className="w-5 h-5" />
+                  <Menu className="w-5 h-5" strokeWidth={1.6} />
                 </button>
 
                 {tab === "flip" ? (
                   <button
                     onClick={() => setLocationOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#062356] text-white text-[11px] font-bold pressable shadow-xs"
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--paper)] border border-[var(--hairline-strong)] text-xs font-medium pressable"
                   >
-                    <MapPin className="w-3 h-3 text-[#FFD000]" />
-                    <span>{scope === "local" ? mandalLabel : scope.toUpperCase()}</span>
-                    <span className="text-[#FFD000] font-extrabold">· {unreadCount}</span>
+                    <MapPin className="w-3.5 h-3.5 text-[#062356] dark:text-[#FFD000]" strokeWidth={1.75} />
+                    <span>{scope === "local" ? mandalLabel : scope === "state" ? "AP" : scope === "national" ? "India" : "World"}</span>
+                    <span className="text-[var(--ink-muted)] tabular">{unreadCount} left</span>
                   </button>
                 ) : (
                   <button onClick={() => setTab("home")} className="pressable">
-                    <BrandLogo inverted={tab === "home" || dark} compact />
+                    <BrandLogo inverted={dark} compact />
                   </button>
                 )}
 
                 <div className="flex items-center gap-1">
                   <button
-                    onClick={() => setFactCheckOpen(true)}
-                    className={`p-1.5 rounded-xl pressable ${tab === "home" ? "bg-white/10 text-[#FFD000]" : "hover-tint text-[#062356] dark:text-[#FFD000]"}`}
-                    aria-label="Fact-Check Verifier"
-                    title="Verify Article ID"
+                    onClick={() => setSearchOpen(true)}
+                    className="p-2 rounded-lg text-[var(--ink-secondary)] hover-surface pressable"
+                    aria-label="Search news"
                   >
-                    <ShieldCheck className="w-4.5 h-4.5" />
+                    <Search className="w-[18px] h-[18px]" strokeWidth={1.6} />
                   </button>
                   <Link
                     href="/reporter"
-                    className="w-8 h-8 rounded-xl bg-[#FFD000] text-[#062356] flex items-center justify-center shadow-xs pressable"
-                    aria-label="Submit news"
+                    className="w-8 h-8 rounded-lg bg-[#062356] text-[#FFD000] flex items-center justify-center pressable"
+                    aria-label="Submit report"
                   >
-                    <Plus className="w-4.5 h-4.5 stroke-[2.5]" />
+                    <Plus className="w-4 h-4" strokeWidth={2.25} />
                   </Link>
                 </div>
               </div>
 
-              {/* Breaking News Ticker + Live Cricket */}
-              <div className="bg-[#041738] text-white text-[10.5px] flex items-center overflow-hidden">
-                <span className="bg-[#FFD000] text-[#062356] font-extrabold px-2 py-1 text-[9px] tracking-wider uppercase shrink-0">
-                  LIVE
-                </span>
-                <div className="overflow-hidden flex-1 py-1">
-                  <div className="animate-marquee gap-8 pr-8">
-                    {[...SAMPLE_TICKER, { id: "cr", textEn: `CRICKET: ${SAMPLE_CRICKET.score} (${SAMPLE_CRICKET.status})`, textTe: `క్రికెట్: ${SAMPLE_CRICKET.score}` }, ...SAMPLE_TICKER].map((t, i) => (
-                      <span key={`${t.id}-${i}`} className="whitespace-nowrap">● {lang === "te" ? t.textTe : t.textEn}</span>
-                    ))}
+              {/* Subtle Live Ticker (only on Home & Flip) */}
+              {(tab === "home" || tab === "flip") && (
+                <div className="bg-[#062356] text-white text-[11px] flex items-center overflow-hidden h-7">
+                  <span className="px-2.5 h-full flex items-center bg-[#FFD000] text-[#062356] font-semibold text-[10px] shrink-0">
+                    Live
+                  </span>
+                  <div className="overflow-hidden flex-1">
+                    <div className="animate-marquee gap-10 pr-10">
+                      {[...SAMPLE_TICKER, { id: "cr", textEn: `Cricket: ${SAMPLE_CRICKET.score} (${SAMPLE_CRICKET.status})`, textTe: `క్రికెట్: ${SAMPLE_CRICKET.score}` }, ...SAMPLE_TICKER].map((t, i) => (
+                        <span key={`${t.id}-${i}`} className="whitespace-nowrap opacity-95">{lang === "te" ? t.textTe : t.textEn}</span>
+                      ))}
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
 
-              {/* Scope Strip on Flip Tab */}
+              {/* Segmented Scope Bar on Flip Tab */}
               {tab === "flip" && (
-                <div className="px-2 py-1 flex items-center justify-between gap-1 border-t border-slate-100 dark:border-slate-800 bg-[var(--surface)]">
+                <div className="px-3 py-1.5 flex items-center justify-between gap-2 bg-[var(--surface)] border-t border-[var(--hairline)]">
                   <div className="flex items-center gap-1 overflow-x-auto h-snap">
                     {(
                       [
@@ -734,8 +753,10 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
                       <button
                         key={s.key}
                         onClick={() => { setScope(s.key); setActiveIndex(0); }}
-                        className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold whitespace-nowrap shrink-0 pressable ${
-                          scope === s.key ? "bg-[#062356] text-[#FFD000]" : "text-slate-500"
+                        className={`px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors pressable ${
+                          scope === s.key
+                            ? "bg-[#062356] text-white dark:bg-[#FFD000] dark:text-[#062356]"
+                            : "text-[var(--ink-muted)] hover-surface"
                         }`}
                       >
                         {lang === "te" ? s.te : s.en}
@@ -744,7 +765,7 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
                   </div>
                   <button
                     onClick={() => setTab("home")}
-                    className="inline-flex items-center gap-0.5 text-[10px] font-extrabold text-[#062356] dark:text-[#FFD000] shrink-0 pr-1 pressable"
+                    className="inline-flex items-center gap-0.5 text-xs font-medium text-[var(--ink-muted)] shrink-0 pressable"
                   >
                     <ChevronLeft className="w-3.5 h-3.5" /> Home
                   </button>
@@ -752,75 +773,131 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
               )}
             </header>
 
-            {/* ================= TAB 1: HOME DISCOVERY HUB ================= */}
+            {/* ================= TAB 1: HOME (Calm Editorial + Smart Widgets) ================= */}
             {tab === "home" && (
-              <div className="flex-1 overflow-y-auto scroll-contain bg-[#06132C] text-white pb-4">
-                {/* Greeting + Location + News > quick jump */}
-                <div className="px-3.5 pt-3 pb-2 flex items-center justify-between gap-2">
+              <div className="flex-1 overflow-y-auto scroll-contain p-4 space-y-5">
+                {/* 1. Single Rich Hero Moment — Lead Story */}
+                {leadArticle && (
                   <button
-                    onClick={() => setLocationOpen(true)}
-                    className="inline-flex items-center gap-1.5 text-xs font-bold bg-white/10 px-3 py-1.5 rounded-full pressable"
+                    onClick={() => jumpToArticle(leadArticle)}
+                    className="w-full text-left relative aspect-[16/10] rounded-2xl overflow-hidden bg-slate-900 shadow-sm pressable animate-rise block"
                   >
-                    <MapPin className="w-3.5 h-3.5 text-[#FFD000]" />
-                    <span>{mandalLabel}</span>
-                    <span className="text-slate-300 text-[10px]">Change</span>
-                  </button>
-                  <button
-                    onClick={() => { setScope("local"); setTab("flip"); setActiveIndex(0); }}
-                    className="inline-flex items-center gap-1 text-xs font-extrabold text-[#FFD000] pressable"
-                  >
-                    Read News <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {/* Horizontal Numbered Deck Carousel (1..6 of 6) */}
-                <div
-                  ref={carouselRef}
-                  onScroll={handleCarouselScroll}
-                  className="h-snap gap-2.5 px-3.5 pt-1 pb-2"
-                >
-                  {homeDecks.map((d) => (
-                    <button
-                      key={d.num}
-                      onClick={d.action}
-                      className="w-[46%] min-w-[162px] h-44 rounded-3xl p-4 text-left flex flex-col justify-between shrink-0 border border-white/15 shadow-lg pressable relative overflow-hidden"
-                      style={{ background: d.bg }}
-                    >
-                      <div className="flex items-start justify-between">
-                        <span className="font-display font-extrabold text-4xl leading-none" style={{ color: d.numColor }}>
-                          {d.num}
-                        </span>
-                        <span className="text-[9.5px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-white/20 text-white">
-                          {d.badge}
-                        </span>
-                      </div>
-                      <div className="space-y-0.5">
-                        <div className="text-[9.5px] font-bold text-white/70">{d.num} of {homeDecks.length}</div>
-                        <div className="font-display font-extrabold text-base leading-tight">{d.title}</div>
-                        <div className="text-[11px] text-white/80 truncate">{d.sub}</div>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-
-                {/* Pagination Dots */}
-                <div className="flex items-center justify-center gap-1.5 py-1.5">
-                  {homeDecks.map((d, i) => (
-                    <span
-                      key={d.num}
-                      className={`h-1.5 rounded-full transition-all ${homeDot === i ? "w-5 bg-[#FFD000]" : "w-1.5 bg-white/30"}`}
+                    <img
+                      src={leadArticle.imageUrl}
+                      alt={leadArticle.titleEn}
+                      className="w-full h-full object-cover"
                     />
-                  ))}
-                </div>
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent" />
+                    <div className="absolute top-3 left-3">
+                      <WatermarkBadge shortCode={leadArticle.shortCode} />
+                    </div>
+                    <div className="absolute bottom-3 inset-x-4 text-white space-y-1">
+                      <div className="text-[11px] text-[#FFD000] font-medium tabular">
+                        Lead story · {lang === "te" ? leadArticle.mandalNameTe : leadArticle.mandalNameEn} · {leadArticle.publishedAt}
+                      </div>
+                      <h1 className="font-display font-semibold text-[18px] leading-snug line-clamp-2 tracking-tight">
+                        {lang === "te" ? leadArticle.titleTe : leadArticle.titleEn}
+                      </h1>
+                    </div>
+                  </button>
+                )}
 
-                {/* NEWS REELS 3-column vertical thumbnail strip */}
-                <div className="px-3.5 pt-3 space-y-2">
+                {/* 2. Quiet 2×2 Editions Grid (NO rainbow gradients, NO duplicates) */}
+                <section className="space-y-2 animate-rise-delay">
                   <div className="flex items-center justify-between">
-                    <h3 className="font-display font-extrabold text-xs uppercase tracking-wider text-[#FFD000] flex items-center gap-1.5">
-                      <Flame className="w-3.5 h-3.5" /> News Reels
-                    </h3>
-                    <button onClick={() => setTab("reels")} className="text-[11px] font-bold text-slate-300 pressable">
-                      See all →
+                    <h2 className="text-xs font-medium text-[var(--ink-muted)]">Explore sections</h2>
+                    <button onClick={() => setLocationOpen(true)} className="text-xs font-medium text-[#062356] dark:text-[#FFD000] inline-flex items-center gap-1 pressable">
+                      <MapPin className="w-3 h-3" strokeWidth={1.75} /> {mandalLabel}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {editionCards.map((ed) => {
+                      const Icon = ed.icon;
+                      return (
+                        <button
+                          key={ed.id}
+                          onClick={ed.action}
+                          className="p-3.5 rounded-xl bg-[var(--surface)] border border-[var(--hairline)] text-left flex flex-col gap-2 hover-surface pressable"
+                        >
+                          <Icon className="w-4.5 h-4.5 text-[#062356] dark:text-[#FFD000]" strokeWidth={1.6} />
+                          <div>
+                            <div className="text-sm font-semibold leading-tight text-[var(--ink)]">{ed.title}</div>
+                            <div className="text-[11px] text-[var(--ink-muted)] mt-0.5 truncate">{ed.meta}</div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                {/* 3. OpenUI-Style Smart Snapshot: Live Weather + Mandi Rates (Expandable) */}
+                <section className="rounded-xl bg-[var(--surface)] border border-[var(--hairline)] p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <CloudSun className="w-5 h-5 text-[#062356] dark:text-[#FFD000]" strokeWidth={1.6} />
+                      <div>
+                        <div className="text-xs text-[var(--ink-muted)]">{mandalLabel} today</div>
+                        <div className="font-display font-semibold text-xl leading-tight tabular">
+                          {weatherSummary ? `${weatherSummary.temp}°C` : "28°C"}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => setMarketsExpanded((x) => !x)}
+                      className="text-xs font-medium text-[#062356] dark:text-[#FFD000] inline-flex items-center gap-1 pressable"
+                    >
+                      <TrendingUp className="w-3.5 h-3.5" strokeWidth={1.6} />
+                      {marketsExpanded ? "Hide mandi" : "Mandi rates"}
+                    </button>
+                  </div>
+
+                  {marketsExpanded ? (
+                    <div className="divide-y divide-[var(--hairline)] border-t border-[var(--hairline)] pt-1">
+                      {MANDI_PRICES.map((mp) => (
+                        <div key={mp.cropEn} className="flex items-center justify-between py-2 text-xs">
+                          <span className="text-[var(--ink-secondary)]">{lang === "te" ? mp.cropTe : mp.cropEn}</span>
+                          <span className="font-medium tabular">
+                            {mp.price}{" "}
+                            <span className={mp.change.startsWith("+") ? "text-[#15803D] dark:text-[#22C55E]" : "text-[#DC2626]"}>
+                              {mp.change}
+                            </span>
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between pt-2 border-t border-[var(--hairline)] text-xs">
+                      <span className="text-[var(--ink-muted)]">Dry chilli (sample)</span>
+                      <span className="font-medium tabular">
+                        {MANDI_PRICES[0].price} <span className="text-[#15803D] dark:text-[#22C55E]">{MANDI_PRICES[0].change}</span>
+                      </span>
+                    </div>
+                  )}
+                </section>
+
+                {/* 4. SINGLE Fact-Check Action Card (Signature trust tool) */}
+                <button
+                  onClick={() => setFactCheckOpen(true)}
+                  className="w-full rounded-xl bg-[var(--surface)] border border-[var(--hairline)] p-4 flex items-center justify-between gap-3 text-left hover-surface pressable"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-9 h-9 rounded-lg bg-[#062356] text-[#FFD000] flex items-center justify-center shrink-0">
+                      <ShieldCheck className="w-5 h-5" strokeWidth={1.75} />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold">Verify a news screenshot</div>
+                      <div className="text-xs text-[var(--ink-muted)] truncate">Enter any atn.co/ID printed on a card</div>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-[var(--ink-muted)] shrink-0" />
+                </button>
+
+                {/* 5. News Reels Preview Strip */}
+                <section className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-xs font-medium text-[var(--ink-muted)]">Short reels</h2>
+                    <button onClick={() => setTab("reels")} className="text-xs font-medium text-[#062356] dark:text-[#FFD000] pressable">
+                      All reels
                     </button>
                   </div>
                   <div className="grid grid-cols-3 gap-2">
@@ -828,79 +905,71 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
                       <button
                         key={reel.id}
                         onClick={() => setActiveReel(reel.id)}
-                        className="relative aspect-[3/4] rounded-2xl overflow-hidden bg-slate-900 text-left group pressable border border-white/10"
+                        className="relative aspect-[3/4] rounded-xl overflow-hidden bg-slate-900 text-left pressable"
                       >
-                        <img src={reel.thumbnail} alt={reel.titleEn} className="w-full h-full object-cover opacity-85" />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-transparent" />
-                        <span className="absolute top-2 right-2 w-6 h-6 rounded-full bg-white/25 backdrop-blur-xs flex items-center justify-center">
+                        <img src={reel.thumbnail} alt={reel.titleEn} className="w-full h-full object-cover opacity-90" />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
+                        <span className="absolute top-2 right-2 w-6 h-6 rounded-full bg-black/50 flex items-center justify-center">
                           <Play className="w-3 h-3 fill-white text-white ml-0.5" />
                         </span>
-                        <div className="absolute bottom-2 inset-x-2">
-                          <div className="text-[9px] font-bold text-[#FFD000]">{reel.duration} · {reel.views}</div>
-                          <div className="text-[10.5px] font-bold leading-tight line-clamp-2">
+                        <div className="absolute bottom-2 inset-x-2 text-white">
+                          <div className="text-[10px] text-white/80 tabular">{reel.duration}</div>
+                          <div className="text-[11px] font-medium leading-tight line-clamp-2">
                             {lang === "te" ? reel.titleTe : reel.titleEn}
                           </div>
                         </div>
                       </button>
                     ))}
                   </div>
-                </div>
+                </section>
 
-                {/* Quick Utility Bar: Fact-Check + Weather + Mandi */}
-                <div className="px-3.5 pt-4 grid grid-cols-2 gap-2.5">
-                  <button
-                    onClick={() => setFactCheckOpen(true)}
-                    className="rounded-2xl bg-[#FFD000] text-[#062356] p-3 text-left pressable"
-                  >
-                    <ShieldCheck className="w-5 h-5 mb-1" />
-                    <div className="font-display font-extrabold text-xs">Fact-Check ID</div>
-                    <div className="text-[10px] font-semibold opacity-80">Verify WhatsApp card</div>
-                  </button>
-                  <div className="rounded-2xl bg-white/10 border border-white/15 p-3">
-                    <div className="text-[10px] font-bold text-[#FFD000] uppercase">Weather · {mandalLabel}</div>
-                    <div className="font-display font-extrabold text-xl mt-0.5">
-                      {weatherSummary ? `${weatherSummary.temp}°C` : "28°C"}
-                    </div>
-                    <div className="text-[10px] text-slate-300">
-                      Chilli: {MANDI_PRICES[0].price.split(" ")[0]} ({MANDI_PRICES[0].change})
-                    </div>
-                  </div>
-                </div>
-
-                {/* Daily Opinion Poll */}
-                <div className="px-3.5 pt-4">
+                {/* 6. Interactive Citizen Poll w/ GPU scaleX bars */}
+                <section className="space-y-2 pb-2">
                   {SAMPLE_POLLS.map((poll) => {
-                    const total = poll.options.reduce((s, o) => s + o.votes, 0) + (pollVotes[poll.id] ? 1 : 0);
+                    const hasVoted = Boolean(pollVotes[poll.id]);
+                    const total = poll.options.reduce((s, o) => s + o.votes, 0) + (hasVoted ? 1 : 0);
                     return (
-                      <div key={poll.id} className="bg-white/10 border border-white/15 rounded-2xl p-3.5 space-y-2">
-                        <div className="text-[10px] font-extrabold uppercase text-[#FFD000]">Daily Citizen Poll</div>
-                        <h3 className="font-display font-extrabold text-sm leading-snug">{lang === "te" ? poll.questionTe : poll.questionEn}</h3>
-                        {poll.options.map((opt) => {
-                          const voted = pollVotes[poll.id] === opt.id;
-                          const count = opt.votes + (voted ? 1 : 0);
-                          const pct = Math.round((count / total) * 100);
-                          return (
-                            <button
-                              key={opt.id}
-                              onClick={() => setPollVotes((p) => ({ ...p, [poll.id]: opt.id }))}
-                              className="w-full text-left relative overflow-hidden border border-white/20 rounded-xl p-2 text-xs font-semibold pressable"
-                            >
-                              {pollVotes[poll.id] && <div className="absolute inset-y-0 left-0 bg-[#FFD000]/30" style={{ width: `${pct}%` }} />}
-                              <div className="relative flex justify-between">
-                                <span>{lang === "te" ? opt.labelTe : opt.labelEn}</span>
-                                {pollVotes[poll.id] && <span className="font-extrabold text-[#FFD000]">{pct}%</span>}
-                              </div>
-                            </button>
-                          );
-                        })}
+                      <div key={poll.id} className="rounded-xl bg-[var(--surface)] border border-[var(--hairline)] p-4 space-y-3">
+                        <div className="flex items-center justify-between text-xs text-[var(--ink-muted)]">
+                          <span>Citizen poll</span>
+                          <span className="tabular">{total.toLocaleString()} votes</span>
+                        </div>
+                        <h3 className="font-display font-semibold text-sm leading-snug">
+                          {lang === "te" ? poll.questionTe : poll.questionEn}
+                        </h3>
+                        <div className="space-y-2">
+                          {poll.options.map((opt) => {
+                            const voted = pollVotes[poll.id] === opt.id;
+                            const count = opt.votes + (voted ? 1 : 0);
+                            const pct = Math.round((count / total) * 100);
+                            return (
+                              <button
+                                key={opt.id}
+                                onClick={() => setPollVotes((p) => ({ ...p, [poll.id]: opt.id }))}
+                                className={`w-full text-left relative overflow-hidden border rounded-lg px-3 py-2.5 text-xs font-medium pressable transition-colors ${
+                                  voted ? "border-[#062356] dark:border-[#FFD000]" : "border-[var(--hairline)]"
+                                }`}
+                              >
+                                <div
+                                  className="absolute inset-0 bg-[#062356]/10 dark:bg-[#FFD000]/15 bar-fill"
+                                  style={{ transform: `scaleX(${hasVoted ? pct / 100 : 0})` }}
+                                />
+                                <div className="relative flex items-center justify-between gap-2">
+                                  <span>{lang === "te" ? opt.labelTe : opt.labelEn}</span>
+                                  {hasVoted && <span className="font-semibold tabular">{pct}%</span>}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
                     );
                   })}
-                </div>
+                </section>
               </div>
             )}
 
-            {/* ================= TAB 2: 3D FLIP FEED ================= */}
+            {/* ================= TAB 2: 3D FLIP READER ================= */}
             {tab === "flip" && (
               <div className="flex-1 flex flex-col relative overflow-hidden">
                 <FlipDeck
@@ -908,92 +977,96 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
                   activeIndex={Math.min(activeIndex, Math.max(0, flipDeck.length - 1))}
                   onIndexChange={setActiveIndex}
                   renderCard={renderDeckCard}
-                  onRefresh={() => showToast("Feed refreshed with latest verified news")}
+                  onRefresh={() => showToast("Checked for latest verified stories")}
                   emptyState={
                     <div className="h-full flex flex-col items-center justify-center p-6 text-center space-y-3">
-                      <p className="font-bold text-sm">No stories for this filter yet.</p>
+                      <p className="font-medium text-sm">No stories for this filter yet</p>
                       <button
-                        onClick={() => { setSelectedMandal("all"); setCategoryFilter("All"); setSearchQuery(""); setActiveIndex(0); }}
-                        className="px-4 py-2 rounded-xl bg-[#062356] text-[#FFD000] text-xs font-bold pressable"
+                        onClick={() => { setSelectedMandal("all"); setCategoryFilter("All"); setActiveIndex(0); }}
+                        className="px-4 py-2 rounded-lg bg-[#062356] text-white text-xs font-medium pressable"
                       >
-                        Show All 21 Mandals
+                        Show all 21 mandals
                       </button>
                     </div>
                   }
                 />
-                {/* Thin bottom local switcher pill */}
-                <div className="shrink-0 bg-[var(--paper)] border-t border-slate-200 dark:border-slate-800 px-3 py-1 flex items-center justify-between text-[10.5px]">
-                  <button
-                    onClick={() => setActiveIndex(0)}
-                    className="inline-flex items-center gap-1 font-extrabold text-[#062356] dark:text-[#FFD000] pressable"
-                  >
-                    {scope === "local" ? mandalLabel : scope.toUpperCase()} ^
+                <div className="shrink-0 bg-[var(--surface)] border-t border-[var(--hairline)] px-4 h-9 flex items-center justify-between text-[11px] text-[var(--ink-muted)]">
+                  <button onClick={() => setActiveIndex(0)} className="font-medium text-[var(--ink)] pressable">
+                    Back to digest
                   </button>
                   <button
-                    onClick={() => { setActiveIndex(0); showToast("Checked for fresh updates"); }}
-                    className="inline-flex items-center gap-1 font-bold text-slate-500 pressable"
+                    onClick={() => { setActiveIndex(0); showToast("Feed refreshed"); }}
+                    className="inline-flex items-center gap-1 font-medium pressable"
                   >
-                    <RefreshCw className="w-3 h-3" /> Reload
+                    <RefreshCw className="w-3 h-3" strokeWidth={1.6} /> Refresh
                   </button>
                 </div>
               </div>
             )}
 
-            {/* ================= TAB 3: LIVE STREAMING & FESTIVALS ================= */}
+            {/* ================= TAB 3: LIVE & FESTIVALS ================= */}
             {tab === "live" && (
-              <div className="flex-1 overflow-y-auto scroll-contain p-3.5 space-y-4">
+              <div className="flex-1 overflow-y-auto scroll-contain p-4 space-y-4">
                 {SAMPLE_STREAMS.map((s) => (
-                  <div key={s.id} className="bg-[var(--surface)] rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800">
+                  <div key={s.id} className="bg-[var(--surface)] rounded-2xl overflow-hidden border border-[var(--hairline)]">
                     <div className="relative aspect-video bg-black">
                       <iframe src={s.streamUrl} title={s.titleEn} className="w-full h-full" allowFullScreen />
-                      <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 bg-red-600 text-white text-[9.5px] font-extrabold px-2 py-0.5 rounded-full">
-                        <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" /> LIVE · {s.viewers.toLocaleString()}
+                      <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 bg-[#DC2626] text-white text-[10px] font-medium px-2 py-0.5 rounded-full tabular">
+                        <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" /> Live · {s.viewers.toLocaleString()}
                       </span>
                     </div>
-                    <div className="p-3">
-                      <div className="text-[10px] font-bold text-[#062356] dark:text-[#FFD000] uppercase">{s.mandalName}</div>
-                      <h2 className="font-display font-extrabold text-sm">{lang === "te" ? s.titleTe : s.titleEn}</h2>
+                    <div className="p-3.5 space-y-0.5">
+                      <div className="text-[11px] text-[var(--ink-muted)]">{s.mandalName}</div>
+                      <h2 className="font-display font-semibold text-sm leading-snug">{lang === "te" ? s.titleTe : s.titleEn}</h2>
                     </div>
                   </div>
                 ))}
-                <h3 className="font-display font-extrabold text-sm flex items-center gap-1.5"><Calendar className="w-4 h-4 text-[#062356] dark:text-[#FFD000]" /> Markapur Festivals &amp; Programs</h3>
+
                 <div className="space-y-2">
-                  {SAMPLE_EVENTS.map((ev) => (
-                    <div key={ev.id} className="bg-[var(--surface)] border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5">
-                      <div className="flex justify-between text-[10px] font-bold"><span className="text-[#062356] dark:text-[#FFD000] uppercase">{ev.category} · {ev.mandalName}</span><span className="text-[#15803D]">{ev.dateLabel}</span></div>
-                      <div className="font-bold text-sm mt-1">{lang === "te" ? ev.titleTe : ev.titleEn}</div>
-                      <div className="text-[11px] text-slate-500">{ev.venue}</div>
-                    </div>
-                  ))}
+                  <h3 className="text-xs font-medium text-[var(--ink-muted)] flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5" strokeWidth={1.6} /> Markapur festivals &amp; programs
+                  </h3>
+                  <div className="divide-y divide-[var(--hairline)] bg-[var(--surface)] border border-[var(--hairline)] rounded-xl overflow-hidden">
+                    {SAMPLE_EVENTS.map((ev) => (
+                      <div key={ev.id} className="p-3.5 space-y-0.5">
+                        <div className="flex justify-between text-[11px]">
+                          <span className="text-[var(--ink-muted)]">{ev.category} · {ev.mandalName}</span>
+                          <span className="font-medium text-[#15803D] dark:text-[#22C55E]">{ev.dateLabel}</span>
+                        </div>
+                        <div className="font-medium text-sm">{lang === "te" ? ev.titleTe : ev.titleEn}</div>
+                        <div className="text-xs text-[var(--ink-muted)]">{ev.venue}</div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
             )}
 
             {/* ================= TAB 4: REELS ================= */}
             {tab === "reels" && (
-              <div className="flex-1 overflow-y-auto scroll-contain p-3.5 bg-[#06132C] text-white space-y-3">
+              <div className="flex-1 overflow-y-auto scroll-contain p-4 space-y-3">
                 <div className="flex items-center justify-between">
-                  <h2 className="font-display font-extrabold text-base">Short News Reels</h2>
-                  <span className="text-[10px] font-extrabold bg-[#FFD000] text-[#062356] px-2 py-0.5 rounded-full">SAMPLE</span>
+                  <h2 className="font-display font-semibold text-base">Short reels</h2>
+                  <span className="text-[11px] text-[var(--ink-muted)]">Sample previews</span>
                 </div>
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-2 gap-3">
                   {SAMPLE_REELS.map((reel) => (
                     <button
                       key={reel.id}
                       onClick={() => setActiveReel(reel.id)}
-                      className="relative aspect-[3/4] rounded-2xl overflow-hidden bg-slate-900 text-left pressable border border-white/10"
+                      className="relative aspect-[3/4] rounded-2xl overflow-hidden bg-slate-900 text-left pressable"
                     >
-                      <img src={reel.thumbnail} alt={reel.titleEn} className="w-full h-full object-cover opacity-85" />
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/10 to-transparent" />
-                      <span className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-[#FFD000] text-[#062356] flex items-center justify-center shadow-lg">
-                        <Play className="w-4 h-4 fill-current ml-0.5" />
+                      <img src={reel.thumbnail} alt={reel.titleEn} className="w-full h-full object-cover opacity-90" />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-transparent" />
+                      <span className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-white/25 backdrop-blur-xs text-white flex items-center justify-center">
+                        <Play className="w-3.5 h-3.5 fill-white ml-0.5" />
                       </span>
-                      <div className="absolute bottom-2.5 inset-x-2.5 space-y-0.5">
-                        <div className="text-[9.5px] font-bold text-[#FFD000]">{reel.mandalEn} · {reel.duration}</div>
-                        <div className="text-xs font-extrabold leading-tight line-clamp-2">
+                      <div className="absolute bottom-3 inset-x-3 space-y-0.5 text-white">
+                        <div className="text-[10px] text-[#FFD000] tabular">{reel.mandalEn} · {reel.duration}</div>
+                        <div className="text-xs font-medium leading-tight line-clamp-2">
                           {lang === "te" ? reel.titleTe : reel.titleEn}
                         </div>
-                        <div className="text-[10px] text-slate-300">{reel.views} views</div>
+                        <div className="text-[10px] text-slate-300 tabular">{reel.views} views</div>
                       </div>
                     </button>
                   ))}
@@ -1001,107 +1074,90 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
               </div>
             )}
 
-            {/* ================= TAB 5: ME / PROFILE / FACT-CHECK ================= */}
+            {/* ================= TAB 5: ME (Account, Saved, Settings, Newsroom, Legal) ================= */}
             {tab === "me" && (
-              <div className="flex-1 overflow-y-auto scroll-contain p-3.5 space-y-3">
-                <div className="bg-[#062356] text-white rounded-3xl p-4 flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <span className="w-11 h-11 rounded-2xl bg-[#FFD000] text-[#062356] flex items-center justify-center">
-                      <User className="w-5 h-5" />
+              <div className="flex-1 overflow-y-auto scroll-contain p-4 space-y-4">
+                <div className="bg-[var(--surface)] border border-[var(--hairline)] rounded-xl p-4 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-10 h-10 rounded-full bg-[#062356] text-[#FFD000] flex items-center justify-center shrink-0">
+                      <User className="w-5 h-5" strokeWidth={1.6} />
                     </span>
-                    <div>
-                      <div className="font-display font-extrabold text-sm">Reader Account</div>
-                      <div className="text-[11px] text-slate-300">Location: {mandalLabel} · {lang === "te" ? "తెలుగు" : "English"}</div>
+                    <div className="min-w-0">
+                      <div className="font-display font-semibold text-sm">Reader account</div>
+                      <div className="text-xs text-[var(--ink-muted)] truncate">{mandalLabel} · Optional sign-in</div>
                     </div>
                   </div>
-                  <Link href="/login" className="px-3 py-1.5 rounded-full bg-[#FFD000] text-[#062356] text-[10.5px] font-extrabold pressable">
-                    Sign In
+                  <Link href="/login" className="px-3.5 py-1.5 rounded-lg bg-[#062356] text-white text-xs font-medium pressable shrink-0">
+                    Sign in
                   </Link>
                 </div>
 
-                {/* Fact Check highlight */}
+                {/* Real clickable Saved Bookmarks row */}
                 <button
-                  onClick={() => setFactCheckOpen(true)}
-                  className="w-full rounded-2xl bg-[#FFD000] text-[#062356] p-3.5 flex items-center justify-between pressable shadow-xs"
+                  onClick={() => setSavedOpen(true)}
+                  className="w-full bg-[var(--surface)] border border-[var(--hairline)] rounded-xl p-4 flex items-center justify-between hover-surface pressable"
                 >
-                  <div className="flex items-center gap-2.5 text-left">
-                    <ShieldCheck className="w-6 h-6 shrink-0" />
-                    <div>
-                      <div className="font-display font-extrabold text-sm">Fact-Check Verifier</div>
-                      <div className="text-[11px] font-semibold opacity-80">Enter atn.co/ID to verify screenshots</div>
-                    </div>
+                  <div className="flex items-center gap-3">
+                    <Bookmark className="w-4 h-4 text-[var(--ink-secondary)]" strokeWidth={1.6} />
+                    <span className="text-sm font-medium">Saved stories</span>
                   </div>
-                  <span className="px-2.5 py-1 rounded-full bg-[#062356] text-[#FFD000] text-[10px] font-extrabold">CHECK NOW</span>
+                  <span className="text-xs text-[var(--ink-muted)] tabular inline-flex items-center gap-1">
+                    {bookmarks.length} <ChevronRight className="w-4 h-4" />
+                  </span>
                 </button>
 
-                {/* Quick Modules */}
-                <div className="grid grid-cols-2 gap-2">
-                  <button onClick={() => setLocationOpen(true)} className="p-3 rounded-2xl bg-[var(--surface)] border border-slate-200 dark:border-slate-800 text-left pressable">
-                    <MapPin className="w-4 h-4 text-[#062356] dark:text-[#FFD000] mb-1" />
-                    <div className="text-xs font-extrabold">Change Location</div>
-                    <div className="text-[10px] text-slate-500">{mandalLabel}</div>
-                  </button>
-                  <button onClick={() => setOverlayView("jobs")} className="p-3 rounded-2xl bg-[var(--surface)] border border-slate-200 dark:border-slate-800 text-left pressable">
-                    <Briefcase className="w-4 h-4 text-[#15803D] mb-1" />
-                    <div className="text-xs font-extrabold">Local Jobs</div>
-                    <div className="text-[10px] text-slate-500">Markapur District</div>
-                  </button>
-                  <button onClick={() => setOverlayView("calendar")} className="p-3 rounded-2xl bg-[var(--surface)] border border-slate-200 dark:border-slate-800 text-left pressable">
-                    <CalendarDays className="w-4 h-4 text-[#FF5A1F] mb-1" />
-                    <div className="text-xs font-extrabold">Telugu Calendar</div>
-                    <div className="text-[10px] text-slate-500">Panchangam &amp; Rasi</div>
-                  </button>
-                  <button onClick={() => setMagOpen(SAMPLE_MAGAZINES[0].id)} className="p-3 rounded-2xl bg-[var(--surface)] border border-slate-200 dark:border-slate-800 text-left pressable">
-                    <Layers className="w-4 h-4 text-[#D97706] mb-1" />
-                    <div className="text-xs font-extrabold">Magazines</div>
-                    <div className="text-[10px] text-slate-500">4 Special Decks</div>
-                  </button>
-                </div>
-
-                {/* Newsroom Links */}
-                <div className="grid grid-cols-1 gap-2 text-xs font-bold">
-                  <Link href="/reporter" className="p-3.5 rounded-2xl bg-[#062356] text-[#FFD000] flex justify-between items-center pressable">
-                    <span>Citizen Reporter Studio (Voice + GPS)</span><span>→</span>
-                  </Link>
-                  <Link href="/admin" className="p-3.5 rounded-2xl bg-[#111827] text-white flex justify-between items-center pressable">
-                    <span>3-Level Editorial CMS &amp; AI Desk</span><span>→</span>
-                  </Link>
-                </div>
-
-                {/* Reading Preferences */}
-                <div className="bg-[var(--surface)] border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 space-y-2.5 text-xs font-semibold">
-                  <div className="flex items-center justify-between">
-                    <span>Language</span>
-                    <div className="inline-flex rounded-full border border-slate-300 dark:border-slate-700 p-0.5 text-[10.5px] font-bold">
-                      <button onClick={() => toggleLang("te")} className={`px-2.5 py-0.5 rounded-full pressable ${lang === "te" ? "bg-[#062356] text-[#FFD000]" : "text-slate-500"}`}>తెలుగు</button>
-                      <button onClick={() => toggleLang("en")} className={`px-2.5 py-0.5 rounded-full pressable ${lang === "en" ? "bg-[#062356] text-white" : "text-slate-500"}`}>EN</button>
+                {/* Preferences */}
+                <div className="bg-[var(--surface)] border border-[var(--hairline)] rounded-xl divide-y divide-[var(--hairline)] text-sm">
+                  <div className="px-4 py-3 flex items-center justify-between">
+                    <span className="font-medium">Language</span>
+                    <div className="inline-flex rounded-lg border border-[var(--hairline-strong)] p-0.5 text-xs font-medium">
+                      <button onClick={() => toggleLang("te")} className={`px-2.5 py-1 rounded-md pressable ${lang === "te" ? "bg-[#062356] text-white" : "text-[var(--ink-muted)]"}`}>తెలుగు</button>
+                      <button onClick={() => toggleLang("en")} className={`px-2.5 py-1 rounded-md pressable ${lang === "en" ? "bg-[#062356] text-white" : "text-[var(--ink-muted)]"}`}>English</button>
                     </div>
                   </div>
-                  <label className="flex items-center justify-between cursor-pointer">
-                    <span>Dark Mode</span>
-                    <button onClick={() => setDark((d) => !d)} className="px-2.5 py-1 rounded-lg bg-[var(--paper)] border border-slate-200 dark:border-slate-700 inline-flex items-center gap-1 pressable">
-                      {dark ? <><Sun className="w-3.5 h-3.5 text-[#FFD000]" /> Light</> : <><Moon className="w-3.5 h-3.5 text-[#062356]" /> Dark</>}
+                  <div className="px-4 py-3 flex items-center justify-between">
+                    <span className="font-medium">Appearance</span>
+                    <button onClick={() => setDark((d) => !d)} className="px-3 py-1 rounded-lg border border-[var(--hairline-strong)] text-xs font-medium inline-flex items-center gap-1.5 pressable">
+                      {dark ? <><Sun className="w-3.5 h-3.5 text-[#FFD000]" /> Light</> : <><Moon className="w-3.5 h-3.5" /> Dark</>}
                     </button>
+                  </div>
+                  <label className="px-4 py-3 flex items-center justify-between cursor-pointer">
+                    <span className="font-medium">Larger reading font</span>
+                    <input type="checkbox" checked={largeFont} onChange={(e) => setLargeFont(e.target.checked)} className="accent-[#062356] w-4 h-4" />
                   </label>
-                  <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={largeFont} onChange={(e) => setLargeFont(e.target.checked)} /> Larger Reading Font</label>
-                  <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={dataSaver} onChange={(e) => setDataSaver(e.target.checked)} /> Data-Saver Images (4G)</label>
-                  <div className="text-[11px] text-slate-500">Saved Bookmarks: <strong>{bookmarks.length}</strong></div>
+                  <label className="px-4 py-3 flex items-center justify-between cursor-pointer">
+                    <span className="font-medium">Data-saver images</span>
+                    <input type="checkbox" checked={dataSaver} onChange={(e) => setDataSaver(e.target.checked)} className="accent-[#062356] w-4 h-4" />
+                  </label>
                 </div>
 
-                {/* Legal Links */}
-                <div className="bg-[var(--surface)] border border-slate-200 dark:border-slate-800 rounded-2xl p-3 flex flex-wrap gap-1.5 text-[10.5px] font-bold">
-                  <Link href="/privacy" className="px-2.5 py-1.5 rounded-lg border">Privacy (DPDP)</Link>
-                  <Link href="/terms" className="px-2.5 py-1.5 rounded-lg border">Terms</Link>
-                  <Link href="/editorial-policy" className="px-2.5 py-1.5 rounded-lg border">Editorial Policy</Link>
-                  <Link href="/grievance" className="px-2.5 py-1.5 rounded-lg border">Grievance Officer</Link>
-                  <Link href="/delete-account" className="px-2.5 py-1.5 rounded-lg border text-red-600">Delete Account</Link>
+                {/* Newsroom Tools */}
+                <div className="space-y-2">
+                  <div className="text-xs font-medium text-[var(--ink-muted)] px-1">Newsroom</div>
+                  <div className="bg-[var(--surface)] border border-[var(--hairline)] rounded-xl divide-y divide-[var(--hairline)] text-sm font-medium">
+                    <Link href="/reporter" className="px-4 py-3 flex items-center justify-between hover-surface">
+                      <span>Citizen Reporter Studio</span><ChevronRight className="w-4 h-4 text-[var(--ink-muted)]" />
+                    </Link>
+                    <Link href="/admin" className="px-4 py-3 flex items-center justify-between hover-surface">
+                      <span>Editorial CMS &amp; AI Desk</span><ChevronRight className="w-4 h-4 text-[var(--ink-muted)]" />
+                    </Link>
+                  </div>
+                </div>
+
+                {/* Legal */}
+                <div className="flex flex-wrap gap-x-4 gap-y-2 px-1 text-xs text-[var(--ink-muted)]">
+                  <Link href="/privacy" className="hover:underline">Privacy</Link>
+                  <Link href="/terms" className="hover:underline">Terms</Link>
+                  <Link href="/editorial-policy" className="hover:underline">Editorial policy</Link>
+                  <Link href="/grievance" className="hover:underline">Grievance officer</Link>
+                  <Link href="/delete-account" className="text-[#DC2626] hover:underline">Delete account</Link>
                 </div>
               </div>
             )}
 
-            {/* Fixed 5-Tab Bottom Navigation w/ Safe Area */}
-            <nav className="shrink-0 bg-[var(--surface)] border-t border-slate-200 dark:border-slate-800 pb-safe z-30">
-              <div className="h-14 grid grid-cols-5 text-[10px] font-bold">
+            {/* Calm 5-Tab Bottom Navigation */}
+            <nav className="shrink-0 bg-[var(--surface)] border-t border-[var(--hairline)] pb-safe z-30">
+              <div className="h-14 grid grid-cols-5 text-[11px] font-medium">
                 {[
                   { key: "home", icon: Home, label: "Home" },
                   { key: "flip", icon: Layers, label: "News" },
@@ -1115,9 +1171,14 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
                     <button
                       key={item.key}
                       onClick={() => setTab(item.key as TabKey)}
-                      className={`flex flex-col items-center justify-center gap-0.5 pressable ${active ? "text-[#062356] dark:text-[#FFD000]" : "text-slate-400"}`}
+                      className={`flex flex-col items-center justify-center gap-0.5 relative pressable transition-colors ${
+                        active ? "text-[#062356] dark:text-[#FFD000]" : "text-[var(--ink-muted)]"
+                      }`}
                     >
-                      <Icon className="w-4.5 h-4.5" />
+                      {active && (
+                        <span className="absolute top-0 w-8 h-[2px] rounded-full bg-[#062356] dark:bg-[#FFD000]" />
+                      )}
+                      <Icon className="w-[18px] h-[18px]" strokeWidth={active ? 2 : 1.5} />
                       <span>{item.label}</span>
                     </button>
                   );
@@ -1127,60 +1188,29 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
           </>
         )}
 
-        {/* ================= SLIDE-OUT MENU DRAWER (Left) ================= */}
+        {/* ================= LEFT DRAWER: Browse Categories & 21 Mandals ONLY ================= */}
         {menuOpen && (
-          <div className="fixed inset-0 z-50 bg-black/60 flex" data-no-flip>
-            <div className="w-[84%] max-w-[320px] h-full bg-[var(--surface)] text-[var(--ink)] flex flex-col animate-drawer-left shadow-2xl pt-safe pb-safe">
-              <div className="bg-[#062356] text-white p-4 flex items-center justify-between">
-                <BrandLogo inverted compact />
-                <button onClick={() => setMenuOpen(false)} className="p-1.5 rounded-full bg-white/10 pressable" aria-label="Close menu">
-                  <X className="w-4 h-4" />
+          <div className="fixed inset-0 z-50 bg-black/50 flex" data-no-flip>
+            <div className="w-[82%] max-w-[300px] h-full bg-[var(--surface)] text-[var(--ink)] flex flex-col animate-drawer-left shadow-2xl pt-safe pb-safe">
+              <div className="px-4 h-14 border-b border-[var(--hairline)] flex items-center justify-between">
+                <BrandLogo inverted={dark} compact />
+                <button onClick={() => setMenuOpen(false)} className="p-1.5 rounded-lg hover-surface pressable" aria-label="Close">
+                  <X className="w-5 h-5" />
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto scroll-contain p-4 space-y-4">
-                {/* Search */}
-                <div className="relative">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                  <input
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") { setMenuOpen(false); setTab("flip"); setActiveIndex(0); }
-                    }}
-                    placeholder="Search news, mandal..."
-                    className="w-full pl-9 pr-3 py-2 rounded-xl text-sm bg-[var(--paper)] border border-slate-200 dark:border-slate-700"
-                  />
-                </div>
-
-                {/* Language & Location Rows */}
-                <div className="space-y-2 text-xs font-bold">
-                  <div className="flex items-center justify-between p-2.5 rounded-xl bg-[var(--paper)]">
-                    <span>Language</span>
-                    <div className="inline-flex rounded-full border border-slate-300 dark:border-slate-700 p-0.5 text-[10px]">
-                      <button onClick={() => toggleLang("te")} className={`px-2 py-0.5 rounded-full ${lang === "te" ? "bg-[#062356] text-[#FFD000]" : "text-slate-500"}`}>తె</button>
-                      <button onClick={() => toggleLang("en")} className={`px-2 py-0.5 rounded-full ${lang === "en" ? "bg-[#062356] text-white" : "text-slate-500"}`}>EN</button>
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => { setMenuOpen(false); setLocationOpen(true); }}
-                    className="w-full flex items-center justify-between p-2.5 rounded-xl bg-[var(--paper)] pressable"
-                  >
-                    <span className="inline-flex items-center gap-1.5"><MapPin className="w-3.5 h-3.5 text-[#FF5A1F]" /> {mandalLabel}</span>
-                    <span className="text-[#062356] dark:text-[#FFD000]">Change</span>
-                  </button>
-                </div>
-
-                {/* Categories */}
+              <div className="flex-1 overflow-y-auto scroll-contain p-4 space-y-5">
                 <div className="space-y-2">
-                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Categories</div>
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="text-xs font-medium text-[var(--ink-muted)]">Categories</div>
+                  <div className="grid grid-cols-2 gap-1.5">
                     {["All", "Civic", "Politics", "Crime", "Weather", "Business", "Tech"].map((c) => (
                       <button
                         key={c}
                         onClick={() => { setCategoryFilter(c); setMenuOpen(false); setTab("flip"); setActiveIndex(0); }}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold border pressable ${
-                          categoryFilter === c ? "bg-[#062356] text-[#FFD000] border-[#062356]" : "border-slate-200 dark:border-slate-700"
+                        className={`px-3 py-2 rounded-lg text-xs font-medium text-left border pressable ${
+                          categoryFilter === c
+                            ? "bg-[#062356] text-white border-[#062356] dark:bg-[#FFD000] dark:text-[#062356] dark:border-[#FFD000]"
+                            : "border-[var(--hairline)] hover-surface"
                         }`}
                       >
                         {c}
@@ -1189,57 +1219,121 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
                   </div>
                 </div>
 
-                {/* Fact-Check Highlight Row */}
-                <button
-                  onClick={() => { setMenuOpen(false); setFactCheckOpen(true); }}
-                  className="w-full p-3 rounded-2xl bg-[#FFD000] text-[#062356] flex items-center justify-between text-xs font-extrabold pressable"
-                >
-                  <span className="inline-flex items-center gap-2"><ShieldCheck className="w-4 h-4" /> Fact Check</span>
-                  <span className="px-2 py-0.5 rounded-full bg-[#062356] text-[#FFD000] text-[9.5px]">CHECK NOW</span>
-                </button>
-
-                {/* Feature Shortcuts */}
-                <div className="space-y-1 text-xs font-bold">
-                  <button onClick={() => { setMenuOpen(false); setOverlayView("jobs"); }} className="w-full text-left px-3 py-2.5 rounded-xl hover-tint flex items-center gap-2.5 pressable">
-                    <Briefcase className="w-4 h-4 text-[#15803D]" /> Local Jobs (Markapur)
-                  </button>
-                  <button onClick={() => { setMenuOpen(false); setOverlayView("calendar"); }} className="w-full text-left px-3 py-2.5 rounded-xl hover-tint flex items-center gap-2.5 pressable">
-                    <CalendarDays className="w-4 h-4 text-[#FF5A1F]" /> Telugu Calendar &amp; Rasi
-                  </button>
-                  <button onClick={() => { setMenuOpen(false); setTab("reels"); }} className="w-full text-left px-3 py-2.5 rounded-xl hover-tint flex items-center gap-2.5 pressable">
-                    <Play className="w-4 h-4 text-[#D97706]" /> Status Videos &amp; Reels
-                  </button>
-                  <Link href="/grievance" onClick={() => setMenuOpen(false)} className="w-full text-left px-3 py-2.5 rounded-xl hover-tint flex items-center gap-2.5">
-                    <Flag className="w-4 h-4 text-slate-500" /> Feedback / Grievance Officer
-                  </Link>
-                </div>
-
-                {/* Markapur 21 Mandals Quick Jump */}
-                <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-                    {DISTRICT_CONFIG.nameEn} · 21 Mandals
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-[var(--ink-muted)]">{DISTRICT_CONFIG.nameEn} · 21 mandals</span>
+                    <button
+                      onClick={() => { setMenuOpen(false); setLocationOpen(true); }}
+                      className="text-xs font-medium text-[#062356] dark:text-[#FFD000]"
+                    >
+                      Pincode
+                    </button>
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {MARKAPUR_MANDALS.slice(0, 8).map((m) => (
+                  <button
+                    onClick={() => { pickMandal("all"); setMenuOpen(false); setTab("flip"); }}
+                    className={`w-full px-3 py-2 rounded-lg text-xs font-medium text-left border pressable ${
+                      selectedMandal === "all" ? "bg-[#062356] text-white border-[#062356]" : "border-[var(--hairline)] hover-surface"
+                    }`}
+                  >
+                    All 21 mandals
+                  </button>
+                  <div className="divide-y divide-[var(--hairline)] border border-[var(--hairline)] rounded-xl overflow-hidden">
+                    {MARKAPUR_MANDALS.map((m) => (
                       <button
                         key={m.id}
                         onClick={() => { pickMandal(m.id); setMenuOpen(false); setTab("flip"); }}
-                        className="px-2 py-1.5 rounded-lg bg-[var(--paper)] text-[10.5px] font-semibold truncate text-left pressable"
+                        className={`w-full px-3 py-2 text-xs text-left flex items-center justify-between hover-surface ${
+                          selectedMandal === m.id ? "font-semibold text-[#062356] dark:text-[#FFD000]" : "text-[var(--ink-secondary)]"
+                        }`}
                       >
-                        {lang === "te" ? m.nameTe : m.nameEn}
+                        <span>{lang === "te" ? m.nameTe : m.nameEn}</span>
+                        {selectedMandal === m.id && <Check className="w-3.5 h-3.5" />}
                       </button>
                     ))}
                   </div>
-                  <button
-                    onClick={() => { setMenuOpen(false); setLocationOpen(true); }}
-                    className="text-[11px] font-extrabold text-[#062356] dark:text-[#FFD000]"
-                  >
-                    View all 21 mandals &amp; pincodes →
+                </div>
+
+                <div className="space-y-1 pt-2 border-t border-[var(--hairline)] text-xs font-medium text-[var(--ink-secondary)]">
+                  <button onClick={() => { setMenuOpen(false); setMagOpen(SAMPLE_MAGAZINES[0].id); }} className="w-full text-left py-2 hover-surface rounded-lg px-2">
+                    Special magazines
                   </button>
+                  <Link href="/editorial-policy" onClick={() => setMenuOpen(false)} className="block py-2 hover-surface rounded-lg px-2">
+                    How we verify stories
+                  </Link>
                 </div>
               </div>
             </div>
-            <button className="flex-1" onClick={() => setMenuOpen(false)} aria-label="Dismiss menu backdrop" />
+            <button className="flex-1" onClick={() => setMenuOpen(false)} aria-label="Close drawer" />
+          </div>
+        )}
+
+        {/* ================= SEARCH SHEET ================= */}
+        {searchOpen && (
+          <div className="fixed inset-0 z-50 bg-black/55 flex items-start justify-center p-4 pt-safe" data-no-flip>
+            <div className="w-full max-w-sm bg-[var(--surface)] rounded-2xl shadow-2xl overflow-hidden animate-sheet-up mt-8">
+              <div className="p-3 border-b border-[var(--hairline)] flex items-center gap-2">
+                <Search className="w-4 h-4 text-[var(--ink-muted)] shrink-0" />
+                <input
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search headline, mandal, or ID"
+                  autoFocus
+                  className="flex-1 text-sm bg-transparent focus:outline-none"
+                />
+                <button onClick={() => setSearchOpen(false)} className="p-1 text-[var(--ink-muted)] pressable" aria-label="Close search">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="max-h-[60dvh] overflow-y-auto scroll-contain divide-y divide-[var(--hairline)]">
+                {searchQuery.trim() === "" ? (
+                  <p className="p-5 text-xs text-center text-[var(--ink-muted)]">Try searching Markapur, Cumbum, water, or mkp01</p>
+                ) : searchResults.length === 0 ? (
+                  <p className="p-5 text-xs text-center text-[var(--ink-muted)]">No matching stories found</p>
+                ) : (
+                  searchResults.map((art) => (
+                    <button
+                      key={art.id}
+                      onClick={() => jumpToArticle(art)}
+                      className="w-full text-left p-3.5 hover-surface pressable space-y-0.5"
+                    >
+                      <div className="text-[11px] text-[var(--ink-muted)]">{art.mandalNameEn} · {art.category}</div>
+                      <div className="text-sm font-medium leading-snug">{lang === "te" ? art.titleTe : art.titleEn}</div>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ================= SAVED BOOKMARKS SHEET ================= */}
+        {savedOpen && (
+          <div className="fixed inset-0 z-50 bg-black/55 flex items-end sm:items-center justify-center p-0 sm:p-4" data-no-flip>
+            <div className="w-full max-w-sm max-h-[75dvh] bg-[var(--surface)] rounded-t-3xl sm:rounded-2xl flex flex-col overflow-hidden shadow-2xl animate-sheet-up pb-safe">
+              <div className="p-4 border-b border-[var(--hairline)] flex items-center justify-between">
+                <h3 className="font-display font-semibold text-sm">Saved stories ({savedArticles.length})</h3>
+                <button onClick={() => setSavedOpen(false)} className="pressable"><X className="w-5 h-5" /></button>
+              </div>
+              <div className="flex-1 overflow-y-auto scroll-contain divide-y divide-[var(--hairline)]">
+                {savedArticles.length === 0 ? (
+                  <p className="p-8 text-xs text-center text-[var(--ink-muted)]">Tap the bookmark icon on any story card to save it here</p>
+                ) : (
+                  savedArticles.map((art) => (
+                    <button
+                      key={art.id}
+                      onClick={() => jumpToArticle(art)}
+                      className="w-full text-left p-4 flex items-center gap-3 hover-surface pressable"
+                    >
+                      <img src={art.imageUrl} alt="" className="w-12 h-12 rounded-lg object-cover shrink-0" />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[11px] text-[var(--ink-muted)]">{art.mandalNameEn}</div>
+                        <div className="text-xs font-medium leading-snug line-clamp-2">{lang === "te" ? art.titleTe : art.titleEn}</div>
+                      </div>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
           </div>
         )}
 
@@ -1272,32 +1366,32 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
         )}
 
         {commentArticle && (
-          <div className="fixed inset-0 z-50 bg-black/65 flex items-end sm:items-center justify-center p-0 sm:p-4" data-no-flip>
-            <div className="w-full max-w-sm max-h-[75dvh] bg-[var(--surface)] text-[var(--ink)] rounded-t-3xl sm:rounded-3xl flex flex-col overflow-hidden shadow-2xl animate-sheet-up pb-safe">
-              <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                <h3 className="font-display font-extrabold text-sm">Comments ({commentArticle.commentsCount || 0})</h3>
+          <div className="fixed inset-0 z-50 bg-black/55 flex items-end sm:items-center justify-center p-0 sm:p-4" data-no-flip>
+            <div className="w-full max-w-sm max-h-[75dvh] bg-[var(--surface)] text-[var(--ink)] rounded-t-3xl sm:rounded-2xl flex flex-col overflow-hidden shadow-2xl animate-sheet-up pb-safe">
+              <div className="p-4 border-b border-[var(--hairline)] flex items-center justify-between">
+                <h3 className="font-display font-semibold text-sm tabular">Comments ({commentArticle.commentsCount || 0})</h3>
                 <button onClick={() => setCommentArticle(null)} className="pressable"><X className="w-5 h-5" /></button>
               </div>
-              <div className="flex-1 overflow-y-auto scroll-contain p-4 space-y-2.5">
+              <div className="flex-1 overflow-y-auto scroll-contain p-4 space-y-2">
                 {(commentsMap[commentArticle.id] || []).length === 0 ? (
-                  <p className="text-xs text-slate-500 text-center py-6">Be the first to share a respectful local view.</p>
+                  <p className="text-xs text-[var(--ink-muted)] text-center py-6">Be the first to share a respectful note</p>
                 ) : (
                   (commentsMap[commentArticle.id] || []).map((c) => (
-                    <div key={c.id} className="p-2.5 rounded-xl bg-[var(--paper)] text-xs space-y-0.5">
-                      <div className="flex justify-between"><strong className="text-[#062356] dark:text-[#FFD000]">{c.author}</strong><span className="text-[10px] text-slate-400">{c.time}</span></div>
-                      <p>{c.text}</p>
+                    <div key={c.id} className="p-3 rounded-xl bg-[var(--paper)] text-xs space-y-1">
+                      <div className="flex justify-between"><strong className="font-medium">{c.author}</strong><span className="text-[11px] text-[var(--ink-muted)]">{c.time}</span></div>
+                      <p className="text-[var(--ink-secondary)]">{c.text}</p>
                     </div>
                   ))
                 )}
               </div>
-              <form onSubmit={addComment} className="p-3 border-t border-slate-200 dark:border-slate-800 flex gap-2">
+              <form onSubmit={addComment} className="p-3 border-t border-[var(--hairline)] flex gap-2">
                 <input
                   value={commentDraft}
                   onChange={(e) => setCommentDraft(e.target.value)}
-                  placeholder="Write a comment..."
-                  className="flex-1 px-3 py-2 rounded-xl text-sm bg-[var(--paper)] border border-slate-200 dark:border-slate-700"
+                  placeholder="Write a comment"
+                  className="flex-1 px-3 py-2 rounded-lg text-sm bg-[var(--paper)] border border-[var(--hairline)]"
                 />
-                <button type="submit" className="px-3.5 rounded-xl bg-[#062356] text-[#FFD000] pressable" aria-label="Post comment">
+                <button type="submit" className="px-3.5 rounded-lg bg-[#062356] text-white pressable" aria-label="Post">
                   <Send className="w-4 h-4" />
                 </button>
               </form>
@@ -1306,40 +1400,40 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
         )}
 
         {authorDrawer && (
-          <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" data-no-flip>
-            <div className="w-full max-w-xs bg-[var(--surface)] rounded-2xl p-5 shadow-2xl space-y-3 animate-sheet-up">
+          <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4" data-no-flip>
+            <div className="w-full max-w-xs bg-[var(--surface)] rounded-2xl p-5 shadow-2xl space-y-4 animate-sheet-up">
               <div className="flex justify-between items-start">
                 <div>
-                  <div className="inline-flex items-center gap-1 text-[10px] font-extrabold text-[#15803D] uppercase"><CheckCircle2 className="w-3.5 h-3.5" /> Verified Author</div>
-                  <h3 className="font-display font-extrabold text-lg">{authorDrawer.authorName}</h3>
-                  <p className="text-xs text-slate-500">{authorDrawer.authorRole}</p>
+                  <div className="inline-flex items-center gap-1 text-[11px] font-medium text-[#15803D] dark:text-[#22C55E]"><CheckCircle2 className="w-3.5 h-3.5" /> Verified author</div>
+                  <h3 className="font-display font-semibold text-lg mt-0.5">{authorDrawer.authorName}</h3>
+                  <p className="text-xs text-[var(--ink-muted)]">{authorDrawer.authorRole}</p>
                 </div>
                 <button onClick={() => setAuthorDrawer(null)} className="pressable"><X className="w-5 h-5" /></button>
               </div>
-              <div className="grid grid-cols-2 gap-2 text-center bg-[var(--paper)] p-3 rounded-xl">
-                <div><div className="font-extrabold text-lg">{authorDrawer.views.toLocaleString()}</div><div className="text-[10px] text-slate-500">Views</div></div>
-                <div><div className="font-extrabold text-lg">{authorDrawer.likes}</div><div className="text-[10px] text-slate-500">Likes</div></div>
+              <div className="grid grid-cols-2 gap-2 text-center bg-[var(--paper)] p-3 rounded-xl tabular">
+                <div><div className="font-semibold text-lg">{authorDrawer.views.toLocaleString()}</div><div className="text-[11px] text-[var(--ink-muted)]">Views</div></div>
+                <div><div className="font-semibold text-lg">{authorDrawer.likes}</div><div className="text-[11px] text-[var(--ink-muted)]">Likes</div></div>
               </div>
             </div>
           </div>
         )}
 
         {reportArticle && (
-          <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" data-no-flip>
+          <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4" data-no-flip>
             <form onSubmit={submitReport} className="w-full max-w-xs bg-[var(--surface)] rounded-2xl p-5 shadow-2xl space-y-3 animate-sheet-up">
               <div className="flex justify-between items-center">
-                <h3 className="font-display font-extrabold text-base">Flag / Report Story</h3>
+                <h3 className="font-display font-semibold text-base">Report story</h3>
                 <button type="button" onClick={() => setReportArticle(null)} className="pressable"><X className="w-5 h-5" /></button>
               </div>
-              <select value={reportReason} onChange={(e) => setReportReason(e.target.value)} className="w-full p-2.5 rounded-xl border text-sm bg-[var(--paper)]">
+              <select value={reportReason} onChange={(e) => setReportReason(e.target.value)} className="w-full p-2.5 rounded-lg border border-[var(--hairline-strong)] text-sm bg-[var(--paper)]">
                 <option>Misinformation / Rumor</option>
-                <option>Defamation / Unverified Political Claim</option>
-                <option>Sensitive / Graphic Image</option>
-                <option>Copyright / Duplicate Photo</option>
-                <option>Minor / POCSO Privacy Concern</option>
+                <option>Defamation / Unverified political claim</option>
+                <option>Sensitive / Graphic image</option>
+                <option>Copyright / Duplicate photo</option>
+                <option>Minor / POCSO privacy concern</option>
               </select>
-              <button type="submit" disabled={reportSent} className="w-full py-2.5 rounded-xl bg-[#062356] text-[#FFD000] font-bold text-xs pressable">
-                {reportSent ? "Sent to L2 Fact-Check Desk ✓" : "Submit Flag"}
+              <button type="submit" disabled={reportSent} className="w-full py-2.5 rounded-lg bg-[#062356] text-white font-medium text-sm pressable">
+                {reportSent ? "Sent to fact-check desk" : "Submit flag"}
               </button>
             </form>
           </div>
@@ -1349,11 +1443,11 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
           <div className="fixed inset-0 z-50 bg-[#062356] text-white flex flex-col justify-between p-6 pt-safe pb-safe">
             <div className="flex justify-between items-center"><BrandLogo inverted /><button onClick={() => setMagOpen(null)} className="p-2 rounded-full bg-white/10 pressable"><X className="w-5 h-5" /></button></div>
             <div className="text-center space-y-3 my-auto">
-              <span className="text-[10px] font-extrabold uppercase tracking-widest bg-[#FFD000] text-[#062356] px-3 py-1 rounded-full">Digital Magazine</span>
-              <h2 className="font-display font-extrabold text-2xl">{SAMPLE_MAGAZINES.find((m) => m.id === magOpen)?.titleEn}</h2>
-              <p className="text-sm text-slate-200 max-w-xs mx-auto">Swipeable magazine decks connect to Supabase CMS table once populated.</p>
+              <span className="text-xs font-medium text-[#FFD000]">Special magazine</span>
+              <h2 className="font-display font-semibold text-2xl">{SAMPLE_MAGAZINES.find((m) => m.id === magOpen)?.titleEn}</h2>
+              <p className="text-sm text-slate-200 max-w-xs mx-auto">Swipeable magazine decks connect to Supabase CMS once populated.</p>
             </div>
-            <button onClick={() => setMagOpen(null)} className="w-full py-3 rounded-xl bg-[#FFD000] text-[#062356] font-extrabold text-sm pressable">Close Deck</button>
+            <button onClick={() => setMagOpen(null)} className="w-full py-3 rounded-xl bg-[#FFD000] text-[#062356] font-semibold text-sm pressable">Close</button>
           </div>
         )}
 
@@ -1368,15 +1462,15 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
                 <button onClick={() => setActiveReel(null)} className="p-2 rounded-full bg-black/50 pressable"><X className="w-5 h-5" /></button>
               </div>
               <div className="relative text-center my-auto space-y-2">
-                <span className="w-16 h-16 rounded-full bg-[#FFD000] text-[#062356] mx-auto flex items-center justify-center shadow-xl">
-                  <Play className="w-7 h-7 fill-current ml-0.5" />
+                <span className="w-14 h-14 rounded-full bg-[#FFD000] text-[#062356] mx-auto flex items-center justify-center">
+                  <Play className="w-6 h-6 fill-current ml-0.5" />
                 </span>
-                <p className="text-[11px] font-bold text-[#FFD000] uppercase">Sample Reel Preview · {reel.duration}</p>
-                <p className="text-xs text-slate-200 max-w-xs mx-auto">Connect Cloudflare R2 MP4 / YouTube Shorts URLs in CMS to play live reels.</p>
+                <p className="text-xs font-medium text-[#FFD000] tabular">Sample preview · {reel.duration}</p>
+                <p className="text-xs text-slate-200 max-w-xs mx-auto">Connect Cloudflare R2 MP4 or YouTube Shorts URLs in CMS to play live reels.</p>
               </div>
               <div className="relative space-y-1">
-                <div className="text-[10px] font-bold text-[#FFD000]">{reel.mandalEn} · {reel.views} views</div>
-                <h3 className="font-display font-extrabold text-lg leading-snug">{lang === "te" ? reel.titleTe : reel.titleEn}</h3>
+                <div className="text-xs text-[#FFD000] tabular">{reel.mandalEn} · {reel.views} views</div>
+                <h3 className="font-display font-semibold text-lg leading-snug">{lang === "te" ? reel.titleTe : reel.titleEn}</h3>
               </div>
             </div>
           );

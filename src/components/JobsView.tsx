@@ -99,7 +99,7 @@ export function JobsView({
         <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 px-3 py-2 flex items-start gap-2 text-[11px] text-amber-900 dark:text-amber-200">
           <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
           <span>
-            <strong>Never pay money for jobs!</strong> AT@NewsLo verifies listings where possible; always check directly before visiting.
+            <strong>Never pay money for jobs.</strong> Listings are reviewed where possible; verify directly before visiting.
           </span>
         </div>
 

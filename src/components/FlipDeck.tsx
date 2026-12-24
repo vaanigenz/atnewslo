@@ -4,12 +4,12 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 
 /**
- * 3D Half-Card Magazine Fold-Flip Engine (original implementation inspired by observed card-flip mechanics)
- * - Direct 1:1 pointer tracking with setPointerCapture + active pointerId multi-touch guard
- * - Fast flick commit threshold (velocity > 0.22 px/ms OR distance > 60px)
- * - Compositor-only transform + opacity (no layout thrashing)
- * - Pull-to-refresh on card 0 + crisp center hinge crease highlight
- * - prefers-reduced-motion degrades gracefully to opacity crossfade
+ * 3D Half-Card Magazine Fold-Flip Engine
+ * - Pointer-captured 1:1 drag with multi-touch guard
+ * - Snappy flick commit (velocity > 0.20 px/ms OR distance > 56px)
+ * - Reading progress hairline bar along top edge (GPU scaleX only)
+ * - Crisp center crease highlight & pull-to-refresh on card 0
+ * - Full prefers-reduced-motion opacity crossfade fallback
  */
 export function FlipDeck<T>({
   items,
@@ -50,7 +50,7 @@ export function FlipDeck<T>({
   }, []);
 
   const height = boxRef.current?.clientHeight || 640;
-  const dragProgress = Math.max(-1, Math.min(1, dragY / (height * 0.45)));
+  const dragProgress = Math.max(-1, Math.min(1, dragY / (height * 0.44)));
 
   const commitFlip = useCallback(
     (dir: 1 | -1) => {
@@ -76,12 +76,12 @@ export function FlipDeck<T>({
         setAnimDir(0);
         setDragY(0);
         setSnapProgress(0);
-      }, reducedMotion ? 150 : 320);
+      }, reducedMotion ? 140 : 300);
     },
     [activeIndex, dragProgress, isAnimating, items.length, onIndexChange, reducedMotion]
   );
 
-  // Keyboard ↑ / ↓ support
+  // Instant keyboard ↑/↓ navigation (no artificial delay)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
@@ -103,15 +103,12 @@ export function FlipDeck<T>({
   };
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    // Ignore secondary touches during an active drag
     if (activePointerRef.current !== null || isAnimating || isInteractive(e.target)) return;
     if (e.button !== 0 && e.pointerType === "mouse") return;
     activePointerRef.current = e.pointerId;
     startYRef.current = e.clientY;
     startTimeRef.current = performance.now();
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {}
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
     setIsDragging(true);
     setDragY(0);
     setPullDist(0);
@@ -121,15 +118,13 @@ export function FlipDeck<T>({
     if (!isDragging || activePointerRef.current !== e.pointerId || startYRef.current === null || isAnimating) return;
     const dy = e.clientY - startYRef.current;
 
-    // Pull-to-refresh on first card
     if (activeIndex === 0 && dy > 0) {
-      setPullDist(Math.min(82, dy * 0.55));
+      setPullDist(Math.min(76, dy * 0.52));
       setDragY(0);
       return;
     }
-    // Gentle rubber-band resistance on last card
     if (activeIndex === items.length - 1 && dy < 0) {
-      setDragY(dy * 0.16);
+      setDragY(dy * 0.14);
       return;
     }
     setDragY(dy);
@@ -137,24 +132,21 @@ export function FlipDeck<T>({
 
   const finishPointer = (e: React.PointerEvent<HTMLDivElement>) => {
     if (activePointerRef.current !== e.pointerId) return;
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {}
+    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
     activePointerRef.current = null;
 
     if (!isDragging || startYRef.current === null) return;
     const elapsed = Math.max(1, performance.now() - startTimeRef.current);
-    const velocity = Math.abs(dragY) / elapsed; // px/ms
+    const velocity = Math.abs(dragY) / elapsed;
 
-    if (pullDist > 54 && onRefresh) {
+    if (pullDist > 52 && onRefresh) {
       setRefreshing(true);
       onRefresh();
-      window.setTimeout(() => setRefreshing(false), 900);
+      window.setTimeout(() => setRefreshing(false), 850);
     }
     setPullDist(0);
 
-    // Snappy flick OR distance threshold
-    const shouldFlip = Math.abs(dragY) > 60 || (Math.abs(dragY) > 18 && velocity > 0.22);
+    const shouldFlip = Math.abs(dragY) > 56 || (Math.abs(dragY) > 16 && velocity > 0.2);
     if (shouldFlip && dragY < 0 && activeIndex < items.length - 1) {
       commitFlip(1);
     } else if (shouldFlip && dragY > 0 && activeIndex > 0) {
@@ -169,7 +161,7 @@ export function FlipDeck<T>({
   const onWheel = (e: React.WheelEvent) => {
     if (isAnimating) return;
     const now = performance.now();
-    if (now - wheelLockRef.current < 380) return;
+    if (now - wheelLockRef.current < 360) return;
     if (Math.abs(e.deltaY) < 24) return;
     wheelLockRef.current = now;
     if (e.deltaY > 0) commitFlip(1);
@@ -186,14 +178,15 @@ export function FlipDeck<T>({
 
   const angle = p * 180;
   const pastHalf = angle >= 90;
-  const shadowAlpha = Math.sin(p * Math.PI) * 0.4;
-  const creaseAlpha = Math.sin(p * Math.PI) * 0.55;
+  const shadowAlpha = Math.sin(p * Math.PI) * 0.36;
+  const creaseAlpha = Math.sin(p * Math.PI) * 0.5;
   const transitionCss = isAnimating
     ? reducedMotion
-      ? "opacity 150ms cubic-bezier(0.23, 1, 0.32, 1)"
-      : "transform 320ms cubic-bezier(0.23, 1, 0.32, 1), opacity 200ms ease-out"
+      ? "opacity 140ms cubic-bezier(0.23, 1, 0.32, 1)"
+      : "transform 300ms cubic-bezier(0.23, 1, 0.32, 1), opacity 180ms ease-out"
     : "none";
 
+  const progressRatio = items.length > 1 ? (activeIndex + 1) / items.length : 1;
   const currentNode = renderCard(items[activeIndex], activeIndex);
   const targetNode = renderCard(items[nextIdx], nextIdx);
 
@@ -208,28 +201,34 @@ export function FlipDeck<T>({
       className="flex-1 relative overflow-hidden select-none touch-none bg-[var(--surface)]"
       style={{ perspective: reducedMotion ? "none" : "1400px" }}
     >
-      {/* Pull-to-Refresh Bar */}
+      {/* GPU reading progress hairline */}
+      <div className="absolute top-0 inset-x-0 h-[2px] z-40 bg-black/10 pointer-events-none">
+        <div
+          className="h-full w-full bg-[#FFD000] bar-fill"
+          style={{ transform: `scaleX(${progressRatio})` }}
+        />
+      </div>
+
+      {/* Pull-to-refresh */}
       {(pullDist > 4 || refreshing) && (
         <div
-          className="absolute top-0 inset-x-0 z-40 flex items-center justify-center gap-2 text-xs font-bold text-[#062356] bg-white/95 dark:bg-[#0F1B33]/95 dark:text-[#FFD000] border-b border-slate-200 dark:border-slate-700 shadow-sm"
+          className="absolute top-0 inset-x-0 z-40 flex items-center justify-center gap-2 text-xs font-medium text-[var(--ink)] bg-[var(--surface)]/95 border-b border-[var(--hairline)]"
           style={{
-            height: `${refreshing ? 46 : pullDist}px`,
-            transition: isDragging ? "none" : "height 220ms cubic-bezier(0.23, 1, 0.32, 1)"
+            height: `${refreshing ? 44 : pullDist}px`,
+            transition: isDragging ? "none" : "height 200ms cubic-bezier(0.23, 1, 0.32, 1)"
           }}
         >
-          <RefreshCw className={`w-4 h-4 text-[#FF5A1F] ${refreshing ? "animate-spin" : ""}`} />
-          <span>{refreshing ? "Refreshing latest news..." : pullDist > 54 ? "Release to refresh..." : "Pull to refresh"}</span>
+          <RefreshCw className={`w-3.5 h-3.5 text-[#062356] dark:text-[#FFD000] ${refreshing ? "animate-spin" : ""}`} />
+          <span>{refreshing ? "Updating feed" : pullDist > 52 ? "Release to update" : "Pull to refresh"}</span>
         </div>
       )}
 
-      {/* Resting flat card */}
       {dir === 0 && (
         <div className="absolute inset-0 w-full h-full">
           {currentNode}
         </div>
       )}
 
-      {/* Reduced motion fallback */}
       {dir !== 0 && reducedMotion && (
         <>
           <div className="absolute inset-0" style={{ opacity: 1 - p, transition: transitionCss }}>
@@ -241,10 +240,8 @@ export function FlipDeck<T>({
         </>
       )}
 
-      {/* True 3D Half-Card Fold */}
       {dir !== 0 && !reducedMotion && (
         <>
-          {/* Stationary TOP HALF */}
           <div className="absolute inset-x-0 top-0 h-1/2 overflow-hidden z-10">
             <div className="w-full h-[200%] relative">
               {dir === -1 ? targetNode : currentNode}
@@ -252,13 +249,12 @@ export function FlipDeck<T>({
             <div
               className="absolute inset-0 pointer-events-none"
               style={{
-                background: `linear-gradient(to top, rgba(0,0,0,${shadowAlpha}) 0%, transparent 42%)`,
-                opacity: dir === 1 ? (pastHalf ? 1 : 0.35) : 0.65
+                background: `linear-gradient(to top, rgba(0,0,0,${shadowAlpha}) 0%, transparent 40%)`,
+                opacity: dir === 1 ? (pastHalf ? 1 : 0.3) : 0.6
               }}
             />
           </div>
 
-          {/* Stationary BOTTOM HALF */}
           <div className="absolute inset-x-0 bottom-0 h-1/2 overflow-hidden z-10">
             <div className="w-full h-[200%] relative -translate-y-1/2">
               {dir === 1 ? targetNode : currentNode}
@@ -266,19 +262,17 @@ export function FlipDeck<T>({
             <div
               className="absolute inset-0 pointer-events-none"
               style={{
-                background: `linear-gradient(to bottom, rgba(0,0,0,${shadowAlpha}) 0%, transparent 42%)`,
-                opacity: dir === -1 ? (pastHalf ? 1 : 0.35) : 0.65
+                background: `linear-gradient(to bottom, rgba(0,0,0,${shadowAlpha}) 0%, transparent 40%)`,
+                opacity: dir === -1 ? (pastHalf ? 1 : 0.3) : 0.6
               }}
             />
           </div>
 
-          {/* Crisp fold crease line */}
           <div
-            className="absolute inset-x-0 top-1/2 h-px z-30 pointer-events-none bg-white/80"
+            className="absolute inset-x-0 top-1/2 h-px z-30 pointer-events-none bg-white/75"
             style={{ opacity: creaseAlpha }}
           />
 
-          {/* Folding FLAP: bottom half folds UP (next card) */}
           {dir === 1 && (
             <div
               className="absolute inset-x-0 bottom-0 h-1/2 z-20"
@@ -290,34 +284,17 @@ export function FlipDeck<T>({
                 transition: transitionCss
               }}
             >
-              <div
-                className="absolute inset-0 overflow-hidden bg-[var(--surface)]"
-                style={{ backfaceVisibility: "hidden" }}
-              >
-                <div className="w-full h-[200%] relative -translate-y-1/2">
-                  {currentNode}
-                </div>
-                <div
-                  className="absolute inset-0 pointer-events-none"
-                  style={{ background: `rgba(0,0,0,${shadowAlpha * 0.65})` }}
-                />
+              <div className="absolute inset-0 overflow-hidden bg-[var(--surface)]" style={{ backfaceVisibility: "hidden" }}>
+                <div className="w-full h-[200%] relative -translate-y-1/2">{currentNode}</div>
+                <div className="absolute inset-0 pointer-events-none" style={{ background: `rgba(0,0,0,${shadowAlpha * 0.6})` }} />
               </div>
-              <div
-                className="absolute inset-0 overflow-hidden bg-[var(--surface)]"
-                style={{ backfaceVisibility: "hidden", transform: "rotateX(180deg)" }}
-              >
-                <div className="w-full h-[200%] relative">
-                  {targetNode}
-                </div>
-                <div
-                  className="absolute inset-0 pointer-events-none"
-                  style={{ background: `rgba(0,0,0,${(1 - p) * 0.24})` }}
-                />
+              <div className="absolute inset-0 overflow-hidden bg-[var(--surface)]" style={{ backfaceVisibility: "hidden", transform: "rotateX(180deg)" }}>
+                <div className="w-full h-[200%] relative">{targetNode}</div>
+                <div className="absolute inset-0 pointer-events-none" style={{ background: `rgba(0,0,0,${(1 - p) * 0.2})` }} />
               </div>
             </div>
           )}
 
-          {/* Folding FLAP: top half folds DOWN (previous card) */}
           {dir === -1 && (
             <div
               className="absolute inset-x-0 top-0 h-1/2 z-20"
@@ -329,29 +306,13 @@ export function FlipDeck<T>({
                 transition: transitionCss
               }}
             >
-              <div
-                className="absolute inset-0 overflow-hidden bg-[var(--surface)]"
-                style={{ backfaceVisibility: "hidden" }}
-              >
-                <div className="w-full h-[200%] relative">
-                  {currentNode}
-                </div>
-                <div
-                  className="absolute inset-0 pointer-events-none"
-                  style={{ background: `rgba(0,0,0,${shadowAlpha * 0.65})` }}
-                />
+              <div className="absolute inset-0 overflow-hidden bg-[var(--surface)]" style={{ backfaceVisibility: "hidden" }}>
+                <div className="w-full h-[200%] relative">{currentNode}</div>
+                <div className="absolute inset-0 pointer-events-none" style={{ background: `rgba(0,0,0,${shadowAlpha * 0.6})` }} />
               </div>
-              <div
-                className="absolute inset-0 overflow-hidden bg-[var(--surface)]"
-                style={{ backfaceVisibility: "hidden", transform: "rotateX(180deg)" }}
-              >
-                <div className="w-full h-[200%] relative -translate-y-1/2">
-                  {targetNode}
-                </div>
-                <div
-                  className="absolute inset-0 pointer-events-none"
-                  style={{ background: `rgba(0,0,0,${(1 - p) * 0.24})` }}
-                />
+              <div className="absolute inset-0 overflow-hidden bg-[var(--surface)]" style={{ backfaceVisibility: "hidden", transform: "rotateX(180deg)" }}>
+                <div className="w-full h-[200%] relative -translate-y-1/2">{targetNode}</div>
+                <div className="absolute inset-0 pointer-events-none" style={{ background: `rgba(0,0,0,${(1 - p) * 0.2})` }} />
               </div>
             </div>
           )}
