@@ -445,6 +445,18 @@ export default function AdminCmsPage() {
               <input value={adForm.sponsorName} onChange={(e) => setAdForm({ ...adForm, sponsorName: e.target.value })} placeholder="Sponsor Name" className="w-full p-2 border border-slate-300 rounded-lg text-xs" />
               <input value={adForm.titleEn} onChange={(e) => setAdForm({ ...adForm, titleEn: e.target.value })} placeholder="Banner Headline (EN)" className="w-full p-2 border border-slate-300 rounded-lg text-xs" />
               <input value={adForm.subtitleEn} onChange={(e) => setAdForm({ ...adForm, subtitleEn: e.target.value })} placeholder="Details / Offer / Phone" className="w-full p-2 border border-slate-300 rounded-lg text-xs" />
+              {(adForm.sponsorName || adForm.titleEn) && (
+                <div className="bg-[#062356] text-white rounded-xl p-3.5 text-center space-y-1">
+                  <div className="text-[10px] text-[#FFD000] font-semibold uppercase tracking-wide">
+                    Live preview · {adForm.bannerKind === "wish" ? "Wish" : adForm.bannerKind === "festival" ? "Festival" : "Sponsored"}
+                  </div>
+                  <div className="font-display font-bold text-sm leading-snug">
+                    {adForm.titleEn || "Banner headline"}
+                  </div>
+                  {adForm.subtitleEn && <div className="text-[11px] text-slate-200">{adForm.subtitleEn}</div>}
+                  <div className="text-[10px] text-slate-300 pt-1">By {adForm.sponsorName || "Local Sponsor"}</div>
+                </div>
+              )}
               <button onClick={addBanner} className="w-full py-2 rounded-lg bg-[#062356] text-[#FFD000] text-xs font-semibold">Publish Banner</button>
               <div className="pt-2 border-t border-slate-100 space-y-1.5">
                 {banners.map((b) => (

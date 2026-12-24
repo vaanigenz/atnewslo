@@ -29,6 +29,8 @@ type OverlayView = null | "jobs" | "calendar";
 type DeckCard =
   | { kind: "digest"; id: string }
   | { kind: "article"; id: string; data: Article }
+  | { kind: "quote"; id: string }
+  | { kind: "quiz"; id: string }
   | { kind: "banner"; id: string; data: Banner }
   | { kind: "invite"; id: string }
   | { kind: "end"; id: string };
@@ -52,7 +54,7 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
   const [dark, setDark] = useState(false);
   const [dataSaver, setDataSaver] = useState(false);
   const [largeFont, setLargeFont] = useState(false);
-  const [scope, setScope] = useState<Scope>("local");
+  const [scope, setScope] = useState<Scope | "all">("all");
   const [selectedMandal, setSelectedMandal] = useState<string>("all");
   const [categoryFilter, setCategoryFilter] = useState<string>("All");
   const [tab, setTab] = useState<TabKey>("home");
@@ -85,6 +87,8 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
   const [marketsExpanded, setMarketsExpanded] = useState(false);
   const [liveCricket, setLiveCricket] = useState<{ en: string; te: string } | null>(null);
   const [liveBanners, setLiveBanners] = useState<Banner[]>(SAMPLE_BANNERS);
+  const [zoomArticle, setZoomArticle] = useState<Article | null>(null);
+  const [quizPicked, setQuizPicked] = useState<string | null>(null);
 
   const toastTimerRef = useRef<number | null>(null);
 
@@ -175,8 +179,9 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
 
   const filteredArticles = useMemo(() => {
     return articles.filter((a) => {
-      if (a.scope !== scope) return false;
+      if (scope !== "all" && a.scope !== scope) return false;
       if (scope === "local" && selectedMandal !== "all" && a.mandalId !== selectedMandal) return false;
+      if (scope === "all" && selectedMandal !== "all" && a.scope === "local" && a.mandalId !== selectedMandal) return false;
       if (categoryFilter !== "All" && a.category !== categoryFilter) return false;
       return true;
     });
@@ -209,7 +214,13 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
     let bIdx = 0;
     filteredArticles.forEach((art, idx) => {
       out.push({ kind: "article", id: art.id, data: art });
-      if ((idx + 1) % 2 === 0 && bIdx < liveBanners.length) {
+      if (idx === 1) {
+        out.push({ kind: "quiz", id: "daily-quiz-1" });
+      }
+      if (idx === 2) {
+        out.push({ kind: "quote", id: "daily-quote-1" });
+      }
+      if ((idx + 1) % 3 === 0 && bIdx < liveBanners.length) {
         const b = liveBanners[bIdx++];
         out.push({ kind: "banner", id: `banner-${b.id}`, data: b });
       }
@@ -360,7 +371,7 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
           <div className="flex items-center justify-between">
             <WatermarkBadge />
             <span className="text-[11px] font-medium text-[#FFD000]">
-              {scope === "local" ? mandalLabel : scope === "state" ? "Andhra Pradesh" : scope === "national" ? "India" : "World"}
+              {scope === "all" ? "All News" : scope === "local" ? mandalLabel : scope === "state" ? "Andhra Pradesh" : scope === "national" ? "India" : "World"}
             </span>
           </div>
 
@@ -407,6 +418,89 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
               Start reading <ChevronRight className="w-4 h-4" />
             </button>
           </div>
+        </section>
+      );
+    }
+
+    /* Daily Thought Quote Card */
+    if (item.kind === "quote") {
+      const text = lang === "te"
+        ? "సమయానికి అందించిన నిజమైన సమాచారం ఊరంతటినీ వదంతుల నుండి కాపాడుతుంది."
+        : "Clear facts shared quickly protect an entire town from rumor.";
+      return (
+        <section className="w-full h-full bg-[#062356] text-white flex flex-col justify-between p-6 text-center">
+          <div className="flex items-center justify-between">
+            <WatermarkBadge />
+            <span className="text-[11px] font-semibold text-[#FFD000]">Daily Thought (Sample)</span>
+          </div>
+          <div className="space-y-4 my-auto px-2">
+            <h2 className="font-display font-semibold text-2xl leading-snug tracking-tight">&ldquo;{text}&rdquo;</h2>
+            <p className="text-xs font-semibold text-[#FFD000]">AT@NewsLo Editorial Desk</p>
+          </div>
+          <button
+            onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(`"${text}" via AT@NewsLo`)}`, "_blank", "noopener,noreferrer")}
+            className="mx-auto inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#FFD000] text-[#062356] text-xs font-bold pressable"
+          >
+            <MessageCircle className="w-4 h-4" /> Share on WhatsApp
+          </button>
+        </section>
+      );
+    }
+
+    /* Interactive Daily Quiz Card */
+    if (item.kind === "quiz") {
+      const opts = [
+        { id: "a", en: "15 mandals", te: "15 మండలాలు" },
+        { id: "b", en: "21 mandals", te: "21 మండలాలు" },
+        { id: "c", en: "12 mandals", te: "12 మండలాలు" },
+        { id: "d", en: "28 mandals", te: "28 మండలాలు" }
+      ];
+      const correctId = "b";
+      return (
+        <section className="w-full h-full bg-[var(--surface)] text-[var(--ink)] flex flex-col justify-between p-6">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#FFF8DB] text-[#92400E] border border-amber-200">
+              Daily Quiz (Sample)
+            </span>
+          </div>
+          <div className="space-y-4 my-auto">
+            <h2 className="font-display font-semibold text-xl leading-snug">
+              {lang === "te"
+                ? "మార్కాపురం, కనిగిరి డివిజన్లలో మొత్తం ఎన్ని మండలాలు ఉన్నాయి?"
+                : "How many mandals are covered across Markapuram and Kanigiri divisions?"}
+            </h2>
+            <div className="space-y-2">
+              {opts.map((o) => {
+                const picked = quizPicked === o.id;
+                const isCorrect = o.id === correctId;
+                const cls = quizPicked
+                  ? isCorrect
+                    ? "bg-emerald-50 border-emerald-500 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200"
+                    : picked
+                    ? "bg-red-50 border-red-400 text-red-900 dark:bg-red-950/50 dark:text-red-200"
+                    : "bg-[var(--surface-raised)] border-[var(--hairline)] opacity-70"
+                  : "bg-[var(--surface-raised)] border-[var(--hairline-strong)] hover-surface";
+                return (
+                  <button
+                    key={o.id}
+                    data-no-flip
+                    onClick={() => !quizPicked && setQuizPicked(o.id)}
+                    className={`w-full text-left px-4 py-3 rounded-xl border text-sm font-medium flex items-center justify-between pressable ${cls}`}
+                  >
+                    <span>{lang === "te" ? o.te : o.en}</span>
+                    {quizPicked && isCorrect && <CheckCircle2 className="w-4 h-4 text-emerald-600" />}
+                  </button>
+                );
+              })}
+            </div>
+            {quizPicked && (
+              <p className="text-xs text-[var(--ink-secondary)]">
+                {quizPicked === correctId ? "Correct! " : "Good try. "}
+                15 mandals in Markapuram division + 6 in Kanigiri division = 21 total.
+              </p>
+            )}
+          </div>
+          <p className="text-[11px] text-center text-[var(--ink-muted)]">Swipe up for next story</p>
         </section>
       );
     }
@@ -538,7 +632,10 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
     return (
       <article className="w-full h-full bg-[var(--surface)] flex flex-col overflow-hidden">
         {/* TOP 44%: Photo + Signature atn.co/ID Stamp */}
-        <div className="relative h-[44%] w-full bg-slate-900 shrink-0">
+        <div
+          onClick={() => !(isSensitive && !isRevealed) && setZoomArticle(a)}
+          className={`relative h-[44%] w-full bg-slate-900 shrink-0 ${!(isSensitive && !isRevealed) ? "cursor-zoom-in" : ""}`}
+        >
           <img
             src={dataSaver ? a.imageUrl.replace("w=1200", "w=480") : a.imageUrl}
             alt={title}
@@ -606,7 +703,10 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
           <div className="space-y-2 shrink-0">
             <div className="flex items-center justify-between text-[11px] text-[var(--ink-muted)] tabular">
               <span>{a.sourceName}</span>
-              <span>{idx + 1} / {flipDeck.length}</span>
+              <span className="inline-flex items-center gap-1">
+                <MessageCircle className="w-3 h-3 text-[#15803D]" />
+                {Math.max(12, Math.floor((a.likes || 0) / 3) + (a.shares || 0))} shares · {idx + 1}/{flipDeck.length}
+              </span>
             </div>
 
             {/* Symmetric 3-Column Action Bar — WhatsApp mathematically dead center (matches Mobile App) */}
@@ -732,7 +832,7 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
                     className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--paper)] border border-[var(--hairline-strong)] text-xs font-medium pressable"
                   >
                     <MapPin className="w-3.5 h-3.5 text-[#062356] dark:text-[#FFD000]" strokeWidth={1.75} />
-                    <span>{scope === "local" ? mandalLabel : scope === "state" ? "AP" : scope === "national" ? "India" : "World"}</span>
+                    <span>{scope === "all" ? "All News" : scope === "local" ? mandalLabel : scope === "state" ? "AP" : scope === "national" ? "India" : "World"}</span>
                     <span className="text-[var(--ink-muted)] tabular">{unreadCount} left</span>
                   </button>
                 ) : (
@@ -793,7 +893,8 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
                   <div className="flex items-center gap-1 overflow-x-auto h-snap">
                     {(
                       [
-                        { key: "local", en: "Markapur", te: "మార్కాపురం" },
+                        { key: "all", en: "All News", te: "అన్ని" },
+                        { key: "local", en: "Local", te: "స్థానికం" },
                         { key: "state", en: "AP", te: "ఏపీ" },
                         { key: "national", en: "India", te: "దేశం" },
                         { key: "international", en: "World", te: "ప్రపంచం" }
@@ -1343,7 +1444,20 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
               </div>
               <div className="max-h-[60dvh] overflow-y-auto scroll-contain divide-y divide-[var(--hairline)]">
                 {searchQuery.trim() === "" ? (
-                  <p className="p-5 text-xs text-center text-[var(--ink-muted)]">Try searching Markapur, Cumbum, water, or mkp01</p>
+                  <div className="p-4 space-y-2.5">
+                    <p className="text-[11px] font-semibold text-[var(--ink-muted)]">Quick topics</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {["Markapuram", "Cumbum", "Giddalur", "Kanigiri", "Water", "Weather", "mkp01"].map((term) => (
+                        <button
+                          key={term}
+                          onClick={() => setSearchQuery(term)}
+                          className="px-2.5 py-1 rounded-full bg-[var(--surface-raised)] border border-[var(--hairline)] text-xs font-medium hover-surface pressable"
+                        >
+                          {term}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 ) : searchResults.length === 0 ? (
                   <p className="p-5 text-xs text-center text-[var(--ink-muted)]">No matching stories found</p>
                 ) : (
@@ -1420,6 +1534,29 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
             onClose={() => setShareArticle(null)}
             onShared={() => setArticles((p) => p.map((a) => (a.id === shareArticle.id ? { ...a, shares: a.shares + 1 } : a)))}
           />
+        )}
+
+        {zoomArticle && (
+          <div
+            onClick={() => setZoomArticle(null)}
+            className="fixed inset-0 z-50 bg-black/95 flex flex-col justify-between p-4 pt-safe pb-safe"
+            data-no-flip
+          >
+            <div className="flex items-center justify-between text-white">
+              <span className="text-xs text-[#FFD000]">Tap anywhere to close</span>
+              <button onClick={() => setZoomArticle(null)} className="p-2 rounded-full bg-white/15 pressable" aria-label="Close image">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <img
+              src={zoomArticle.imageUrl}
+              alt={zoomArticle.titleEn}
+              className="max-h-[75dvh] w-auto mx-auto object-contain rounded-lg"
+            />
+            <p className="text-xs text-white/90 text-center max-w-sm mx-auto">
+              {lang === "te" ? zoomArticle.titleTe : zoomArticle.titleEn}
+            </p>
+          </div>
         )}
 
         {commentArticle && (
