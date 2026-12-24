@@ -54,6 +54,16 @@ html, body {
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
   overscroll-behavior: none;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+.scroll-contain::-webkit-scrollbar,
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .font-display {
@@ -89,10 +99,14 @@ button, a, [role="button"] {
   transform: scale(0.88);
 }
 
-/* Focus ring for keyboard users */
+/* Focus ring for keyboard users ONLY (clean inset radius, never harsh box on mouse tap) */
+button:focus, a:focus {
+  outline: none;
+}
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible {
   outline: 2px solid var(--navy);
-  outline-offset: 2px;
+  outline-offset: -2px;
+  border-radius: 8px;
 }
 .dark button:focus-visible, .dark a:focus-visible, .dark input:focus-visible {
   outline-color: var(--gold);
@@ -128,10 +142,16 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .pt-safe { padding-top: env(safe-area-inset-top, 0px); }
 .pb-safe { padding-bottom: env(safe-area-inset-bottom, 0px); }
 
-/* Inner scroll containment */
+/* Inner scroll containment (hide ugly desktop grey scrollbars inside mobile shell) */
 .scroll-contain {
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
 /* Horizontal snap carousel */

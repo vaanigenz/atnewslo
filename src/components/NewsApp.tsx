@@ -1009,14 +1009,24 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
               <div className="flex-1 overflow-y-auto scroll-contain p-4 space-y-4">
                 {SAMPLE_STREAMS.map((s) => (
                   <div key={s.id} className="bg-[var(--surface)] rounded-2xl overflow-hidden border border-[var(--hairline)]">
-                    <div className="relative aspect-video bg-black">
-                      <iframe src={s.streamUrl} title={s.titleEn} className="w-full h-full" allowFullScreen />
-                      <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 bg-[#DC2626] text-white text-[10px] font-medium px-2 py-0.5 rounded-full tabular">
-                        <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" /> Live · {s.viewers.toLocaleString()}
+                    <div className="relative aspect-video bg-[#062356] flex flex-col items-center justify-center p-6 text-center text-white">
+                      <span className="absolute top-3 left-3 inline-flex items-center gap-1.5 bg-white/15 text-white text-[11px] font-medium px-2.5 py-1 rounded-full tabular">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#FFD000]" /> Standby · Sample stream
                       </span>
+                      <Radio className="w-8 h-8 text-[#FFD000] mb-2" strokeWidth={1.6} />
+                      <p className="font-display font-semibold text-sm">No live broadcast right now</p>
+                      <p className="text-xs text-slate-300 mt-1 max-w-xs">
+                        Add an active YouTube Live or HLS (.m3u8) URL in Editorial CMS to stream live coverage here.
+                      </p>
+                      <Link
+                        href="/admin"
+                        className="mt-3 px-4 py-1.5 rounded-full bg-[#FFD000] text-[#062356] text-xs font-semibold pressable"
+                      >
+                        Configure live stream
+                      </Link>
                     </div>
                     <div className="p-3.5 space-y-0.5">
-                      <div className="text-[11px] text-[var(--ink-muted)]">{s.mandalName}</div>
+                      <div className="text-[11px] text-[var(--ink-muted)]">{s.mandalName} · {s.venue}</div>
                       <h2 className="font-display font-semibold text-sm leading-snug">{lang === "te" ? s.titleTe : s.titleEn}</h2>
                     </div>
                   </div>
