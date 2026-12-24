@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { requireEditorOrAdmin } from "@/lib/security";
+import { DEFAULT_DISTRICT_ID } from "@/lib/editorial-guards";
 
 const ConfigSchema = z.object({
   kind: z.literal("config"),
@@ -14,6 +15,7 @@ const ConfigSchema = z.object({
 
 const JobSchema = z.object({
   kind: z.literal("job"),
+  districtId: z.string().regex(/^[a-z0-9-]+$/).optional(),
   category: z.enum(["Govt", "Sales", "Automobile", "Medical", "Pharmacy"]),
   titleEn: z.string().min(3).max(140),
   titleTe: z.string().min(2).max(180),
@@ -26,6 +28,7 @@ const JobSchema = z.object({
 
 const EventSchema = z.object({
   kind: z.literal("event"),
+  districtId: z.string().regex(/^[a-z0-9-]+$/).optional(),
   category: z.string().min(2).max(40),
   mandalId: z.string().min(2).max(40),
   titleEn: z.string().min(3).max(140),
@@ -36,6 +39,7 @@ const EventSchema = z.object({
 
 const BannerSchema = z.object({
   kind: z.literal("banner"),
+  districtId: z.string().regex(/^[a-z0-9-]+$/).optional(),
   bannerKind: z.enum(["ad", "wish", "festival"]),
   sponsorName: z.string().min(2).max(100),
   titleEn: z.string().min(3).max(140),
@@ -45,30 +49,36 @@ const BannerSchema = z.object({
   ctaLabel: z.string().max(40).default("Share on WhatsApp")
 });
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const admin = getSupabaseAdmin();
   if (!admin) {
     return NextResponse.json({ ok: false, error: "Supabase service key not configured." }, { status: 503 });
   }
 
+  const districtId = req.nextUrl.searchParams.get("districtId") || DEFAULT_DISTRICT_ID;
   const startOfDay = new Date();
   startOfDay.setUTCHours(0, 0, 0, 0);
 
-  const [cfg, jobs, events, banners, tokenCount, pushToday] = await Promise.all([
+  const [cfg, jobs, events, banners, polls, mandi, tokenCount, pushToday] = await Promise.all([
     admin.from("app_config").select("*").eq("id", 1).maybeSingle(),
-    admin.from("jobs").select("*").order("created_at", { ascending: false }).limit(20),
-    admin.from("events").select("*").order("event_date", { ascending: true }).limit(20),
+    admin.from("jobs").select("*").eq("district_id", districtId).order("created_at", { ascending: false }).limit(20),
+    admin.from("events").select("*").eq("district_id", districtId).order("event_date", { ascending: true }).limit(20),
     admin.from("banners").select("*").order("created_at", { ascending: false }).limit(15),
+    admin.from("polls").select("*").eq("is_active", true).order("created_at", { ascending: false }).limit(5),
+    admin.from("mandi_prices").select("*").eq("district_id", districtId).order("updated_at", { ascending: false }).limit(10),
     admin.from("push_tokens").select("id", { count: "exact", head: true }).eq("alerts_enabled", true),
     admin.from("push_logs").select("id", { count: "exact", head: true }).gte("sent_at", startOfDay.toISOString())
   ]);
 
   return NextResponse.json({
     ok: true,
+    districtId,
     config: cfg.data,
     jobs: jobs.data || [],
     events: events.data || [],
     banners: banners.data || [],
+    polls: polls.data || [],
+    mandiPrices: mandi.error ? [] : mandi.data || [],
     pushTokenCount: tokenCount.count || 0,
     pushSentToday: pushToday.count || 0
   });
@@ -111,7 +121,7 @@ export async function POST(req: NextRequest) {
         location: p.location,
         phone: p.phone,
         posted_ago: "Just now",
-        district_id: "markapur",
+        district_id: p.districtId || DEFAULT_DISTRICT_ID,
         is_active: true
       });
       if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
@@ -122,7 +132,7 @@ export async function POST(req: NextRequest) {
       const p = EventSchema.parse(raw);
       const { error } = await admin.from("events").insert({
         category: p.category,
-        district_id: "markapur",
+        district_id: p.districtId || DEFAULT_DISTRICT_ID,
         mandal_id: p.mandalId,
         title_en: p.titleEn,
         title_te: p.titleTe,
@@ -139,7 +149,7 @@ export async function POST(req: NextRequest) {
       const { error } = await admin.from("banners").insert({
         kind: p.bannerKind,
         scope: "local",
-        district_id: "markapur",
+        district_id: p.districtId || DEFAULT_DISTRICT_ID,
         sponsor_name: p.sponsorName,
         title_en: p.titleEn,
         title_te: p.titleTe,

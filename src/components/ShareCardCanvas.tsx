@@ -3,6 +3,25 @@
 import React, { useRef, useState } from "react";
 import { Download, Share2, X, CheckCircle2 } from "lucide-react";
 import type { Article, Lang } from "@/lib/types";
+import { t } from "@/lib/i18n";
+
+function loadImageWithCors(url: string): Promise<HTMLImageElement | null> {
+  if (!url) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    const timer = window.setTimeout(() => resolve(null), 4500);
+    img.onload = () => {
+      window.clearTimeout(timer);
+      resolve(img);
+    };
+    img.onerror = () => {
+      window.clearTimeout(timer);
+      resolve(null);
+    };
+    img.src = url;
+  });
+}
 
 export function ShareCardModal({
   article,
@@ -16,105 +35,153 @@ export function ShareCardModal({
   onShared: () => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const [rendering, setRendering] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   const title = lang === "te" ? article.titleTe : article.titleEn;
   const summary = lang === "te" ? article.summaryTe : article.summaryEn;
   const mandal = lang === "te" ? article.mandalNameTe : article.mandalNameEn;
+  const shortCode = article.shortCode || article.id.slice(0, 6);
   const shareUrl =
     typeof window !== "undefined" ? `${window.location.origin}/?story=${article.slug}` : "";
 
-  const downloadCardPng = () => {
+  const downloadCardPng = async () => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas || rendering) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    canvas.width = 1080;
-    canvas.height = 1080;
+    setRendering(true);
+    try {
+      canvas.width = 1080;
+      canvas.height = 1080;
 
-    // Background
-    ctx.fillStyle = "#FAF9F6";
-    ctx.fillRect(0, 0, 1080, 1080);
+      // Clean warm newsprint background
+      ctx.fillStyle = "#FAF9F6";
+      ctx.fillRect(0, 0, 1080, 1080);
 
-    // Top dark navy band (AT@NewsLo)
-    ctx.fillStyle = "#062356";
-    ctx.fillRect(0, 0, 1080, 210);
+      // Top Navy header band (unified AT@NewsLo brand)
+      ctx.fillStyle = "#062356";
+      ctx.fillRect(0, 0, 1080, 128);
+      ctx.fillStyle = "#FFD000";
+      ctx.fillRect(0, 128, 1080, 8);
 
-    // Golden yellow accent strip
-    ctx.fillStyle = "#FFD000";
-    ctx.fillRect(0, 210, 1080, 14);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = "800 50px sans-serif";
+      ctx.fillText("AT", 56, 82);
+      ctx.fillStyle = "#FFD000";
+      ctx.fillText("@", 126, 82);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillText("NewsLo", 180, 82);
 
-    // Brand text
-    ctx.fillStyle = "#FFFFFF";
-    ctx.font = "800 58px sans-serif";
-    ctx.fillText("AT", 64, 118);
-    ctx.fillStyle = "#FFD000";
-    ctx.fillText("@", 142, 118);
-    ctx.fillStyle = "#FFFFFF";
-    ctx.fillText("NewsLo", 204, 118);
-    ctx.fillStyle = "#CBD5E1";
-    ctx.font = "700 22px sans-serif";
-    ctx.fillText("ANDHRA & TELANGANA · NO SPIN. REAL TRUTH.", 64, 162);
+      // Verification stamp top-right: atn.co/<shortCode>
+      ctx.fillStyle = "#FFD000";
+      ctx.beginPath();
+      ctx.roundRect(740, 38, 284, 52, 26);
+      ctx.fill();
+      ctx.fillStyle = "#062356";
+      ctx.font = "800 24px monospace";
+      ctx.fillText(`atn.co/${shortCode}`, 768, 72);
 
-    // Verified pill
-    ctx.fillStyle = "#15803D";
-    ctx.beginPath();
-    ctx.roundRect(64, 272, 300, 52, 26);
-    ctx.fill();
-    ctx.fillStyle = "#FFFFFF";
-    ctx.font = "700 24px sans-serif";
-    ctx.fillText(`✓ VERIFIED · ${mandal}`, 90, 307);
+      // Article hero photo (420px tall) with CORS fallback
+      const photoTop = 136;
+      const photoH = 420;
+      const loadedImg = await loadImageWithCors(article.imageUrl);
+      if (loadedImg) {
+        const ratio = Math.max(1080 / loadedImg.width, photoH / loadedImg.height);
+        const drawW = loadedImg.width * ratio;
+        const drawH = loadedImg.height * ratio;
+        const dx = (1080 - drawW) / 2;
+        const dy = photoTop + (photoH - drawH) / 2;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, photoTop, 1080, photoH);
+        ctx.clip();
+        ctx.drawImage(loadedImg, dx, dy, drawW, drawH);
+        ctx.restore();
 
-    // Wrap headline
-    const drawWrapped = (text: string, x: number, y: number, maxW: number, lineH: number, maxLines: number) => {
-      const words = text.split(" ");
-      let line = "";
-      let cy = y;
-      let count = 0;
-      for (const word of words) {
-        const test = line ? `${line} ${word}` : word;
-        if (ctx.measureText(test).width > maxW && line) {
-          ctx.fillText(line, x, cy);
-          line = word;
-          cy += lineH;
-          count++;
-          if (count >= maxLines - 1) break;
-        } else {
-          line = test;
-        }
+        // Dark bottom scrim for legible badges
+        const grad = ctx.createLinearGradient(0, photoTop + 250, 0, photoTop + photoH);
+        grad.addColorStop(0, "rgba(6, 35, 86, 0)");
+        grad.addColorStop(1, "rgba(6, 35, 86, 0.78)");
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, photoTop + 250, 1080, 170);
+      } else {
+        // Branded typographic fallback when image is missing or blocked by CORS
+        ctx.fillStyle = "#0A1B3D";
+        ctx.fillRect(0, photoTop, 1080, photoH);
+        ctx.fillStyle = "#FFD000";
+        ctx.font = "700 28px sans-serif";
+        ctx.fillText(article.category.toUpperCase(), 56, photoTop + 210);
+        ctx.fillStyle = "rgba(255,255,255,0.65)";
+        ctx.font = "600 22px sans-serif";
+        ctx.fillText(`${mandal} · ${article.sourceName}`, 56, photoTop + 254);
       }
-      if (line) ctx.fillText(line, x, cy);
-      return cy + lineH;
-    };
 
-    ctx.fillStyle = "#0B1220";
-    ctx.font = "800 52px sans-serif";
-    const nextY = drawWrapped(title, 64, 410, 952, 66, 4);
+      // Verified location pill overlaid bottom-left of photo
+      ctx.fillStyle = "#15803D";
+      ctx.beginPath();
+      ctx.roundRect(56, photoTop + photoH - 68, Math.min(460, 160 + mandal.length * 16), 46, 23);
+      ctx.fill();
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = "700 22px sans-serif";
+      ctx.fillText(`✓ ${mandal}`, 82, photoTop + photoH - 37);
 
-    ctx.fillStyle = "#334155";
-    ctx.font = "400 34px sans-serif";
-    drawWrapped(summary, 64, nextY + 36, 952, 50, 6);
+      // Wrap helper
+      const drawWrapped = (text: string, x: number, y: number, maxW: number, lineH: number, maxLines: number) => {
+        const words = text.split(" ");
+        let line = "";
+        let cy = y;
+        let count = 0;
+        for (const word of words) {
+          const test = line ? `${line} ${word}` : word;
+          if (ctx.measureText(test).width > maxW && line) {
+            ctx.fillText(line, x, cy);
+            line = word;
+            cy += lineH;
+            count++;
+            if (count >= maxLines - 1) {
+              line = `${line}...`;
+              break;
+            }
+          } else {
+            line = test;
+          }
+        }
+        if (line) ctx.fillText(line, x, cy);
+        return cy + lineH;
+      };
 
-    // Bottom watermark bar
-    ctx.fillStyle = "#0B1220";
-    ctx.fillRect(0, 956, 1080, 124);
-    ctx.fillStyle = "#FFFFFF";
-    ctx.font = "700 28px sans-serif";
-    ctx.fillText(`Reporter: ${article.authorName}  •  ${article.sourceName}`, 64, 1012);
-    ctx.fillStyle = "#FF5A1F";
-    ctx.font = "700 24px sans-serif";
-    ctx.fillText("Download ATNewslo  •  Markapur & AP/TS", 64, 1052);
+      ctx.fillStyle = "#111827";
+      ctx.font = "800 44px sans-serif";
+      const nextY = drawWrapped(title, 56, 622, 968, 56, 3);
 
-    const a = document.createElement("a");
-    a.download = `ATNewslo-${article.slug}.png`;
-    a.href = canvas.toDataURL("image/png");
-    a.click();
-    onShared();
+      ctx.fillStyle = "#374151";
+      ctx.font = "400 30px sans-serif";
+      drawWrapped(summary, 56, nextY + 18, 968, 44, 4);
+
+      // Bottom unified Navy + Gold footer bar
+      ctx.fillStyle = "#062356";
+      ctx.fillRect(0, 964, 1080, 116);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = "700 26px sans-serif";
+      ctx.fillText(`${article.authorName} · ${article.sourceName}`, 56, 1014);
+      ctx.fillStyle = "#FFD000";
+      ctx.font = "700 22px sans-serif";
+      ctx.fillText(`AT@NewsLo · No Spin. Real Truth. · Verify: atn.co/${shortCode}`, 56, 1052);
+
+      const a = document.createElement("a");
+      a.download = `ATNewsLo-${shortCode}.png`;
+      a.href = canvas.toDataURL("image/png");
+      a.click();
+      onShared();
+    } finally {
+      setRendering(false);
+    }
   };
 
   const shareWhatsApp = () => {
-    const msg = `${title}\n\n${summary}\n\nVerified by ATNewslo (${mandal}): ${shareUrl}`;
+    const msg = `${title}\n\n${summary}\n\nVerified on AT@NewsLo (atn.co/${shortCode}): ${shareUrl}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
     onShared();
   };
@@ -130,30 +197,45 @@ export function ShareCardModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-3">
-      <div className="w-full max-w-md bg-[#FAF9F6] text-[#0B1220] rounded-2xl overflow-hidden shadow-2xl border border-slate-200">
-        <div className="bg-[#0B1220] text-white px-4 py-3 flex items-center justify-between">
-          <span className="font-display font-bold text-sm">Share Watermarked Card</span>
+      <div className="w-full max-w-md bg-[#FAF9F6] text-[#111827] rounded-2xl overflow-hidden shadow-2xl border border-slate-200">
+        <div className="bg-[#062356] text-white px-4 py-3 flex items-center justify-between">
+          <span className="font-display font-bold text-sm">{t(lang, "shareCardTitle")}</span>
           <button onClick={onClose} className="p-1 rounded-lg hover:bg-white/10" aria-label="Close">
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Visual Preview Card */}
         <div className="p-4">
           <div className="rounded-xl overflow-hidden border border-slate-200 bg-white shadow-sm">
-            <div className="bg-[#062356] px-4 py-2.5 flex items-center justify-between border-b-4 border-[#FFD000]">
+            <div className="bg-[#062356] px-4 py-2 flex items-center justify-between border-b-4 border-[#FFD000]">
               <span className="font-display font-extrabold text-white text-sm">
                 AT<span className="text-[#FFD000]">@</span>NewsLo
               </span>
-              <span className="text-[10px] font-bold text-emerald-300">✓ VERIFIED · {mandal}</span>
+              <span className="text-[10px] font-mono font-bold bg-[#FFD000] text-[#062356] px-2 py-0.5 rounded-full">
+                atn.co/{shortCode}
+              </span>
             </div>
-            <div className="p-4 space-y-2">
-              <h4 className="font-display font-extrabold text-base leading-snug">{title}</h4>
-              <p className="text-xs text-slate-600 line-clamp-3">{summary}</p>
+            {article.imageUrl ? (
+              <div className="relative h-36 bg-[#062356]">
+                <img src={article.imageUrl} alt="" className="w-full h-full object-cover" />
+                <div className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/70 to-transparent" />
+                <span className="absolute bottom-2 left-3 text-[10px] font-bold bg-[#15803D] text-white px-2 py-0.5 rounded-full">
+                  ✓ {mandal}
+                </span>
+              </div>
+            ) : (
+              <div className="h-24 bg-[#062356] px-4 flex flex-col justify-center">
+                <span className="text-[10px] font-bold text-[#FFD000] uppercase">{article.category}</span>
+                <span className="text-xs text-slate-200">{mandal} · {article.sourceName}</span>
+              </div>
+            )}
+            <div className="p-3.5 space-y-1.5">
+              <h4 className="font-display font-extrabold text-sm leading-snug line-clamp-2">{title}</h4>
+              <p className="text-xs text-slate-600 line-clamp-2">{summary}</p>
             </div>
-            <div className="bg-[#0B1220] px-4 py-2 text-[10px] text-slate-300 flex justify-between">
-              <span>By {article.authorName}</span>
-              <span className="text-[#FF5A1F] font-semibold">NO SPIN. REAL TRUTH.</span>
+            <div className="bg-[#062356] px-4 py-2 text-[10px] text-slate-200 flex justify-between">
+              <span>{article.authorName}</span>
+              <span className="text-[#FFD000] font-semibold">NO SPIN. REAL TRUTH.</span>
             </div>
           </div>
 
@@ -164,20 +246,21 @@ export function ShareCardModal({
               onClick={shareWhatsApp}
               className="flex items-center justify-center gap-2 bg-[#15803D] text-white font-semibold text-sm py-2.5 rounded-xl hover:opacity-90"
             >
-              <Share2 className="w-4 h-4" /> WhatsApp
+              <Share2 className="w-4 h-4" /> {t(lang, "whatsapp")}
             </button>
             <button
               onClick={downloadCardPng}
-              className="flex items-center justify-center gap-2 bg-[#0B1220] text-white font-semibold text-sm py-2.5 rounded-xl hover:opacity-90"
+              disabled={rendering}
+              className="flex items-center justify-center gap-2 bg-[#062356] text-[#FFD000] font-semibold text-sm py-2.5 rounded-xl hover:opacity-90 disabled:opacity-60"
             >
-              <Download className="w-4 h-4" /> Save HD PNG
+              <Download className="w-4 h-4" /> {rendering ? "Rendering..." : t(lang, "saveHdPng")}
             </button>
           </div>
           <button
             onClick={copyLink}
             className="w-full mt-2 py-2 rounded-xl border border-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-slate-100"
           >
-            {copied ? <><CheckCircle2 className="w-4 h-4 text-[#15803D]" /> Copied link!</> : "Copy share text & link"}
+            {copied ? <><CheckCircle2 className="w-4 h-4 text-[#15803D]" /> {t(lang, "copiedLink")}</> : t(lang, "copyShareText")}
           </button>
         </div>
       </div>

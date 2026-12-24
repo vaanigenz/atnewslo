@@ -17,7 +17,7 @@ Open **http://localhost:3000** in Chrome!
 * **3-Level Editorial CMS & AI Draft Desk:** `/admin`
 * **Legal / Compliance Pages:** `/privacy`, `/terms`, `/editorial-policy`, `/grievance`, `/delete-account`
 
-## 2. Connect Your Supabase Database (Project: `zowzwwosmxpcfcftmbqx`)
+## 2. Connect Your Supabase Database (Project: `nmnybpwgwkhdtoolmuxc`)
 1. Open your Supabase Dashboard → **SQL Editor** → **New Query**.
 2. Open `D:\GenZvani\app\supabase\migrations\001_schema_and_seed.sql`, copy everything, paste into SQL Editor, and click **Run**.
 3. Go to **Project Settings → API** and copy your `anon public` key and `service_role` key privately into **`.env.local`** *(never share keys in chat!)*.

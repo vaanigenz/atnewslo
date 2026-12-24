@@ -17,6 +17,7 @@ import { LocationPickerModal } from "./LocationPickerModal";
 import { JobsView } from "./JobsView";
 import { CalendarRasiView } from "./CalendarRasiView";
 import { DISTRICT_CONFIG, MARKAPUR_MANDALS, MANDI_PRICES } from "@/lib/markapur-data";
+import { t } from "@/lib/i18n";
 import {
   SAMPLE_ARTICLES, SAMPLE_BANNERS, SAMPLE_CRICKET, SAMPLE_EVENTS,
   SAMPLE_MAGAZINES, SAMPLE_POLLS, SAMPLE_REELS, SAMPLE_STREAMS, SAMPLE_TICKER
@@ -87,8 +88,12 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
   const [marketsExpanded, setMarketsExpanded] = useState(false);
   const [liveCricket, setLiveCricket] = useState<{ en: string; te: string } | null>(null);
   const [liveBanners, setLiveBanners] = useState<Banner[]>(SAMPLE_BANNERS);
+  const [livePolls, setLivePolls] = useState(SAMPLE_POLLS);
+  const [mandiList, setMandiList] = useState<{ cropEn: string; cropTe: string; price: string; change: string }[]>(MANDI_PRICES);
+  const [isLiveMandi, setIsLiveMandi] = useState(false);
   const [zoomArticle, setZoomArticle] = useState<Article | null>(null);
   const [quizPicked, setQuizPicked] = useState<string | null>(null);
+  const seenBannerIdsRef = useRef<Set<string>>(new Set());
 
   const toastTimerRef = useRef<number | null>(null);
 
@@ -97,9 +102,15 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
       const savedLang = localStorage.getItem("at_lang") as Lang | null;
       const savedMandal = localStorage.getItem("at_mandal");
       const savedBm = JSON.parse(localStorage.getItem("at_bookmarks") || "[]");
+      const savedLikes = JSON.parse(localStorage.getItem("at_likes") || "[]");
+      const savedDislikes = JSON.parse(localStorage.getItem("at_dislikes") || "[]");
+      const savedPolls = JSON.parse(localStorage.getItem("at_poll_votes") || "{}");
       if (savedLang) setLang(savedLang);
       if (savedMandal) setSelectedMandal(savedMandal);
       if (Array.isArray(savedBm)) setBookmarks(savedBm);
+      if (Array.isArray(savedLikes)) setLikedIds(savedLikes);
+      if (Array.isArray(savedDislikes)) setDislikedIds(savedDislikes);
+      if (savedPolls && typeof savedPolls === "object") setPollVotes(savedPolls);
     } catch {}
   }, []);
 
@@ -129,6 +140,29 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
             en: d.config.live_cricket_en,
             te: d.config.live_cricket_te || d.config.live_cricket_en
           });
+        }
+        if (Array.isArray(d.polls) && d.polls.length > 0) {
+          setLivePolls(
+            d.polls.map((p: { id: string; question_en: string; question_te: string; options?: Array<{ id: string; label_en: string; label_te: string; votes?: number }> }) => ({
+              id: p.id,
+              questionEn: p.question_en,
+              questionTe: p.question_te,
+              options: Array.isArray(p.options)
+                ? p.options.map((o) => ({ id: o.id, labelEn: o.label_en, labelTe: o.label_te, votes: o.votes || 0 }))
+                : []
+            }))
+          );
+        }
+        if (Array.isArray(d.mandiPrices) && d.mandiPrices.length > 0) {
+          setIsLiveMandi(true);
+          setMandiList(
+            d.mandiPrices.map((m: { crop_en: string; crop_te: string; price_label: string; change_label: string }) => ({
+              cropEn: m.crop_en,
+              cropTe: m.crop_te,
+              price: m.price_label,
+              change: m.change_label
+            }))
+          );
         }
         if (Array.isArray(d.banners) && d.banners.length > 0) {
           setLiveBanners(
@@ -263,16 +297,92 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
 
   const toggleLike = (id: string) => {
     const already = likedIds.includes(id);
-    setLikedIds((p) => (already ? p.filter((x) => x !== id) : [...p, id]));
-    setDislikedIds((p) => p.filter((x) => x !== id));
-    setArticles((p) => p.map((a) => (a.id === id ? { ...a, likes: a.likes + (already ? -1 : 1) } : a)));
+    const nextLikes = already ? likedIds.filter((x) => x !== id) : [...likedIds, id];
+    const nextDislikes = dislikedIds.filter((x) => x !== id);
+    setLikedIds(nextLikes);
+    setDislikedIds(nextDislikes);
+    try {
+      localStorage.setItem("at_likes", JSON.stringify(nextLikes));
+      localStorage.setItem("at_dislikes", JSON.stringify(nextDislikes));
+    } catch {}
+    setArticles((p) => p.map((a) => (a.id === id ? { ...a, likes: Math.max(0, a.likes + (already ? -1 : 1)) } : a)));
+    fetch("/api/articles/react", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ articleId: id, kind: already ? "unlike" : "like" })
+    }).catch(() => {});
   };
 
   const toggleDislike = (id: string) => {
     const already = dislikedIds.includes(id);
-    setDislikedIds((p) => (already ? p.filter((x) => x !== id) : [...p, id]));
-    setLikedIds((p) => p.filter((x) => x !== id));
+    const nextDislikes = already ? dislikedIds.filter((x) => x !== id) : [...dislikedIds, id];
+    const nextLikes = likedIds.filter((x) => x !== id);
+    setDislikedIds(nextDislikes);
+    setLikedIds(nextLikes);
+    try {
+      localStorage.setItem("at_dislikes", JSON.stringify(nextDislikes));
+      localStorage.setItem("at_likes", JSON.stringify(nextLikes));
+    } catch {}
+    fetch("/api/articles/react", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ articleId: id, kind: already ? "undislike" : "dislike" })
+    }).catch(() => {});
   };
+
+  const handleVotePoll = (pollId: string, optionId: string) => {
+    const next = { ...pollVotes, [pollId]: optionId };
+    setPollVotes(next);
+    try {
+      localStorage.setItem("at_poll_votes", JSON.stringify(next));
+    } catch {}
+    fetch("/api/polls/vote", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pollId, optionId })
+    }).catch(() => {});
+  };
+
+  const recordBannerMetric = (bannerId: string, kind: "impression" | "click") => {
+    fetch("/api/banners/metric", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bannerId, kind })
+    }).catch(() => {});
+  };
+
+  // Load real comments from Supabase when opening Comments modal on a live UUID article
+  useEffect(() => {
+    if (!commentArticle || commentArticle.id.length !== 36) return;
+    let active = true;
+    fetch(`/api/comments?articleId=${encodeURIComponent(commentArticle.id)}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (!active || !d?.ok || !Array.isArray(d.items)) return;
+        setCommentsMap((prev) => ({
+          ...prev,
+          [commentArticle.id]: d.items.map((row: { id: string; author_name?: string; body: string; created_at?: string }) => ({
+            id: row.id,
+            author: row.author_name || "Reader",
+            text: row.body,
+            time: row.created_at ? new Date(row.created_at).toLocaleDateString() : "Verified"
+          }))
+        }));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [commentArticle]);
+
+  // Track single banner impression when active card is a banner
+  useEffect(() => {
+    const active = flipDeck[activeIndex];
+    if (active?.kind === "banner" && !seenBannerIdsRef.current.has(active.data.id)) {
+      seenBannerIdsRef.current.add(active.data.id);
+      recordBannerMetric(active.data.id, "impression");
+    }
+  }, [activeIndex, flipDeck]);
 
   const speakStory = (article: Article) => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) {
@@ -293,23 +403,40 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
     window.speechSynthesis.speak(u);
   };
 
-  const addComment = (e: React.FormEvent) => {
+  const addComment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!commentArticle || !commentDraft.trim()) return;
-    const item: CommentItem = {
+    const text = commentDraft.trim();
+    const articleId = commentArticle.id;
+    const tempItem: CommentItem = {
       id: String(Date.now()),
       author: "Reader",
-      text: commentDraft.trim(),
+      text,
       time: "Just now"
     };
     setCommentsMap((p) => ({
       ...p,
-      [commentArticle.id]: [item, ...(p[commentArticle.id] || [])]
+      [articleId]: [tempItem, ...(p[articleId] || [])]
     }));
     setArticles((p) =>
-      p.map((a) => (a.id === commentArticle.id ? { ...a, commentsCount: (a.commentsCount || 0) + 1 } : a))
+      p.map((a) => (a.id === articleId ? { ...a, commentsCount: (a.commentsCount || 0) + 1 } : a))
     );
     setCommentDraft("");
+
+    try {
+      const res = await fetch("/api/comments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ articleId, authorName: "Reader", body: text })
+      });
+      const d = await res.json();
+      if (d?.ok && d?.storedInDb && d?.item?.id) {
+        setCommentsMap((p) => ({
+          ...p,
+          [articleId]: (p[articleId] || []).map((c) => (c.id === tempItem.id ? { ...c, id: d.item.id } : c))
+        }));
+      }
+    } catch {}
   };
 
   const submitReport = async (e: React.FormEvent) => {
@@ -530,6 +657,7 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
               href={b.ctaUrl}
               target={b.ctaUrl.startsWith("http") ? "_blank" : undefined}
               rel="noreferrer"
+              onClick={() => recordBannerMetric(b.id, "click")}
               className="inline-flex items-center justify-center px-6 py-2.5 rounded-full bg-[#FFD000] text-[#062356] font-semibold text-sm pressable"
             >
               {b.ctaLabel}
@@ -631,17 +759,24 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
 
     return (
       <article className="w-full h-full bg-[var(--surface)] flex flex-col overflow-hidden">
-        {/* TOP 44%: Photo + Signature atn.co/ID Stamp */}
+        {/* TOP 44%: Photo (or branded fallback) + Signature atn.co/ID Stamp */}
         <div
-          onClick={() => !(isSensitive && !isRevealed) && setZoomArticle(a)}
-          className={`relative h-[44%] w-full bg-slate-900 shrink-0 ${!(isSensitive && !isRevealed) ? "cursor-zoom-in" : ""}`}
+          onClick={() => a.imageUrl && !(isSensitive && !isRevealed) && setZoomArticle(a)}
+          className={`relative h-[44%] w-full bg-[#062356] shrink-0 ${a.imageUrl && !(isSensitive && !isRevealed) ? "cursor-zoom-in" : ""}`}
         >
-          <img
-            src={dataSaver ? a.imageUrl.replace("w=1200", "w=480") : a.imageUrl}
-            alt={title}
-            draggable={false}
-            className={`w-full h-full object-cover ${isSensitive && !isRevealed ? "blur-xl scale-105" : ""}`}
-          />
+          {a.imageUrl ? (
+            <img
+              src={dataSaver ? a.imageUrl.replace("w=1200", "w=480") : a.imageUrl}
+              alt={title}
+              draggable={false}
+              className={`w-full h-full object-cover ${isSensitive && !isRevealed ? "blur-xl scale-105" : ""}`}
+            />
+          ) : (
+            <div className="w-full h-full bg-[#062356] flex flex-col items-center justify-center p-6 text-center text-white">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#FFD000]">{a.category}</span>
+              <span className="text-xs text-slate-300 mt-1">{a.sourceName} · {t(lang, "noPhoto")}</span>
+            </div>
+          )}
           <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/55 to-transparent pointer-events-none" />
 
           {isSensitive && !isRevealed && (
@@ -1003,7 +1138,7 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
 
                   {marketsExpanded ? (
                     <div className="divide-y divide-[var(--hairline)] border-t border-[var(--hairline)] pt-1">
-                      {MANDI_PRICES.map((mp) => (
+                      {mandiList.map((mp) => (
                         <div key={mp.cropEn} className="flex items-center justify-between py-2 text-xs">
                           <span className="text-[var(--ink-secondary)]">{lang === "te" ? mp.cropTe : mp.cropEn}</span>
                           <span className="font-medium tabular">
@@ -1017,9 +1152,11 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
                     </div>
                   ) : (
                     <div className="flex items-center justify-between pt-2 border-t border-[var(--hairline)] text-xs">
-                      <span className="text-[var(--ink-muted)]">Dry chilli (sample)</span>
+                      <span className="text-[var(--ink-muted)]">
+                        {lang === "te" ? mandiList[0].cropTe : mandiList[0].cropEn} ({isLiveMandi ? t(lang, "liveMandi") : t(lang, "sampleMandi")})
+                      </span>
                       <span className="font-medium tabular">
-                        {MANDI_PRICES[0].price} <span className="text-[#15803D] dark:text-[#22C55E]">{MANDI_PRICES[0].change}</span>
+                        {mandiList[0].price} <span className="text-[#15803D] dark:text-[#22C55E]">{mandiList[0].change}</span>
                       </span>
                     </div>
                   )}
@@ -1073,7 +1210,7 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
 
                 {/* 6. Interactive Citizen Poll w/ GPU scaleX bars */}
                 <section className="space-y-2 pb-2">
-                  {SAMPLE_POLLS.map((poll) => {
+                  {livePolls.map((poll) => {
                     const hasVoted = Boolean(pollVotes[poll.id]);
                     const total = poll.options.reduce((s, o) => s + o.votes, 0) + (hasVoted ? 1 : 0);
                     return (
@@ -1093,7 +1230,7 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
                             return (
                               <button
                                 key={opt.id}
-                                onClick={() => setPollVotes((p) => ({ ...p, [poll.id]: opt.id }))}
+                                onClick={() => handleVotePoll(poll.id, opt.id)}
                                 className={`w-full text-left relative overflow-hidden border rounded-lg px-3 py-2.5 text-xs font-medium pressable transition-colors ${
                                   voted ? "border-[#062356] dark:border-[#FFD000]" : "border-[var(--hairline)]"
                                 }`}
@@ -1532,7 +1669,14 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
             article={shareArticle}
             lang={lang}
             onClose={() => setShareArticle(null)}
-            onShared={() => setArticles((p) => p.map((a) => (a.id === shareArticle.id ? { ...a, shares: a.shares + 1 } : a)))}
+            onShared={() => {
+              setArticles((p) => p.map((a) => (a.id === shareArticle.id ? { ...a, shares: a.shares + 1 } : a)));
+              fetch("/api/articles/react", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ articleId: shareArticle.id, kind: "share" })
+              }).catch(() => {});
+            }}
           />
         )}
 

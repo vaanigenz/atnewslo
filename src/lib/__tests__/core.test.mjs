@@ -1,0 +1,106 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const {
+  parseRssItems,
+  extractImageUrl,
+  decodeHtmlEntities
+} = require("../../../.test-dist/rss-parser.js");
+const {
+  canTransitionStatus,
+  isValidMandalId,
+  headlineSimilarity
+} = require("../../../.test-dist/editorial-guards.js");
+
+const SAMPLE_HINDU_FEED = {
+  url: "https://www.thehindu.com/news/national/andhra-pradesh/feeder/default.rss",
+  sourceName: "The Hindu (AP)",
+  sourceType: "partner_rss",
+  scope: "state",
+  category: "Civic"
+};
+
+test("parseRssItems parses The Hindu media:content photo and decodes entities", () => {
+  const xml = `
+    <rss><channel>
+      <item>
+        <title><![CDATA[Markapuram water &amp; road works reviewed &#8212; Officials]]></title>
+        <link>https://www.thehindu.com/example/story-1.ece</link>
+        <description><![CDATA[Officials reviewed pipelines across Markapuram &amp; Cumbum mandals.]]></description>
+        <media:content url="https://th-i.thgim.com/public/news/photo1.jpg" medium="image" />
+      </item>
+      <item>
+        <title><![CDATA[Markapuram water &amp; road works reviewed &#8212; Officials]]></title>
+        <link>https://www.thehindu.com/example/story-1-dup.ece</link>
+        <description>Duplicate headline should be skipped</description>
+      </item>
+    </channel></rss>
+  `;
+  const items = parseRssItems(xml, SAMPLE_HINDU_FEED, 8);
+  assert.equal(items.length, 1, "Duplicate headline must be skipped");
+  assert.equal(items[0].title, "Markapuram water & road works reviewed — Officials");
+  assert.equal(items[0].imageUrl, "https://th-i.thgim.com/public/news/photo1.jpg");
+  assert.equal(items[0].mandalId, "markapuram");
+  assert.equal(items[0].scope, "local", "Matched Markapur mandal should auto-scope local");
+});
+
+test("parseRssItems preserves Telugu Unicode headlines and handles missing images", () => {
+  const xml = `
+    <rss><channel>
+      <item>
+        <title>మార్కాపురం జిల్లాలో తాగునీటి సరఫరాపై సమీక్ష</title>
+        <link>https://telugu.news18.com/example-te.html</link>
+        <description>కనిగిరి మరియు గిద్దలూరు ప్రాంతాల్లో అధికారుల తనిఖీలు.</description>
+      </item>
+    </channel></rss>
+  `;
+  const feed = { ...SAMPLE_HINDU_FEED, sourceName: "News18 Telugu (AP)" };
+  const items = parseRssItems(xml, feed, 8);
+  assert.equal(items.length, 1);
+  assert.ok(items[0].title.includes("మార్కాపురం"));
+  assert.equal(items[0].imageUrl, null, "Missing image should stay null (no fake stock photo)");
+  assert.equal(items[0].mandalId, "markapuram");
+});
+
+test("extractImageUrl decodes img src inside description HTML", () => {
+  const block = `<item><description><![CDATA[<img src="https://cdn.example.com/a.jpg?w=800&amp;q=80" /> text]]></description></item>`;
+  assert.equal(extractImageUrl(block), "https://cdn.example.com/a.jpg?w=800&q=80");
+});
+
+test("decodeHtmlEntities handles named, decimal, and hex entities", () => {
+  assert.equal(decodeHtmlEntities("AT&amp;NewsLo &quot;Live&quot; &#39;ok&#39; &#x2013; AP"), `AT&NewsLo "Live" 'ok' – AP`);
+});
+
+test("Sensitivity Guard blocks publishing non-normal stories without l2_verified", () => {
+  assert.equal(canTransitionStatus("submitted", "published", "politics_election").allowed, false);
+  assert.equal(canTransitionStatus("l1_verified", "published", "crime_legal").allowed, false);
+  assert.equal(canTransitionStatus("l1_verified", "published", "pocso_restricted").allowed, false);
+  assert.equal(canTransitionStatus("l2_verified", "published", "politics_election").allowed, true);
+  assert.equal(canTransitionStatus("l1_verified", "published", "normal").allowed, true);
+});
+
+test("isValidMandalId blocks PostgREST filter injection strings", () => {
+  assert.equal(isValidMandalId("all"), true);
+  assert.equal(isValidMandalId("markapuram"), true);
+  assert.equal(isValidMandalId("pedda-araveedu"), true);
+  assert.equal(isValidMandalId("cs-puram"), true);
+  assert.equal(isValidMandalId("all,mandal_id.neq.x"), false);
+  assert.equal(isValidMandalId("markapuram;drop table"), false);
+  assert.equal(isValidMandalId("Markapuram"), false);
+  assert.equal(isValidMandalId(""), false);
+});
+
+test("headlineSimilarity catches duplicate reporter headlines and ignores unrelated ones", () => {
+  const dup = headlineSimilarity(
+    "Drinking water pipeline repaired in Markapuram ward 14",
+    "Markapuram ward 14 drinking water pipeline repair completed"
+  );
+  const diff = headlineSimilarity(
+    "Drinking water pipeline repaired in Markapuram ward 14",
+    "Global tech firms adopt new AI guidelines"
+  );
+  assert.ok(dup >= 0.42, `Expected duplicate score >= 0.42, got ${dup}`);
+  assert.ok(diff < 0.2, `Expected unrelated score < 0.2, got ${diff}`);
+});

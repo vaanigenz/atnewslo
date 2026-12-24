@@ -1,0 +1,192 @@
+import { MARKAPUR_MANDALS } from "./markapur-data";
+
+export interface FeedDefinition {
+  url: string;
+  sourceName: string;
+  sourceType: "official_govt" | "partner_rss";
+  scope: "local" | "state" | "national" | "international";
+  category: "Civic" | "Politics" | "Weather" | "Business" | "Tech" | "Sports";
+}
+
+export interface ParsedRssItem {
+  title: string;
+  description: string;
+  link: string;
+  imageUrl: string | null;
+  sourceName: string;
+  sourceType: "official_govt" | "partner_rss";
+  scope: "local" | "state" | "national" | "international";
+  category: "Civic" | "Politics" | "Weather" | "Business" | "Tech" | "Sports";
+  mandalId: string | null;
+}
+
+/**
+ * Public official & photo-rich open RSS feeds.
+ * Always preserves publisher `sourceName` and `source_url` link-out.
+ * All ingested items land in `status: "submitted"` for L1/L2/L3 editorial review.
+ */
+export const PUBLIC_FEEDS: FeedDefinition[] = [
+  {
+    url: "https://www.thehindu.com/news/national/andhra-pradesh/feeder/default.rss",
+    sourceName: "The Hindu (AP)",
+    sourceType: "partner_rss",
+    scope: "state",
+    category: "Civic"
+  },
+  {
+    url: "https://www.thehindu.com/news/cities/Vijayawada/feeder/default.rss",
+    sourceName: "The Hindu (Vijayawada)",
+    sourceType: "partner_rss",
+    scope: "state",
+    category: "Civic"
+  },
+  {
+    url: "https://www.thehindu.com/news/cities/Visakhapatnam/feeder/default.rss",
+    sourceName: "The Hindu (Visakhapatnam)",
+    sourceType: "partner_rss",
+    scope: "state",
+    category: "Civic"
+  },
+  {
+    url: "https://telugu.news18.com/commonfeeds/v1/tel/rss/andhra-pradesh.xml",
+    sourceName: "News18 Telugu (AP)",
+    sourceType: "partner_rss",
+    scope: "state",
+    category: "Civic"
+  },
+  {
+    url: "https://feeds.feedburner.com/ndtvnews-india-news",
+    sourceName: "NDTV India",
+    sourceType: "partner_rss",
+    scope: "national",
+    category: "Civic"
+  },
+  {
+    url: "https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3",
+    sourceName: "PIB India (Official)",
+    sourceType: "official_govt",
+    scope: "national",
+    category: "Civic"
+  }
+];
+
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+  rsquo: "'",
+  lsquo: "'",
+  rdquo: '"',
+  ldquo: '"',
+  mdash: "-",
+  ndash: "-",
+  hellip: "..."
+};
+
+export function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => {
+      const code = Number.parseInt(hex, 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : "";
+    })
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const code = Number.parseInt(dec, 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : "";
+    })
+    .replace(/&([a-zA-Z]+);/g, (full, name) => NAMED_ENTITIES[name.toLowerCase()] ?? full);
+}
+
+export function cleanRssText(raw: string): string {
+  const withoutCdata = raw.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1");
+  const decoded = decodeHtmlEntities(withoutCdata);
+  return decoded
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function getRawTag(block: string, tag: string): string {
+  const m = block.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, "i"));
+  return m ? m[1] : "";
+}
+
+export function extractImageUrl(block: string): string | null {
+  // Check <media:content>, <media:thumbnail>, <enclosure>
+  const mediaMatch = block.match(
+    /<(?:media:content|media:thumbnail|enclosure)[^>]+url=["']([^"']+)["']/i
+  );
+  if (mediaMatch) {
+    const candidate = decodeHtmlEntities(mediaMatch[1].trim());
+    if (/^https?:\/\//i.test(candidate)) return candidate;
+  }
+
+  // Fallback: inspect raw HTML inside <content:encoded> or <description> for <img src="...">
+  const contentRaw = getRawTag(block, "content:encoded") || getRawTag(block, "description");
+  const decodedHtml = decodeHtmlEntities(contentRaw.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1"));
+  const imgMatch = decodedHtml.match(/<img[^>]+src=["']([^"']+)["']/i);
+  if (imgMatch) {
+    const candidate = decodeHtmlEntities(imgMatch[1].trim());
+    if (/^https?:\/\//i.test(candidate)) return candidate;
+  }
+  return null;
+}
+
+export function detectMandalId(text: string): string | null {
+  const lower = text.toLowerCase();
+  for (const m of MARKAPUR_MANDALS) {
+    if (lower.includes(m.nameEn.toLowerCase()) || text.includes(m.nameTe)) {
+      return m.id;
+    }
+  }
+  return null;
+}
+
+export function normalizeHeadlineKey(title: string): string {
+  return title
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+    .slice(0, 90);
+}
+
+export function parseRssItems(
+  xml: string,
+  feed: FeedDefinition,
+  maxItems = 8
+): ParsedRssItem[] {
+  const items: ParsedRssItem[] = [];
+  const seenKeys = new Set<string>();
+  const matches = xml.match(/<item[\s\S]*?<\/item>/gi) || [];
+
+  for (const block of matches) {
+    if (items.length >= maxItems) break;
+    const title = cleanRssText(getRawTag(block, "title"));
+    if (!title || title.length < 8) continue;
+
+    const key = normalizeHeadlineKey(title);
+    if (!key || seenKeys.has(key)) continue;
+    seenKeys.add(key);
+
+    const descriptionRaw = getRawTag(block, "description") || getRawTag(block, "content:encoded");
+    const description = cleanRssText(descriptionRaw) || title;
+    const link = decodeHtmlEntities(getRawTag(block, "link").replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")).trim();
+    const mandalId = detectMandalId(`${title} ${description}`);
+
+    items.push({
+      title: title.slice(0, 180),
+      description: description.slice(0, 800),
+      link,
+      imageUrl: extractImageUrl(block),
+      sourceName: feed.sourceName,
+      sourceType: feed.sourceType,
+      scope: mandalId ? "local" : feed.scope,
+      category: feed.category,
+      mandalId
+    });
+  }
+
+  return items;
+}

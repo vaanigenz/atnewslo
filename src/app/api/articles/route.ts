@@ -1,7 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSupabaseAdmin } from "@/lib/supabase";
-import { checkRateLimit, getClientIp, rateLimitResponse, requireEditorOrAdmin } from "@/lib/security";
+import {
+  checkRateLimit,
+  getAuthenticatedUser,
+  getClientIp,
+  rateLimitResponse,
+  requireEditorOrAdmin
+} from "@/lib/security";
+import {
+  canTransitionStatus,
+  DEFAULT_DISTRICT_ID,
+  DEFAULT_STATE_ID,
+  isAuthorizedEditorRole
+} from "@/lib/editorial-guards";
 import { mapDbRowToArticle } from "@/lib/articles-repo";
 import { SAMPLE_ARTICLES, SAMPLE_PENDING_DRAFTS } from "@/lib/demo-data";
 
@@ -11,9 +23,16 @@ const CreateSchema = z.object({
   summaryEn: z.string().min(10).max(900),
   summaryTe: z.string().max(1200).optional(),
   scope: z.enum(["local", "state", "national", "international"]).default("local"),
+  districtId: z.string().regex(/^[a-z0-9-]+$/).optional(),
   mandalId: z.string().nullable().optional(),
-  category: z.enum(["Civic", "Politics", "Crime", "Weather", "Agri", "Jobs", "Education", "Health", "Festivals", "Sports", "Business", "Tech", "Entertainment"]).default("Civic"),
-  sensitivityFlag: z.enum(["normal", "sensitive_blur", "crime_legal", "politics_election", "health_medical", "pocso_restricted", "unverified_warning"]).default("normal"),
+  category: z.enum([
+    "Civic", "Politics", "Crime", "Weather", "Agri", "Jobs",
+    "Education", "Health", "Festivals", "Sports", "Business", "Tech", "Entertainment"
+  ]).default("Civic"),
+  sensitivityFlag: z.enum([
+    "normal", "sensitive_blur", "crime_legal", "politics_election",
+    "health_medical", "pocso_restricted", "unverified_warning"
+  ]).default("normal"),
   imageUrl: z.string().url().optional().or(z.literal("")),
   authorName: z.string().min(2).max(80).default("Citizen Reporter"),
   sourceName: z.string().min(2).max(120).default("Reporter App Submission")
@@ -44,13 +63,23 @@ export async function GET(req: NextRequest) {
       const hit = SAMPLE_ARTICLES.find((a) => (a.shortCode || "").toLowerCase() === shortCode);
       return NextResponse.json({ ok: true, source: "sample", article: hit || null });
     }
-    const items = status === "queue" ? SAMPLE_PENDING_DRAFTS : status === "all" ? [...SAMPLE_PENDING_DRAFTS, ...SAMPLE_ARTICLES] : SAMPLE_ARTICLES;
+    const items =
+      status === "queue"
+        ? SAMPLE_PENDING_DRAFTS
+        : status === "all"
+          ? [...SAMPLE_PENDING_DRAFTS, ...SAMPLE_ARTICLES]
+          : SAMPLE_ARTICLES;
     return NextResponse.json({ ok: true, source: "sample", items });
   }
 
   try {
     if (shortCode) {
-      const { data } = await admin.from("articles").select("*").ilike("short_code", shortCode).eq("status", "published").maybeSingle();
+      const { data } = await admin
+        .from("articles")
+        .select("*")
+        .ilike("short_code", shortCode)
+        .eq("status", "published")
+        .maybeSingle();
       if (data) return NextResponse.json({ ok: true, source: "supabase", article: mapDbRowToArticle(data) });
       const fallback = SAMPLE_ARTICLES.find((a) => (a.shortCode || "").toLowerCase() === shortCode) || null;
       return NextResponse.json({ ok: true, source: fallback ? "sample" : "supabase", article: fallback });
@@ -77,17 +106,26 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const rl = checkRateLimit(`articles-post:${getClientIp(req)}`, 10, 10 * 60_000);
   if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
+
   try {
     const body = CreateSchema.parse(await req.json());
+    const authUser = await getAuthenticatedUser(req);
     const admin = getSupabaseAdmin();
     const shortCode = makeShortCode();
     const slug = `${body.titleEn.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 48)}-${Date.now().toString(36)}`;
+    const districtId = body.districtId || DEFAULT_DISTRICT_ID;
+
+    // Derive author verification strictly from server-verified profile/JWT (NEVER trust anonymous submissions)
+    const isVerifiedAuthor = Boolean(
+      authUser && (authUser.kycStatus === "verified" || isAuthorizedEditorRole(authUser.role))
+    );
 
     if (!admin) {
       return NextResponse.json({
         ok: true,
         storedInDb: false,
         shortCode,
+        authorVerified: isVerifiedAuthor,
         message: "Saved locally (Supabase service key not configured)."
       });
     }
@@ -98,9 +136,9 @@ export async function POST(req: NextRequest) {
         slug,
         short_code: shortCode,
         scope: body.scope,
-        state_id: body.scope === "local" || body.scope === "state" ? "ap" : null,
-        district_id: body.scope === "local" ? "markapur" : null,
-        mandal_id: body.scope === "local" ? body.mandalId || "markapuram" : null,
+        state_id: body.scope === "local" || body.scope === "state" ? DEFAULT_STATE_ID : null,
+        district_id: body.scope === "local" ? districtId : null,
+        mandal_id: body.scope === "local" ? body.mandalId || null : null,
         category: body.category,
         title_en: body.titleEn,
         title_te: body.titleTe || body.titleEn,
@@ -109,8 +147,9 @@ export async function POST(req: NextRequest) {
         source_type: "local_reporter",
         source_name: body.sourceName,
         image_url: body.imageUrl || null,
-        author_name: body.authorName,
-        author_verified: true,
+        author_id: authUser?.userId || null,
+        author_name: authUser?.fullName || body.authorName,
+        author_verified: isVerifiedAuthor,
         sensitivity_flag: body.sensitivityFlag,
         status: "submitted"
       })
@@ -146,12 +185,9 @@ export async function PATCH(req: NextRequest) {
       .single();
     if (fetchErr || !existing) return NextResponse.json({ ok: false, error: "Article not found" }, { status: 404 });
 
-    // Server-side Sensitivity Guard: non-normal stories CANNOT publish without L2 sign-off!
-    if (body.toStatus === "published" && existing.sensitivity_flag !== "normal" && existing.status !== "l2_verified") {
-      return NextResponse.json(
-        { ok: false, error: "Blocked by Sensitivity Guard: complete L2 Senior Fact-Check first." },
-        { status: 409 }
-      );
+    const guard = canTransitionStatus(existing.status, body.toStatus, existing.sensitivity_flag);
+    if (!guard.allowed) {
+      return NextResponse.json({ ok: false, error: guard.reason }, { status: 409 });
     }
 
     const now = new Date().toISOString();

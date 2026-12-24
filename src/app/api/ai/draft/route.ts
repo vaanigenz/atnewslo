@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { generateBilingualNewsDraft } from "@/lib/gemini";
-import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/security";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+  requireVerifiedUserOrEditor
+} from "@/lib/security";
 
 const BodySchema = z.object({
   rawText: z.string().min(20).max(8000),
@@ -9,8 +14,12 @@ const BodySchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
+  const denied = await requireVerifiedUserOrEditor(req);
+  if (denied) return denied;
+
   const rl = checkRateLimit(`ai-draft:${getClientIp(req)}`, 8, 10 * 60_000);
   if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
+
   try {
     const body = BodySchema.parse(await req.json());
     if (!process.env.GEMINI_API_KEY) {

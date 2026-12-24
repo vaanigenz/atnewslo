@@ -2,11 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { requireEditorOrAdmin } from "@/lib/security";
+import { DEFAULT_DISTRICT_ID, isValidMandalId } from "@/lib/editorial-guards";
 
 const PushSchema = z.object({
   title: z.string().min(3).max(90),
   body: z.string().min(5).max(180),
   mandalId: z.string().default("all"),
+  districtId: z.string().regex(/^[a-z0-9-]+$/).optional(),
   isBreakingOverride: z.boolean().default(false)
 });
 
@@ -17,22 +19,29 @@ function isQuietHoursIST(): boolean {
 
 /**
  * Zero-cost Breaking Alert Broadcaster via Expo Push API (https://exp.host/--/api/v2/push/send).
- * Enforces max 4 notifications/day and 10 PM–7 AM IST quiet hours unless breaking override is checked.
+ * Enforces max 4 notifications/day, 10 PM-7 AM IST quiet hours, and strict mandalId allowlist validation.
  */
 export async function POST(req: NextRequest) {
   const denied = await requireEditorOrAdmin(req);
   if (denied) return denied;
   try {
     const payload = PushSchema.parse(await req.json());
+    if (!isValidMandalId(payload.mandalId)) {
+      return NextResponse.json(
+        { ok: false, error: "Invalid mandalId. Use 'all' or lowercase letters, numbers, and hyphens only." },
+        { status: 400 }
+      );
+    }
+
     const admin = getSupabaseAdmin();
     if (!admin) {
       return NextResponse.json({ ok: false, error: "Supabase service key not configured." }, { status: 503 });
     }
 
-    // Quiet hours guard (10 PM – 7 AM IST)
+    // Quiet hours guard (10 PM - 7 AM IST)
     if (isQuietHoursIST() && !payload.isBreakingOverride) {
       return NextResponse.json(
-        { ok: false, error: "Quiet hours active (10 PM – 7 AM IST). Check Breaking Override only for emergencies." },
+        { ok: false, error: "Quiet hours active (10 PM - 7 AM IST). Check Breaking Override only for emergencies." },
         { status: 429 }
       );
     }
@@ -57,7 +66,7 @@ export async function POST(req: NextRequest) {
       .select("expo_push_token")
       .eq("alerts_enabled", true)
       .limit(1000);
-    if (payload.mandalId && payload.mandalId !== "all") {
+    if (payload.mandalId !== "all") {
       tokenQuery = tokenQuery.or(`mandal_id.eq.all,mandal_id.eq.${payload.mandalId}`);
     }
 
@@ -92,7 +101,7 @@ export async function POST(req: NextRequest) {
       title: payload.title,
       body: payload.body,
       scope: payload.mandalId === "all" ? "district" : "mandal",
-      district_id: "markapur",
+      district_id: payload.districtId || DEFAULT_DISTRICT_ID,
       is_breaking_override: payload.isBreakingOverride
     });
 

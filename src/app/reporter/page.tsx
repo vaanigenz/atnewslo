@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  Camera, CheckCircle2, MapPin, Mic, MicOff, Send, Wallet, ArrowLeft, ShieldCheck
+  Camera, CheckCircle2, MapPin, Mic, MicOff, Send, Sparkles, ArrowLeft, ShieldCheck
 } from "lucide-react";
 import { BrandLogo } from "@/components/Brand";
 import { MARKAPUR_MANDALS } from "@/lib/markapur-data";
+import { getSupabaseBrowser } from "@/lib/supabase";
 
 interface SpeechRec {
   lang: string;
@@ -18,28 +19,69 @@ interface SpeechRec {
   stop: () => void;
 }
 
+interface QueueRow {
+  id: string;
+  title: string;
+  status: string;
+  mandal: string;
+}
+
+async function getSessionAuthHeader(): Promise<Record<string, string>> {
+  const sb = getSupabaseBrowser();
+  if (!sb) return {};
+  try {
+    const { data } = await sb.auth.getSession();
+    const token = data.session?.access_token;
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  } catch {
+    return {};
+  }
+}
+
 export default function ReporterPortalPage() {
-  const [tab, setTab] = useState<"submit" | "earnings" | "card">("submit");
+  const [tab, setTab] = useState<"submit" | "history" | "card">("submit");
   const [mandalId, setMandalId] = useState("markapuram");
   const [category, setCategory] = useState("Civic");
   const [sensitivity, setSensitivity] = useState("normal");
   const [headline, setHeadline] = useState("");
+  const [headlineTe, setHeadlineTe] = useState("");
   const [summary, setSummary] = useState("");
+  const [summaryTe, setSummaryTe] = useState("");
   const [dictLang, setDictLang] = useState<"te-IN" | "en-IN">("te-IN");
   const [listening, setListening] = useState(false);
   const [gps, setGps] = useState<string | null>(null);
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
-  const [submitted, setSubmitted] = useState<Array<{ id: string; title: string; status: string; mandal: string }>>([
-    { id: "r1", title: "Ward 14 drinking water pipeline repaired", status: "Published · 4.2K views · ₹50", mandal: "Markapuram" },
-    { id: "r2", title: "Festival traffic diversion near main junction", status: "L2 Senior Review", mandal: "Giddalur" },
-    { id: "r3", title: "Primary school digital library inaugurated", status: "L1 Verified · Approved ₹50", mandal: "Kanigiri" }
-  ]);
+  const [uploading, setUploading] = useState(false);
+  const [drafting, setDrafting] = useState(false);
+  const [isLiveHistory, setIsLiveHistory] = useState(false);
+  const [submitted, setSubmitted] = useState<QueueRow[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
   const recRef = useRef<SpeechRec | null>(null);
 
+  useEffect(() => {
+    fetch("/api/articles?status=queue&limit=15")
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.ok && Array.isArray(d.items)) {
+          setIsLiveHistory(d.source === "supabase");
+          setSubmitted(
+            d.items.map((a: { id: string; titleEn: string; status: string; mandalNameEn?: string }) => ({
+              id: a.id,
+              title: a.titleEn,
+              status: a.status.replace("_", " ").toUpperCase(),
+              mandal: a.mandalNameEn || "Markapur"
+            }))
+          );
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   const toggleVoice = () => {
     if (typeof window === "undefined") return;
-    const SR = (window as unknown as { SpeechRecognition?: new () => SpeechRec; webkitSpeechRecognition?: new () => SpeechRec }).SpeechRecognition ||
+    const SR =
+      (window as unknown as { SpeechRecognition?: new () => SpeechRec; webkitSpeechRecognition?: new () => SpeechRec }).SpeechRecognition ||
       (window as unknown as { webkitSpeechRecognition?: new () => SpeechRec }).webkitSpeechRecognition;
     if (!SR) {
       setMsg("Voice-to-text works best in Google Chrome or Edge (Android/Desktop).");
@@ -56,7 +98,11 @@ export default function ReporterPortalPage() {
     rec.interimResults = false;
     rec.onresult = (e) => {
       const last = e.results[e.results.length - 1][0].transcript;
-      setSummary((prev) => `${prev ? prev + " " : ""}${last}`);
+      if (dictLang === "te-IN") {
+        setSummaryTe((prev) => `${prev ? prev + " " : ""}${last}`);
+      } else {
+        setSummary((prev) => `${prev ? prev + " " : ""}${last}`);
+      }
     };
     rec.onend = () => setListening(false);
     recRef.current = rec;
@@ -80,57 +126,146 @@ export default function ReporterPortalPage() {
   const handlePhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setPhotoFile(file);
     setPhotoPreview(URL.createObjectURL(file));
+  };
+
+  const uploadToR2 = async (file: File): Promise<{ ok: boolean; publicUrl?: string; error?: string }> => {
+    const allowed = ["image/webp", "image/jpeg", "image/png", "video/mp4"];
+    const contentType = allowed.includes(file.type) ? file.type : "image/jpeg";
+    const authHeaders = await getSessionAuthHeader();
+
+    const presignRes = await fetch("/api/upload-url", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders },
+      body: JSON.stringify({ filename: file.name || "report.jpg", contentType })
+    });
+    const presign = await presignRes.json();
+    if (!presignRes.ok || !presign?.uploadUrl || !presign?.publicUrl) {
+      return { ok: false, error: presign?.error || "Could not prepare R2 upload (sign in if auth lock is enabled)." };
+    }
+
+    const putRes = await fetch(presign.uploadUrl, {
+      method: "PUT",
+      headers: { "Content-Type": contentType },
+      body: file
+    });
+    if (!putRes.ok) {
+      return { ok: false, error: `R2 upload failed (HTTP ${putRes.status}). Check bucket CORS settings.` };
+    }
+    return { ok: true, publicUrl: presign.publicUrl };
+  };
+
+  const generateTeluguDraft = async () => {
+    const rawText = [headline.trim(), summary.trim(), headlineTe.trim(), summaryTe.trim()].filter(Boolean).join(". ");
+    if (rawText.length < 20) {
+      setMsg("Enter at least 20 characters of notes first, then click Generate Telugu Draft.");
+      return;
+    }
+    setDrafting(true);
+    setMsg(null);
+    try {
+      const authHeaders = await getSessionAuthHeader();
+      const res = await fetch("/api/ai/draft", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders },
+        body: JSON.stringify({ rawText, sourceName: "Reporter Studio" })
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.draft) {
+        setMsg(data?.error || "AI draft unavailable right now (sign in if strict auth is enabled).");
+        return;
+      }
+      if (data.draft.title_en) setHeadline(data.draft.title_en);
+      if (data.draft.title_te) setHeadlineTe(data.draft.title_te);
+      if (data.draft.summary_en) setSummary(data.draft.summary_en);
+      if (data.draft.summary_te) setSummaryTe(data.draft.summary_te);
+      if (data.draft.safety_ticks?.requires_human_l2_l3) setSensitivity("politics_election");
+      setMsg("AI drafted English + Telugu copy. Review carefully before submitting.");
+    } catch {
+      setMsg("Network error calling AI draft.");
+    } finally {
+      setDrafting(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!headline.trim() || !summary.trim()) {
-      setMsg("Enter both headline and 60-word summary.");
+      setMsg("Enter both English headline and 60-word summary.");
       return;
     }
-    const mName = MARKAPUR_MANDALS.find((m) => m.id === mandalId)?.nameEn || mandalId;
+    setUploading(true);
+    setMsg(null);
+
     try {
+      let imageUrl = "";
+      if (photoFile) {
+        setMsg("Uploading media to Cloudflare R2...");
+        const up = await uploadToR2(photoFile);
+        if (!up.ok) {
+          setMsg(up.error || "Photo upload failed.");
+          setUploading(false);
+          return;
+        }
+        imageUrl = up.publicUrl || "";
+      }
+
+      const authHeaders = await getSessionAuthHeader();
+      const mName = MARKAPUR_MANDALS.find((m) => m.id === mandalId)?.nameEn || mandalId;
       const res = await fetch("/api/articles", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders },
         body: JSON.stringify({
           titleEn: headline.trim(),
-          titleTe: headline.trim(),
+          titleTe: headlineTe.trim() || undefined,
           summaryEn: summary.trim(),
-          summaryTe: summary.trim(),
+          summaryTe: summaryTe.trim() || undefined,
           scope: "local",
           mandalId,
           category,
           sensitivityFlag: sensitivity,
+          imageUrl,
           authorName: "Citizen Reporter"
         })
       });
       const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        setMsg(data?.error || "Submission failed. Please retry.");
+        return;
+      }
+
       setSubmitted((prev) => [
         {
           id: data?.article?.id || String(Date.now()),
-          title: headline,
+          title: headline.trim(),
           status: data?.storedInDb
-            ? `Saved in Supabase (${data.article?.shortCode || "live"}) → L1 Queue`
-            : sensitivity === "normal"
-              ? "Submitted → L1 Queue"
-              : "Flagged Sensitive → L2+L3 Required",
+            ? `SUBMITTED (${data.article?.shortCode || "live"})`
+            : "LOCAL DRAFT",
           mandal: mName
         },
         ...prev
       ]);
       setHeadline("");
+      setHeadlineTe("");
       setSummary("");
+      setSummaryTe("");
+      setPhotoFile(null);
       setPhotoPreview(null);
-      setMsg(data?.storedInDb ? "Saved directly to Supabase — awaiting L1 editor verification." : "Submitted locally. Sent to L1 Sub-Editor queue.");
+      setMsg(
+        data?.storedInDb
+          ? "Saved directly to Supabase. Awaiting L1 editor verification."
+          : "Draft recorded locally (configure Supabase service key to store live)."
+      );
     } catch {
       setMsg("Could not reach server. Please retry.");
+    } finally {
+      setUploading(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF9F6] text-[#0B1220]">
+    <div className="min-h-screen bg-[#FAF9F6] text-[#111827]">
       <header className="bg-[#062356] text-white px-4 h-14 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Link href="/" className="p-1 rounded-lg hover:bg-white/10"><ArrowLeft className="w-5 h-5" /></Link>
@@ -142,15 +277,14 @@ export default function ReporterPortalPage() {
       </header>
 
       <main className="max-w-2xl mx-auto p-4 space-y-4">
-        {/* Sub-nav */}
         <div className="grid grid-cols-3 bg-white border border-slate-200 p-1 rounded-xl text-xs font-bold">
           <button onClick={() => setTab("submit")} className={`py-2 rounded-lg pressable ${tab === "submit" ? "bg-[#062356] text-[#FFD000]" : "text-slate-600"}`}>Submit News</button>
-          <button onClick={() => setTab("earnings")} className={`py-2 rounded-lg pressable ${tab === "earnings" ? "bg-[#062356] text-[#FFD000]" : "text-slate-600"}`}>Earnings & Status</button>
+          <button onClick={() => setTab("history")} className={`py-2 rounded-lg pressable ${tab === "history" ? "bg-[#062356] text-[#FFD000]" : "text-slate-600"}`}>Queue History</button>
           <button onClick={() => setTab("card")} className={`py-2 rounded-lg pressable ${tab === "card" ? "bg-[#062356] text-[#FFD000]" : "text-slate-600"}`}>Press ID Card</button>
         </div>
 
         {msg && (
-          <div className="bg-orange-50 border-l-4 border-[#FF5A1F] px-3 py-2 rounded-lg text-xs font-semibold text-[#0B1220]">
+          <div className="bg-amber-50 border-l-4 border-[#FFD000] px-3 py-2 rounded-lg text-xs font-semibold text-[#111827]">
             {msg}
           </div>
         )}
@@ -163,7 +297,7 @@ export default function ReporterPortalPage() {
                 onClick={captureGps}
                 className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200"
               >
-                <MapPin className="w-3.5 h-3.5 text-[#FF5A1F]" /> {gps ? gps : "Attach Auto-GPS Watermark"}
+                <MapPin className="w-3.5 h-3.5 text-[#062356]" /> {gps ? gps : "Attach Auto-GPS Watermark"}
               </button>
               <select
                 value={mandalId}
@@ -176,20 +310,19 @@ export default function ReporterPortalPage() {
               </select>
             </div>
 
-            {/* Photo Upload Box */}
-            <label className="block border-2 border-dashed border-slate-300 rounded-xl p-4 text-center cursor-pointer hover:border-[#FF5A1F]">
-              <input type="file" accept="image/*,video/*" onChange={handlePhoto} className="hidden" />
+            <label className="block border-2 border-dashed border-slate-300 rounded-xl p-4 text-center cursor-pointer hover:border-[#062356]">
+              <input type="file" accept="image/jpeg,image/png,image/webp,video/mp4" onChange={handlePhoto} className="hidden" />
               {photoPreview ? (
                 <div className="relative">
                   <img src={photoPreview} alt="preview" className="w-full h-44 object-cover rounded-lg" />
-                  <span className="absolute bottom-2 right-2 bg-[#0B1220]/85 text-white text-[10px] font-bold px-2 py-0.5 rounded">
-                    ATNewslo Watermark Applied
+                  <span className="absolute bottom-2 right-2 bg-[#062356]/90 text-[#FFD000] text-[10px] font-bold px-2 py-0.5 rounded">
+                    Uploads to Cloudflare R2 on Submit
                   </span>
                 </div>
               ) : (
                 <div className="text-slate-500 text-xs font-semibold space-y-1">
                   <Camera className="w-7 h-7 mx-auto text-slate-400" />
-                  <div>Tap to upload HD photo / short clip (compressed to WebP → R2)</div>
+                  <div>Tap to upload photo / clip directly to Cloudflare R2</div>
                 </div>
               )}
             </label>
@@ -197,14 +330,20 @@ export default function ReporterPortalPage() {
             <input
               value={headline}
               onChange={(e) => setHeadline(e.target.value)}
-              placeholder="Clear factual headline (no clickbait)..."
+              placeholder="Headline (English) - clear and factual"
               className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold"
             />
 
-            {/* Voice-to-Text Box (#7) */}
+            <input
+              value={headlineTe}
+              onChange={(e) => setHeadlineTe(e.target.value)}
+              placeholder="శీర్షిక (తెలుగు - ఐచ్ఛికం లేదా AI ద్వారా)"
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
+            />
+
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-bold text-slate-600">60-Word Summary (Type or Dictate)</label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-bold text-slate-600">60-Word Summary (English)</label>
                 <div className="flex items-center gap-1.5">
                   <select
                     value={dictLang}
@@ -218,7 +357,7 @@ export default function ReporterPortalPage() {
                     type="button"
                     onClick={toggleVoice}
                     className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold ${
-                      listening ? "bg-red-600 text-white animate-pulse" : "bg-[#FF5A1F] text-white"
+                      listening ? "bg-red-600 text-white animate-pulse" : "bg-[#062356] text-[#FFD000]"
                     }`}
                   >
                     {listening ? <><MicOff className="w-3.5 h-3.5" /> Stop</> : <><Mic className="w-3.5 h-3.5" /> Dictate</>}
@@ -226,12 +365,32 @@ export default function ReporterPortalPage() {
                 </div>
               </div>
               <textarea
-                rows={4}
+                rows={3}
                 value={summary}
                 onChange={(e) => setSummary(e.target.value)}
-                placeholder="Speak in Telugu or English, or type verified facts..."
+                placeholder="Verified English facts (who, what, where, when)..."
                 className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
               />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-600">60-Word Summary (Telugu, optional or AI-drafted)</label>
+              <textarea
+                rows={3}
+                value={summaryTe}
+                onChange={(e) => setSummaryTe(e.target.value)}
+                placeholder="తెలుగు సారాంశం..."
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
+              />
+              <button
+                type="button"
+                onClick={generateTeluguDraft}
+                disabled={drafting}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#062356] text-[#062356] text-xs font-bold hover:bg-slate-50 disabled:opacity-60"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                {drafting ? "Drafting Telugu + English..." : "Generate Telugu + English Draft (AI)"}
+              </button>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -251,57 +410,56 @@ export default function ReporterPortalPage() {
 
             <button
               type="submit"
-              className="w-full py-3 rounded-xl bg-[#15803D] text-white font-bold text-sm inline-flex items-center justify-center gap-2 hover:opacity-90"
+              disabled={uploading}
+              className="w-full py-3 rounded-xl bg-[#15803D] text-white font-bold text-sm inline-flex items-center justify-center gap-2 hover:opacity-90 disabled:opacity-60"
             >
-              <Send className="w-4 h-4" /> Submit for 3-Level Review
+              <Send className="w-4 h-4" /> {uploading ? "Submitting..." : "Submit for 3-Level Review"}
             </button>
           </form>
         )}
 
-        {tab === "earnings" && (
+        {tab === "history" && (
           <div className="space-y-3">
-            <div className="bg-[#0B1220] text-white rounded-2xl p-5 flex items-center justify-between">
-              <div>
-                <div className="text-xs text-slate-300">Sample Reporter Wallet (KYC Verified)</div>
-                <div className="text-3xl font-display font-extrabold mt-1">₹2,450</div>
-                <div className="text-[11px] text-slate-400">Paid via manual GPay / PhonePe / UPI weekly</div>
-              </div>
-              <button
-                onClick={() => setMsg("UPI payout request logged (connect Supabase payouts table in production).")}
-                className="px-4 py-2.5 rounded-xl bg-[#FF5A1F] text-white text-xs font-bold inline-flex items-center gap-1.5"
-              >
-                <Wallet className="w-4 h-4" /> UPI Withdraw
-              </button>
+            <div className="bg-white border border-slate-200 rounded-xl p-3 text-xs text-slate-600">
+              {isLiveHistory
+                ? "Live editorial queue items from Supabase."
+                : "Demo/sample queue items shown until Supabase is connected or signed in."}
             </div>
             <div className="bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100">
-              {submitted.map((s) => (
-                <div key={s.id} className="p-3.5 flex items-center justify-between gap-3">
-                  <div>
-                    <div className="font-bold text-sm">{s.title}</div>
-                    <div className="text-xs text-slate-500">{s.mandal}</div>
+              {submitted.length === 0 ? (
+                <div className="p-6 text-center text-xs text-slate-500">No submissions in queue yet.</div>
+              ) : (
+                submitted.map((s) => (
+                  <div key={s.id} className="p-3.5 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="font-bold text-sm truncate">{s.title}</div>
+                      <div className="text-xs text-slate-500">{s.mandal}</div>
+                    </div>
+                    <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-[#15803D] shrink-0">
+                      {s.status}
+                    </span>
                   </div>
-                  <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-[#15803D] shrink-0">
-                    {s.status}
-                  </span>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </div>
         )}
 
         {tab === "card" && (
           <div className="max-w-xs mx-auto bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-lg text-center">
-            <div className="bg-[#0B1220] text-white p-5">
+            <div className="bg-[#062356] text-white p-5">
               <BrandLogo inverted showTagline />
             </div>
             <div className="p-5 space-y-2">
               <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#15803D] bg-emerald-50 px-3 py-1 rounded-full">
-                <ShieldCheck className="w-3.5 h-3.5" /> PRESS · VERIFIED
+                <ShieldCheck className="w-3.5 h-3.5" /> PRESS PREVIEW
               </span>
-              <h3 className="font-display font-extrabold text-lg">Ramesh Reddy</h3>
-              <p className="text-xs text-slate-500">Citizen Reporter · Markapuram Mandal</p>
-              <p className="text-[11px] font-mono text-slate-400">ID: ATN-MKP-001 (Sample)</p>
-              <p className="text-[10px] text-slate-400 pt-2 border-t">Valid only while KYC active in ATNewslo CMS.</p>
+              <h3 className="font-display font-extrabold text-lg">Citizen Reporter</h3>
+              <p className="text-xs text-slate-500">
+                {MARKAPUR_MANDALS.find((m) => m.id === mandalId)?.nameEn || "Markapuram"} Mandal
+              </p>
+              <p className="text-[11px] font-mono text-slate-400">ID: ATN-{mandalId.slice(0, 3).toUpperCase()}-2026 (Draft)</p>
+              <p className="text-[10px] text-slate-400 pt-2 border-t">Valid only while KYC is verified inside AT@NewsLo CMS. Not a government press card.</p>
             </div>
           </div>
         )}

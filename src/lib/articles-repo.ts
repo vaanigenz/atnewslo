@@ -1,5 +1,6 @@
 import { MARKAPUR_MANDALS } from "./markapur-data";
 import { SAMPLE_ARTICLES } from "./demo-data";
+import { DEFAULT_DISTRICT_ID } from "./editorial-guards";
 import { getSupabaseAdmin, isSupabaseConfigured } from "./supabase";
 import type { Article, ArticleStatus, Scope, SensitivityFlag, SourceType } from "./types";
 
@@ -28,6 +29,7 @@ interface DbArticleRow {
   is_breaking?: boolean | null;
   views_count?: number | null;
   likes_count?: number | null;
+  dislikes_count?: number | null;
   shares_count?: number | null;
   published_at?: string | null;
   created_at?: string | null;
@@ -45,18 +47,29 @@ function relativeTime(iso?: string | null): string {
 
 export function mapDbRowToArticle(row: DbArticleRow): Article {
   const mandal = row.mandal_id ? MARKAPUR_MANDALS.find((m) => m.id === row.mandal_id) : null;
-  const fallbackName = row.scope === "state" ? "Andhra Pradesh" : row.scope === "national" ? "India" : row.scope === "international" ? "World" : "Markapur";
+  const fallbackName =
+    row.scope === "state"
+      ? "Andhra Pradesh"
+      : row.scope === "national"
+        ? "India"
+        : row.scope === "international"
+          ? "World"
+          : "Markapur";
   return {
     id: row.id,
     shortCode: row.short_code || row.id.slice(0, 6),
     slug: row.slug,
     scope: row.scope,
-    districtId: row.district_id || "markapur",
+    districtId: row.district_id || DEFAULT_DISTRICT_ID,
     mandalId: row.mandal_id || null,
     mandalNameEn: mandal?.nameEn || fallbackName,
     mandalNameTe: mandal?.nameTe || fallbackName,
     category: row.category,
-    tagLabel: row.is_breaking ? "Breaking" : row.sensitivity_flag === "politics_election" ? "Fact-Check" : undefined,
+    tagLabel: row.is_breaking
+      ? "Breaking"
+      : row.sensitivity_flag === "politics_election"
+        ? "Fact-Check"
+        : undefined,
     titleEn: row.title_en,
     titleTe: row.title_te,
     summaryEn: row.summary_en,
@@ -64,12 +77,13 @@ export function mapDbRowToArticle(row: DbArticleRow): Article {
     sourceType: row.source_type || "official_govt",
     sourceName: row.source_name,
     sourceUrl: row.source_url || undefined,
-    imageUrl: row.image_url || "https://images.unsplash.com/photo-1589829085413-56de8ae18c73?auto=format&fit=crop&w=1200&q=80",
+    // Keep empty string when no photo exists so UI renders a calm branded fallback card instead of repeated stock photos
+    imageUrl: row.image_url || "",
     videoUrl: row.video_url || undefined,
     authorId: row.author_id || "desk",
     authorName: row.author_name || "AT@NewsLo Desk",
     authorRole: mandal ? `Verified Reporter · ${mandal.nameEn}` : "AT@NewsLo Bureau",
-    authorVerified: Boolean(row.author_verified ?? true),
+    authorVerified: Boolean(row.author_verified),
     sensitivityFlag: row.sensitivity_flag,
     status: row.status,
     isBreaking: Boolean(row.is_breaking),

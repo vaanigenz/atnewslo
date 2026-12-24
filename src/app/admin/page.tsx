@@ -8,13 +8,26 @@ import {
 } from "lucide-react";
 import { BrandLogo } from "@/components/Brand";
 import { SAMPLE_PENDING_DRAFTS } from "@/lib/demo-data";
+import { getSupabaseBrowser } from "@/lib/supabase";
 import type { Article } from "@/lib/types";
 
 type AdminSection = "queue" | "ai" | "live" | "modules" | "push" | "grievances";
 
 interface JobRow { id: string; category: string; title_en: string; org_name: string; salary: string; location: string; }
 interface EventRow { id: string; category: string; title_en: string; mandal_id: string; venue: string; event_date: string; }
-interface BannerRow { id: string; kind: string; sponsor_name: string; title_en: string; }
+interface BannerRow { id: string; kind: string; sponsor_name: string; title_en: string; impressions?: number; clicks?: number; }
+
+async function getAuthHeaders(): Promise<Record<string, string>> {
+  const sb = getSupabaseBrowser();
+  if (!sb) return {};
+  try {
+    const { data } = await sb.auth.getSession();
+    const token = data.session?.access_token;
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  } catch {
+    return {};
+  }
+}
 
 export default function AdminCmsPage() {
   const [section, setSection] = useState<AdminSection>("queue");
@@ -97,9 +110,10 @@ export default function AdminCmsPage() {
       return;
     }
     try {
+      const auth = await getAuthHeaders();
       const res = await fetch("/api/articles", {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...auth },
         body: JSON.stringify({ id, toStatus, actorName: "Editorial CMS" })
       });
       const data = await res.json();
@@ -119,10 +133,11 @@ export default function AdminCmsPage() {
     setBusy(true);
     setBannerMsg("Pulling official PIB & Google News RSS feeds into draft queue...");
     try {
-      const res = await fetch("/api/cron/ingest-news?manual=1");
+      const auth = await getAuthHeaders();
+      const res = await fetch("/api/cron/ingest-news?manual=1", { headers: auth });
       const data = await res.json();
       if (data?.ok) {
-        setBannerMsg(`Ingest done: fetched ${data.fetched}, inserted ${data.inserted} new drafts, skipped ${data.skipped}.`);
+        setBannerMsg(`Ingest done: fetched ${data.fetched}, inserted ${data.inserted} (${data.withPhoto || 0} with photo), skipped ${data.skipped}.`);
         loadQueue();
       } else {
         setBannerMsg(data?.error || "Ingest failed.");
@@ -137,9 +152,10 @@ export default function AdminCmsPage() {
   const saveLiveConfig = async () => {
     setBusy(true);
     try {
+      const auth = await getAuthHeaders();
       const res = await fetch("/api/modules", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...auth },
         body: JSON.stringify({
           kind: "config",
           liveCricketEn: cricketEn,
@@ -158,9 +174,10 @@ export default function AdminCmsPage() {
 
   const addJob = async () => {
     if (!jobForm.titleEn || !jobForm.orgName || !jobForm.phone) return setBannerMsg("Fill job title, org, and phone.");
+    const auth = await getAuthHeaders();
     const res = await fetch("/api/modules", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...auth },
       body: JSON.stringify({ kind: "job", ...jobForm, titleTe: jobForm.titleTe || jobForm.titleEn })
     });
     const d = await res.json();
@@ -173,9 +190,10 @@ export default function AdminCmsPage() {
 
   const addEvent = async () => {
     if (!evForm.titleEn || !evForm.venue || !evForm.eventDate) return setBannerMsg("Fill event title, venue, and date.");
+    const auth = await getAuthHeaders();
     const res = await fetch("/api/modules", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...auth },
       body: JSON.stringify({ kind: "event", ...evForm, titleTe: evForm.titleTe || evForm.titleEn })
     });
     const d = await res.json();
@@ -188,9 +206,10 @@ export default function AdminCmsPage() {
 
   const addBanner = async () => {
     if (!adForm.sponsorName || !adForm.titleEn) return setBannerMsg("Fill sponsor name and headline.");
+    const auth = await getAuthHeaders();
     const res = await fetch("/api/modules", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...auth },
       body: JSON.stringify({ kind: "banner", ...adForm, titleTe: adForm.titleTe || adForm.titleEn, subtitleTe: adForm.subtitleEn })
     });
     const d = await res.json();
@@ -202,7 +221,8 @@ export default function AdminCmsPage() {
   };
 
   const deleteItem = async (table: "jobs" | "events" | "banners", id: string) => {
-    const res = await fetch(`/api/modules?table=${table}&id=${encodeURIComponent(id)}`, { method: "DELETE" });
+    const auth = await getAuthHeaders();
+    const res = await fetch(`/api/modules?table=${table}&id=${encodeURIComponent(id)}`, { method: "DELETE", headers: auth });
     if ((await res.json())?.ok) {
       setBannerMsg(`Removed item from ${table}.`);
       loadModules();
@@ -213,9 +233,10 @@ export default function AdminCmsPage() {
     if (!pushTitle.trim() || !pushBody.trim()) return setBannerMsg("Enter push title and body.");
     setBusy(true);
     try {
+      const auth = await getAuthHeaders();
       const res = await fetch("/api/push/send", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...auth },
         body: JSON.stringify({ title: pushTitle, body: pushBody, mandalId: pushMandal, isBreakingOverride: pushOverride })
       });
       const d = await res.json();
@@ -235,9 +256,10 @@ export default function AdminCmsPage() {
     setBusy(true);
     setAiResult(null);
     try {
+      const auth = await getAuthHeaders();
       const res = await fetch("/api/ai/draft", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...auth },
         body: JSON.stringify({ rawText, sourceName: "CMS Manual Desk" })
       });
       setAiResult(JSON.stringify(await res.json(), null, 2));
@@ -461,7 +483,12 @@ export default function AdminCmsPage() {
               <div className="pt-2 border-t border-slate-100 space-y-1.5">
                 {banners.map((b) => (
                   <div key={b.id} className="flex justify-between items-center text-xs bg-slate-50 p-2 rounded-lg">
-                    <span className="truncate pr-2">{b.title_en}</span>
+                    <div className="min-w-0 pr-2">
+                      <div className="truncate font-medium">{b.title_en}</div>
+                      <div className="text-[10px] text-slate-500 tabular-nums">
+                        {b.impressions || 0} views · {b.clicks || 0} clicks
+                      </div>
+                    </div>
                     <button onClick={() => deleteItem("banners", b.id)} className="text-red-600"><Trash2 className="w-3.5 h-3.5" /></button>
                   </div>
                 ))}
