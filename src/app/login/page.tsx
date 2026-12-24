@@ -1,0 +1,129 @@
+"use client";
+
+import React, { useState } from "react";
+import Link from "next/link";
+import { CheckCircle2, ArrowRight } from "lucide-react";
+import { BrandLogo } from "@/components/Brand";
+
+export default function LoginPage() {
+  const [roleTab, setRoleTab] = useState<"reader" | "staff">("reader");
+  const [phone, setPhone] = useState("");
+  const [sent, setSent] = useState(false);
+
+  const handleOtp = (e: React.FormEvent) => {
+    e.preventDefault();
+    setSent(true);
+  };
+
+  return (
+    <div className="min-h-screen grid grid-cols-1 md:grid-cols-2">
+      {/* Left Brand Panel */}
+      <div className="bg-[#062356] text-white p-8 md:p-14 flex flex-col justify-between">
+        <Link href="/">
+          <BrandLogo inverted showTagline />
+        </Link>
+
+        <div className="my-10 space-y-5">
+          <h1 className="font-display font-extrabold text-3xl md:text-4xl leading-tight">
+            Your town&apos;s verified news, in 60 words.
+          </h1>
+          <div className="space-y-2.5 text-sm text-slate-200">
+            {[
+              "Markapur District · 21 Mandals Live",
+              "3-Level Editorial Fact-Check",
+              "Telugu & English · Zero Clickbait"
+            ].map((item) => (
+              <div key={item} className="inline-flex items-center gap-2 bg-white/10 px-3 py-1.5 rounded-full mr-2">
+                <CheckCircle2 className="w-4 h-4 text-[#22C55E]" /> {item}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <p className="text-xs text-slate-400">Andhra Pradesh & Telangana · Trusted Hyperlocal Newsroom</p>
+      </div>
+
+      {/* Right Login Surface */}
+      <div className="bg-[#FAF9F6] text-[#0B1220] p-8 md:p-14 flex flex-col justify-center">
+        <div className="w-full max-w-sm mx-auto space-y-5">
+          <div className="grid grid-cols-2 bg-slate-200 p-1 rounded-xl text-xs font-bold">
+            <button
+              onClick={() => setRoleTab("reader")}
+              className={`py-2 rounded-lg transition ${roleTab === "reader" ? "bg-white shadow-xs" : "text-slate-600"}`}
+            >
+              Reader
+            </button>
+            <button
+              onClick={() => setRoleTab("staff")}
+              className={`py-2 rounded-lg transition ${roleTab === "staff" ? "bg-white shadow-xs" : "text-slate-600"}`}
+            >
+              Reporter / Editor
+            </button>
+          </div>
+
+          <div>
+            <h2 className="font-display font-extrabold text-2xl">
+              {roleTab === "reader" ? "Sign in to AT@NewsLo" : "Newsroom Sign In"}
+            </h2>
+            <p className="text-xs text-slate-500 mt-1">
+              {roleTab === "reader"
+                ? "Save bookmarks & follow your mandal. Optional!"
+                : "Verified Citizen Reporters & L1/L2/L3 Editors."}
+            </p>
+          </div>
+
+          <form onSubmit={handleOtp} className="space-y-3">
+            <div className="flex items-center border border-slate-300 bg-white rounded-xl overflow-hidden">
+              <span className="px-3 text-sm font-bold text-slate-600 border-r border-slate-200">+91</span>
+              <input
+                type="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="Mobile Number (SMS OTP after DLT)"
+                className="flex-1 px-3 py-3 text-sm focus:outline-none"
+              />
+            </div>
+            <button
+              type="submit"
+              className="w-full py-3 rounded-xl bg-[#062356] text-[#FFD000] font-extrabold text-sm hover:opacity-90 pressable"
+            >
+              {sent ? "Connect Supabase Auth + DLT in .env.local" : "Continue with OTP"}
+            </button>
+          </form>
+
+          <div className="flex items-center gap-3 text-xs text-slate-400">
+            <div className="flex-1 h-px bg-slate-200" /> or <div className="flex-1 h-px bg-slate-200" />
+          </div>
+
+          <div className="space-y-2.5">
+            <button className="w-full py-2.5 rounded-xl bg-[#0B1220] text-white text-sm font-semibold">
+               Continue with Apple
+            </button>
+            <button className="w-full py-2.5 rounded-xl bg-white border border-slate-300 text-sm font-semibold">
+              Continue with Google
+            </button>
+          </div>
+
+          <div className="text-center pt-1">
+            {roleTab === "reader" ? (
+              <Link href="/" className="inline-flex items-center gap-1 text-xs font-extrabold text-[#FF5A1F] hover:underline">
+                Read news without logging in <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            ) : (
+              <div className="flex justify-center gap-4 text-xs font-bold text-[#FF5A1F]">
+                <Link href="/reporter">Open Reporter Portal →</Link>
+                <Link href="/admin">Open CMS →</Link>
+              </div>
+            )}
+          </div>
+
+          <div className="pt-4 border-t border-slate-200 flex justify-center gap-4 text-[11px] text-slate-500">
+            <Link href="/privacy">Privacy</Link>
+            <Link href="/terms">Terms</Link>
+            <Link href="/grievance">Grievance Officer</Link>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

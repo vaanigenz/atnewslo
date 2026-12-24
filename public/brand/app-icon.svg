@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256"
+     role="img" aria-labelledby="title">
+  <title id="title">GenzVani App Icon — Obsidian Ink Tile</title>
+  <rect x="0" y="0" width="256" height="256" rx="56" fill="#0B1220"/>
+  <g transform="translate(36, 36) scale(0.72)">
+    <path fill="#FAF9F6" fill-rule="evenodd"
+          d="M 68 28 H 172 L 228 84 V 188 A 40 40 0 0 1 188 228 H 68 A 40 40 0 0 1 28 188 V 68 A 40 40 0 0 1 68 28 Z
+             M 128.9 82 H 152.9 L 127.1 178 H 103.1 Z
+             M 86.5 102 H 108.5 L 93.5 158 H 71.5 Z
+             M 162.5 102 H 184.5 L 169.5 158 H 147.5 Z"/>
+    <path fill="#FF5A1F" d="M 172 28 L 228 84 H 188 A 16 16 0 0 1 172 68 Z"/>
+    <path fill="#FF5A1F" d="M 128.9 82 H 152.9 L 127.1 178 H 103.1 Z"/>
+  </g>
+</svg>

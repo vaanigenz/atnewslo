@@ -1,0 +1,175 @@
+@import "tailwindcss";
+
+:root {
+  --ink: #0B1220;
+  --navy: #062356;
+  --gold: #FFD000;
+  --signal: #FF5A1F;
+  --paper: #FAF9F6;
+  --surface: #FFFFFF;
+  --slate: #475569;
+  --verified: #15803D;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --font-inter: "Inter", system-ui, -apple-system, sans-serif;
+  --font-jakarta: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+  --font-telugu: "Noto Sans Telugu", "Nirmala UI", system-ui, sans-serif;
+}
+
+.dark {
+  --ink: #F8FAFC;
+  --signal: #FF6B35;
+  --paper: #081224;
+  --surface: #0F1B33;
+  --slate: #94A3B8;
+  --verified: #22C55E;
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+}
+
+html, body {
+  background-color: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-inter), var(--font-telugu), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+  overscroll-behavior: none;
+}
+
+.font-display {
+  font-family: var(--font-jakarta), var(--font-telugu), system-ui, sans-serif;
+}
+
+.font-te {
+  font-family: var(--font-telugu), var(--font-inter), system-ui, sans-serif;
+}
+
+/* Native-feeling controls: instant tap, no ghost highlight or accidental text selection */
+button, a, [role="button"] {
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.pressable {
+  transition: transform 120ms var(--ease-out), opacity 120ms var(--ease-out);
+}
+.pressable:active {
+  transform: scale(0.97);
+}
+
+/* Gate hover effects to real mouse/trackpad pointers only (no sticky mobile hovers) */
+@media (hover: hover) and (pointer: fine) {
+  .hover-lift:hover {
+    transform: translateY(-1px);
+  }
+  .hover-tint:hover {
+    background-color: rgba(6, 35, 86, 0.06);
+  }
+  .dark .hover-tint:hover {
+    background-color: rgba(255, 255, 255, 0.08);
+  }
+}
+
+/* Prevent iOS Safari auto-zoom on focused inputs */
+@media (pointer: coarse) {
+  input, textarea, select {
+    font-size: 16px !important;
+  }
+}
+
+/* Safe-area padding utilities for notched iPhones & Android gesture bars */
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Contain scroll chaining inside sheets, drawers, and inner panes */
+.scroll-contain {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Horizontal snap carousel for Home Deck & Reels strip */
+.h-snap {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
+}
+.h-snap::-webkit-scrollbar {
+  display: none;
+}
+.h-snap > * {
+  scroll-snap-align: start;
+}
+
+/* Breaking news ticker */
+@keyframes marquee {
+  0% { transform: translateX(0%); }
+  100% { transform: translateX(-50%); }
+}
+
+.animate-marquee {
+  display: flex;
+  width: max-content;
+  animation: marquee 28s linear infinite;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .animate-marquee:hover {
+    animation-play-state: paused;
+  }
+}
+
+/* Drawer / modal enter curves */
+@keyframes drawer-in-left {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(0); }
+}
+@keyframes sheet-in-up {
+  from { transform: translateY(24px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+.animate-drawer-left {
+  animation: drawer-in-left 280ms var(--ease-drawer) both;
+}
+.animate-sheet-up {
+  animation: sheet-in-up 220ms var(--ease-out) both;
+}
+
+/* Skeleton shimmer loader (used in Local Jobs feed) */
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+.skeleton {
+  background: linear-gradient(90deg, rgba(148,163,184,0.14) 25%, rgba(148,163,184,0.28) 50%, rgba(148,163,184,0.14) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.2s ease-in-out infinite;
+}
+
+/* Reduced motion fallback */
+@media (prefers-reduced-motion: reduce) {
+  .animate-marquee,
+  .skeleton {
+    animation: none;
+  }
+  .animate-drawer-left,
+  .animate-sheet-up {
+    animation-duration: 120ms;
+  }
+  .pressable:active {
+    transform: none;
+    opacity: 0.85;
+  }
+}
