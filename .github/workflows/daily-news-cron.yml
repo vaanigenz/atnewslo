@@ -1,0 +1,22 @@
+name: Daily News Ingest & Supabase Keep-Alive
+
+on:
+  schedule:
+    # Runs every 6 hours UTC (keeps Supabase free tier active + drafts official news)
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+jobs:
+  ping-ingest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call AT@NewsLo Cron Endpoint
+        env:
+          APP_URL: ${{ secrets.ATNEWSLO_APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "Add ATNEWSLO_APP_URL and CRON_SECRET in GitHub Repo Secrets to enable live cron."
+            exit 0
+          fi
+          curl -fsS -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/ingest-news"

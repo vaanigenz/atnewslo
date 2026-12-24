@@ -1,0 +1,50 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { getSupabaseAdmin } from "@/lib/supabase";
+
+const CommentSchema = z.object({
+  articleId: z.string().min(1),
+  authorName: z.string().min(1).max(60).default("Reader"),
+  body: z.string().min(1).max(600)
+});
+
+export async function GET(req: NextRequest) {
+  const articleId = new URL(req.url).searchParams.get("articleId") || "";
+  if (articleId.length !== 36) return NextResponse.json({ ok: true, items: [] });
+
+  const admin = getSupabaseAdmin();
+  if (!admin) return NextResponse.json({ ok: true, items: [] });
+
+  const { data } = await admin
+    .from("article_comments")
+    .select("id,author_name,body,created_at")
+    .eq("article_id", articleId)
+    .eq("status", "visible")
+    .order("created_at", { ascending: false })
+    .limit(50);
+
+  return NextResponse.json({ ok: true, items: data || [] });
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const parsed = CommentSchema.parse(await req.json());
+    const admin = getSupabaseAdmin();
+    if (!admin || parsed.articleId.length !== 36) {
+      return NextResponse.json({ ok: true, storedInDb: false });
+    }
+    const { data, error } = await admin
+      .from("article_comments")
+      .insert({
+        article_id: parsed.articleId,
+        author_name: parsed.authorName,
+        body: parsed.body
+      })
+      .select("id,author_name,body,created_at")
+      .single();
+    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+    return NextResponse.json({ ok: true, storedInDb: true, item: data }, { status: 201 });
+  } catch (err) {
+    return NextResponse.json({ ok: false, error: err instanceof Error ? err.message : "Invalid comment" }, { status: 400 });
+  }
+}

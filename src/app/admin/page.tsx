@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft, CheckCircle2, Radio, ShieldAlert, Sparkles, XCircle, Megaphone, FileWarning
@@ -22,18 +22,43 @@ export default function AdminCmsPage() {
   const [liveOn, setLiveOn] = useState(true);
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
 
-  const advanceLevel = (id: string, toStatus: "l1_verified" | "l2_verified" | "published" | "rejected") => {
+  useEffect(() => {
+    fetch("/api/articles?status=queue")
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.ok && d?.source === "supabase" && Array.isArray(d?.items) && d.items.length > 0) {
+          setDrafts(d.items as Article[]);
+          setBannerMsg(`Loaded ${d.items.length} live drafts from Supabase.`);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const advanceLevel = async (id: string, toStatus: "l1_verified" | "l2_verified" | "published" | "rejected") => {
     const target = drafts.find((d) => d.id === id);
     if (!target) return;
-    // Enforce sensitivity block: politics/crime/sensitive CANNOT skip straight to published without L2!
     if (toStatus === "published" && target.status !== "l2_verified" && target.sensitivityFlag !== "normal") {
       setBannerMsg("Blocked by Sensitivity Guard: Complete L2 Senior Fact-Check first!");
       return;
     }
-    setDrafts((prev) => prev.map((d) => (d.id === id ? { ...d, status: toStatus } : d)));
-    const label = toStatus === "l1_verified" ? "L1 Sub-Editor" : toStatus === "l2_verified" ? "L2 Senior Fact-Checker" : toStatus === "published" ? "L3 Chief Editor (LIVE)" : "Rejected";
-    setAuditLog((prev) => [`${label}: ${target.titleEn} → ${toStatus} (${new Date().toLocaleTimeString()})`, ...prev]);
-    setBannerMsg(`Updated "${target.titleEn}" → ${toStatus}`);
+    try {
+      const res = await fetch("/api/articles", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, toStatus, actorName: "Editorial CMS" })
+      });
+      const data = await res.json();
+      if (!data?.ok) {
+        setBannerMsg(data?.error || "Update blocked by server guard.");
+        return;
+      }
+      setDrafts((prev) => prev.map((d) => (d.id === id ? { ...d, status: toStatus } : d)));
+      const label = toStatus === "l1_verified" ? "L1 Sub-Editor" : toStatus === "l2_verified" ? "L2 Senior Fact-Checker" : toStatus === "published" ? "L3 Chief Editor (LIVE)" : "Rejected";
+      setAuditLog((prev) => [`${label}: ${target.titleEn} → ${toStatus} (${data.storedInDb ? "Supabase" : "local"} · ${new Date().toLocaleTimeString()})`, ...prev]);
+      setBannerMsg(`Updated "${target.titleEn}" → ${toStatus}${data.storedInDb ? " (saved in Supabase)" : ""}`);
+    } catch {
+      setBannerMsg("Network error saving editorial action.");
+    }
   };
 
   const runAiDraft = async () => {

@@ -4,15 +4,42 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, ArrowRight } from "lucide-react";
 import { BrandLogo } from "@/components/Brand";
+import { getSupabaseBrowser } from "@/lib/supabase";
 
 export default function LoginPage() {
   const [roleTab, setRoleTab] = useState<"reader" | "staff">("reader");
-  const [phone, setPhone] = useState("");
-  const [sent, setSent] = useState(false);
+  const [email, setEmail] = useState("");
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
-  const handleOtp = (e: React.FormEvent) => {
+  const handleMagicLink = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSent(true);
+    if (!email.trim()) return;
+    const sb = getSupabaseBrowser();
+    if (!sb) {
+      setStatusMsg("Configure Supabase env variables to send real sign-in links.");
+      return;
+    }
+    setLoading(true);
+    const { error } = await sb.auth.signInWithOtp({
+      email: email.trim(),
+      options: { emailRedirectTo: `${window.location.origin}/` }
+    });
+    setLoading(false);
+    setStatusMsg(error ? error.message : "Check your email for the one-tap sign-in link.");
+  };
+
+  const handleGoogle = async () => {
+    const sb = getSupabaseBrowser();
+    if (!sb) {
+      setStatusMsg("Enable Google provider in Supabase Auth settings first.");
+      return;
+    }
+    const { error } = await sb.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: `${window.location.origin}/` }
+    });
+    if (error) setStatusMsg(error.message);
   };
 
   return (
@@ -72,34 +99,40 @@ export default function LoginPage() {
             </p>
           </div>
 
-          <form onSubmit={handleOtp} className="space-y-3">
-            <div className="flex items-center border border-slate-300 bg-white rounded-xl overflow-hidden">
-              <span className="px-3 text-sm font-bold text-slate-600 border-r border-slate-200">+91</span>
-              <input
-                type="tel"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="Mobile Number (SMS OTP after DLT)"
-                className="flex-1 px-3 py-3 text-sm focus:outline-none"
-              />
-            </div>
+          <form onSubmit={handleMagicLink} className="space-y-3">
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="Email address for one-tap link"
+              className="w-full px-3.5 py-3 text-sm border border-slate-300 bg-white rounded-xl focus:outline-none focus:border-[#062356]"
+              required
+            />
             <button
               type="submit"
-              className="w-full py-3 rounded-xl bg-[#062356] text-[#FFD000] font-extrabold text-sm hover:opacity-90 pressable"
+              disabled={loading}
+              className="w-full py-3 rounded-xl bg-[#062356] text-[#FFD000] font-semibold text-sm hover:opacity-90 pressable disabled:opacity-60"
             >
-              {sent ? "Connect Supabase Auth + DLT in .env.local" : "Continue with OTP"}
+              {loading ? "Sending link..." : "Send sign-in link"}
             </button>
           </form>
+
+          {statusMsg && (
+            <p className="text-xs font-medium text-[#062356] bg-amber-50 border border-amber-200 rounded-xl p-3">
+              {statusMsg}
+            </p>
+          )}
 
           <div className="flex items-center gap-3 text-xs text-slate-400">
             <div className="flex-1 h-px bg-slate-200" /> or <div className="flex-1 h-px bg-slate-200" />
           </div>
 
           <div className="space-y-2.5">
-            <button className="w-full py-2.5 rounded-xl bg-[#0B1220] text-white text-sm font-semibold">
-               Continue with Apple
-            </button>
-            <button className="w-full py-2.5 rounded-xl bg-white border border-slate-300 text-sm font-semibold">
+            <button
+              type="button"
+              onClick={handleGoogle}
+              className="w-full py-2.5 rounded-xl bg-white border border-slate-300 text-sm font-semibold pressable"
+            >
               Continue with Google
             </button>
           </div>

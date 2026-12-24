@@ -83,22 +83,50 @@ export default function ReporterPortalPage() {
     setPhotoPreview(URL.createObjectURL(file));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!headline.trim() || !summary.trim()) {
       setMsg("Enter both headline and 60-word summary.");
       return;
     }
     const mName = MARKAPUR_MANDALS.find((m) => m.id === mandalId)?.nameEn || mandalId;
-    setSubmitted((prev) => [
-      { id: String(Date.now()), title: headline, status: sensitivity === "normal" ? "Submitted → L1 Queue" : "Flagged Sensitive → L2+L3 Required", mandal: mName },
-      ...prev
-    ]);
-    try { localStorage.setItem("at_last_draft", JSON.stringify({ headline, summary, mandalId, category })); } catch {}
-    setHeadline("");
-    setSummary("");
-    setPhotoPreview(null);
-    setMsg("Submitted! Sent to L1 Sub-Editor queue (3-level verification).");
+    try {
+      const res = await fetch("/api/articles", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          titleEn: headline.trim(),
+          titleTe: headline.trim(),
+          summaryEn: summary.trim(),
+          summaryTe: summary.trim(),
+          scope: "local",
+          mandalId,
+          category,
+          sensitivityFlag: sensitivity,
+          authorName: "Citizen Reporter"
+        })
+      });
+      const data = await res.json();
+      setSubmitted((prev) => [
+        {
+          id: data?.article?.id || String(Date.now()),
+          title: headline,
+          status: data?.storedInDb
+            ? `Saved in Supabase (${data.article?.shortCode || "live"}) → L1 Queue`
+            : sensitivity === "normal"
+              ? "Submitted → L1 Queue"
+              : "Flagged Sensitive → L2+L3 Required",
+          mandal: mName
+        },
+        ...prev
+      ]);
+      setHeadline("");
+      setSummary("");
+      setPhotoPreview(null);
+      setMsg(data?.storedInDb ? "Saved directly to Supabase — awaiting L1 editor verification." : "Submitted locally. Sent to L1 Sub-Editor queue.");
+    } catch {
+      setMsg("Could not reach server. Please retry.");
+    }
   };
 
   return (

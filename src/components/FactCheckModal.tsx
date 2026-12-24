@@ -6,8 +6,7 @@ import type { Article, Lang } from "@/lib/types";
 
 /**
  * Fact-Check Screenshot Verifier Modal
- * Readers enter the short code printed on any AT@NewsLo watermark (e.g. mkp01)
- * to verify whether a forwarded WhatsApp screenshot is genuine or edited/fake.
+ * Checks live Supabase `/api/articles?shortCode=<id>` first, falling back to loaded articles.
  */
 export function FactCheckModal({
   articles,
@@ -21,21 +20,37 @@ export function FactCheckModal({
   onOpenArticle?: (article: Article) => void;
 }) {
   const [code, setCode] = useState("");
+  const [checking, setChecking] = useState(false);
   const [result, setResult] = useState<"idle" | "found" | "missing">("idle");
   const [matched, setMatched] = useState<Article | null>(null);
+  const [sourceLabel, setSourceLabel] = useState<"supabase" | "local">("local");
 
-  const handleVerify = (e: React.FormEvent) => {
+  const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = code.trim().toLowerCase().replace(/^atn\.co\//, "").replace(/[^a-z0-9]/g, "");
     if (!cleaned) return;
+    setChecking(true);
+    try {
+      const res = await fetch(`/api/articles?shortCode=${encodeURIComponent(cleaned)}`);
+      const data = await res.json();
+      if (data?.ok && data?.article) {
+        setMatched(data.article as Article);
+        setSourceLabel(data.source === "supabase" ? "supabase" : "local");
+        setResult("found");
+        setChecking(false);
+        return;
+      }
+    } catch {}
     const hit = articles.find((a) => (a.shortCode || "").toLowerCase() === cleaned);
     if (hit) {
       setMatched(hit);
+      setSourceLabel("local");
       setResult("found");
     } else {
       setMatched(null);
       setResult("missing");
     }
+    setChecking(false);
   };
 
   return (
@@ -47,25 +62,25 @@ export function FactCheckModal({
               <ShieldCheck className="w-5 h-5" />
             </span>
             <div>
-              <h3 className="font-display font-extrabold text-base leading-tight">
+              <h3 className="font-display font-semibold text-base leading-tight">
                 {lang === "te" ? "ఫాక్ట్-చెక్ వెరిఫైయర్" : "Fact-Check Verifier"}
               </h3>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-[var(--ink-muted)]">
                 {lang === "te" ? "స్క్రీన్‌షాట్ నిజమా కాదా నిర్ధారించండి" : "Check if a forwarded news card is genuine"}
               </p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-full hover-tint pressable" aria-label="Close">
+          <button onClick={onClose} className="p-1.5 rounded-full hover-surface pressable" aria-label="Close">
             <X className="w-5 h-5" />
           </button>
         </div>
 
         <form onSubmit={handleVerify} className="space-y-3">
-          <label className="block text-[11px] font-bold text-slate-500">
+          <label className="block text-[11px] font-medium text-[var(--ink-muted)]">
             {lang === "te" ? "న్యూస్ ఆర్టికల్ ID నమోదు చేయండి" : "Enter News Article ID from watermark"}
           </label>
-          <div className="flex items-stretch border-2 border-slate-200 dark:border-slate-700 focus-within:border-[#062356] dark:focus-within:border-[#FFD000] rounded-xl overflow-hidden bg-[var(--paper)]">
-            <span className="px-3 flex items-center font-mono text-xs font-extrabold bg-[#062356] text-[#FFD000] shrink-0">
+          <div className="flex items-stretch border-2 border-[var(--hairline-strong)] focus-within:border-[#062356] dark:focus-within:border-[#FFD000] rounded-xl overflow-hidden bg-[var(--paper)]">
+            <span className="px-3 flex items-center font-mono text-xs font-semibold bg-[#062356] text-[#FFD000] shrink-0">
               atn.co/
             </span>
             <input
@@ -76,18 +91,18 @@ export function FactCheckModal({
               }}
               placeholder="mkp01"
               autoFocus
-              className="flex-1 px-3 py-2.5 text-sm font-mono font-bold bg-transparent focus:outline-none"
+              className="flex-1 px-3 py-2.5 text-sm font-mono font-semibold bg-transparent focus:outline-none"
             />
           </div>
 
           <div className="flex flex-wrap gap-1.5 text-[10px]">
-            <span className="text-slate-400 font-semibold self-center">Try:</span>
+            <span className="text-[var(--ink-muted)] font-medium self-center">Try:</span>
             {["mkp01", "kng03", "fake99"].map((sample) => (
               <button
                 key={sample}
                 type="button"
                 onClick={() => { setCode(sample); setResult("idle"); }}
-                className="px-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-700 font-mono font-bold hover-tint pressable"
+                className="px-2 py-0.5 rounded-full border border-[var(--hairline-strong)] font-mono font-semibold hover-surface pressable"
               >
                 {sample}
               </button>
@@ -96,22 +111,26 @@ export function FactCheckModal({
 
           <button
             type="submit"
-            className="w-full py-3 rounded-xl bg-[#062356] text-[#FFD000] font-extrabold text-sm pressable"
+            disabled={checking}
+            className="w-full py-3 rounded-xl bg-[#062356] text-[#FFD000] font-semibold text-sm pressable disabled:opacity-60"
           >
-            {lang === "te" ? "వెరిఫై చేయండి" : "Verify Article ID"}
+            {checking ? "Checking database..." : lang === "te" ? "వెరిఫై చేయండి" : "Verify Article ID"}
           </button>
         </form>
 
         {result === "found" && matched && (
           <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 p-3.5 space-y-2">
-            <div className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-300 text-xs font-extrabold">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              Verified by AT@NewsLo
+            <div className="flex items-center justify-between text-emerald-700 dark:text-emerald-300 text-xs font-semibold">
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                Verified by AT@NewsLo
+              </span>
+              <span className="text-[10px] opacity-80">{sourceLabel === "supabase" ? "Live DB" : "Sample"}</span>
             </div>
-            <p className="text-xs font-bold leading-snug">
+            <p className="text-xs font-semibold leading-snug">
               {lang === "te" ? matched.titleTe : matched.titleEn}
             </p>
-            <div className="text-[10.5px] text-slate-600 dark:text-slate-300 space-y-0.5">
+            <div className="text-[11px] text-[var(--ink-secondary)] space-y-0.5">
               <div>Author: <strong>{matched.authorName}</strong> ({matched.mandalNameEn})</div>
               <div>Chain: {matched.l1By || "L1"} → {matched.l2By || "L2"} → {matched.l3By || "L3"}</div>
             </div>
@@ -119,9 +138,9 @@ export function FactCheckModal({
               <button
                 type="button"
                 onClick={() => { onOpenArticle(matched); onClose(); }}
-                className="mt-1 px-3 py-1.5 rounded-lg bg-[#15803D] text-white text-[11px] font-bold pressable"
+                className="mt-1 px-3 py-1.5 rounded-lg bg-[#15803D] text-white text-[11px] font-semibold pressable"
               >
-                Open Official Card →
+                Open official card
               </button>
             )}
           </div>
@@ -129,12 +148,12 @@ export function FactCheckModal({
 
         {result === "missing" && (
           <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 p-3.5 space-y-1.5">
-            <div className="flex items-center gap-1.5 text-amber-800 dark:text-amber-300 text-xs font-extrabold">
+            <div className="flex items-center gap-1.5 text-amber-800 dark:text-amber-300 text-xs font-semibold">
               <ShieldAlert className="w-4 h-4 shrink-0" />
               Not found · unverified screenshot
             </div>
             <p className="text-[11px] text-amber-900/90 dark:text-amber-100/90 leading-relaxed">
-              No verified AT@NewsLo story matches <strong>atn.co/{code}</strong>. Please do not forward edited or unverified screenshots on WhatsApp.
+              No verified AT@NewsLo story matches <strong>atn.co/{code}</strong>. Do not forward edited or unverified screenshots.
             </p>
           </div>
         )}
