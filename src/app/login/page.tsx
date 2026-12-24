@@ -8,9 +8,33 @@ import { getSupabaseBrowser } from "@/lib/supabase";
 
 export default function LoginPage() {
   const [roleTab, setRoleTab] = useState<"reader" | "staff">("reader");
+  const [authMode, setAuthMode] = useState<"password" | "magic">("password");
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const handlePasswordSignIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!email.trim() || !password) return;
+    const sb = getSupabaseBrowser();
+    if (!sb) {
+      setStatusMsg("Configure Supabase env variables to sign in.");
+      return;
+    }
+    setLoading(true);
+    setStatusMsg(null);
+    const { error } = await sb.auth.signInWithPassword({
+      email: email.trim(),
+      password
+    });
+    setLoading(false);
+    if (error) {
+      setStatusMsg(error.message);
+      return;
+    }
+    window.location.href = roleTab === "staff" ? "/admin" : "/";
+  };
 
   const handleMagicLink = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -21,12 +45,13 @@ export default function LoginPage() {
       return;
     }
     setLoading(true);
+    setStatusMsg(null);
     const { error } = await sb.auth.signInWithOtp({
       email: email.trim(),
-      options: { emailRedirectTo: `${window.location.origin}/` }
+      options: { emailRedirectTo: `${window.location.origin}${roleTab === "staff" ? "/admin" : "/"}` }
     });
     setLoading(false);
-    setStatusMsg(error ? error.message : "Check your email for the one-tap sign-in link.");
+    setStatusMsg(error ? error.message : "Check your email inbox (and spam) for the one-tap sign-in link. There is no OTP code to type here.");
   };
 
   const handleGoogle = async () => {
@@ -99,23 +124,72 @@ export default function LoginPage() {
             </p>
           </div>
 
-          <form onSubmit={handleMagicLink} className="space-y-3">
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="Email address for one-tap link"
-              className="w-full px-3.5 py-3 text-sm border border-slate-300 bg-white rounded-xl focus:outline-none focus:border-[#062356]"
-              required
-            />
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full py-3 rounded-xl bg-[#062356] text-[#FFD000] font-semibold text-sm hover:opacity-90 pressable disabled:opacity-60"
-            >
-              {loading ? "Sending link..." : "Send sign-in link"}
-            </button>
-          </form>
+          {roleTab === "staff" && (
+            <div className="flex gap-2 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => { setAuthMode("password"); setStatusMsg(null); }}
+                className={`flex-1 py-1.5 rounded-lg border ${authMode === "password" ? "bg-[#062356] text-[#FFD000] border-[#062356]" : "bg-white border-slate-300 text-slate-600"}`}
+              >
+                Password
+              </button>
+              <button
+                type="button"
+                onClick={() => { setAuthMode("magic"); setStatusMsg(null); }}
+                className={`flex-1 py-1.5 rounded-lg border ${authMode === "magic" ? "bg-[#062356] text-[#FFD000] border-[#062356]" : "bg-white border-slate-300 text-slate-600"}`}
+              >
+                Email Link
+              </button>
+            </div>
+          )}
+
+          {roleTab === "staff" && authMode === "password" ? (
+            <form onSubmit={handlePasswordSignIn} className="space-y-3">
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Admin / reporter email"
+                autoComplete="email"
+                className="w-full px-3.5 py-3 text-sm border border-slate-300 bg-white rounded-xl focus:outline-none focus:border-[#062356]"
+                required
+              />
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Password"
+                autoComplete="current-password"
+                className="w-full px-3.5 py-3 text-sm border border-slate-300 bg-white rounded-xl focus:outline-none focus:border-[#062356]"
+                required
+              />
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full py-3 rounded-xl bg-[#062356] text-[#FFD000] font-semibold text-sm hover:opacity-90 pressable disabled:opacity-60"
+              >
+                {loading ? "Signing in..." : "Sign in to CMS"}
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleMagicLink} className="space-y-3">
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Email address for one-tap link"
+                className="w-full px-3.5 py-3 text-sm border border-slate-300 bg-white rounded-xl focus:outline-none focus:border-[#062356]"
+                required
+              />
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full py-3 rounded-xl bg-[#062356] text-[#FFD000] font-semibold text-sm hover:opacity-90 pressable disabled:opacity-60"
+              >
+                {loading ? "Sending link..." : "Send sign-in link"}
+              </button>
+            </form>
+          )}
 
           {statusMsg && (
             <p className="text-xs font-medium text-[#062356] bg-amber-50 border border-amber-200 rounded-xl p-3">
