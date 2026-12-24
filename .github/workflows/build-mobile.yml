@@ -1,0 +1,132 @@
+name: Build Mobile Apps (Android APK & iOS)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "capacitor.config.json"
+      - "mobile-shell/**"
+      - ".github/workflows/build-mobile.yml"
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: "Live HTTPS URL for AT@NewsLo (leave default for production domain)"
+        required: false
+        default: "https://atnewslo.vercel.app"
+      build_ios:
+        description: "Also run iOS unsigned build check (uses macOS runner minutes)"
+        type: boolean
+        required: false
+        default: false
+
+jobs:
+  build-android:
+    name: Build Android APK (Debug)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup Java 21 (Capacitor 7)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Apply server URL override if provided
+        env:
+          SERVER_URL: ${{ github.event.inputs.server_url }}
+        run: |
+          if [ -n "$SERVER_URL" ]; then
+            node -e "
+              const fs = require('fs');
+              const cfg = JSON.parse(fs.readFileSync('capacitor.config.json', 'utf8'));
+              cfg.server.url = process.env.SERVER_URL;
+              fs.writeFileSync('capacitor.config.json', JSON.stringify(cfg, null, 2));
+              let html = fs.readFileSync('mobile-shell/index.html', 'utf8');
+              html = html.replace('https://atnewslo.vercel.app', process.env.SERVER_URL);
+              fs.writeFileSync('mobile-shell/index.html', html);
+              console.log('Set server.url =', cfg.server.url);
+            "
+          fi
+
+      - name: Install Capacitor 7 (isolated mobile build)
+        run: |
+          npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+
+      - name: Generate Android project & sync
+        run: |
+          rm -rf android
+          npx cap add android
+          npx cap sync android
+
+      - name: Build Debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Rename APK clearly
+        run: |
+          mkdir -p dist-apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist-apk/ATNewslo-Android-debug.apk
+
+      - name: Upload downloadable Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ATNewslo-Android-APK
+          path: dist-apk/ATNewslo-Android-debug.apk
+          retention-days: 30
+
+  build-ios-check:
+    name: Build iOS Check (No Mac Required)
+    if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.build_ios == true }}
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Apply server URL override if provided
+        env:
+          SERVER_URL: ${{ github.event.inputs.server_url }}
+        run: |
+          if [ -n "$SERVER_URL" ]; then
+            node -e "
+              const fs = require('fs');
+              const cfg = JSON.parse(fs.readFileSync('capacitor.config.json', 'utf8'));
+              cfg.server.url = process.env.SERVER_URL;
+              fs.writeFileSync('capacitor.config.json', JSON.stringify(cfg, null, 2));
+            "
+          fi
+
+      - name: Install Capacitor 7 & generate iOS project
+        run: |
+          npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7
+          rm -rf ios
+          npx cap add ios
+          npx cap sync ios
+
+      - name: Build unsigned iOS simulator app
+        working-directory: ios/App
+        run: |
+          xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO build
+
+      - name: Upload iOS Xcode project archive (for signing later)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ATNewslo-iOS-Xcode-Project
+          path: ios/
+          retention-days: 14
