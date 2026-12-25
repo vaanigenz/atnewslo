@@ -131,15 +131,29 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
 
   // Sync live Supabase 004 modules (cricket ticker + sponsor banners) identically with Mobile App
   useEffect(() => {
+    fetch("/api/cricket")
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.ok && d?.live && d?.tickerEn) {
+          setLiveCricket({
+            en: String(d.tickerEn),
+            te: String(d.tickerTe || d.tickerEn)
+          });
+        }
+      })
+      .catch(() => {});
+
     fetch("/api/modules")
       .then((r) => r.json())
       .then((d) => {
         if (!d?.ok) return;
         if (d.config?.live_cricket_en) {
-          setLiveCricket({
-            en: d.config.live_cricket_en,
-            te: d.config.live_cricket_te || d.config.live_cricket_en
-          });
+          setLiveCricket((prev) =>
+            prev || {
+              en: d.config.live_cricket_en,
+              te: d.config.live_cricket_te || d.config.live_cricket_en
+            }
+          );
         }
         if (Array.isArray(d.polls) && d.polls.length > 0) {
           setLivePolls(
