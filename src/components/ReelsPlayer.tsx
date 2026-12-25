@@ -137,7 +137,7 @@ export function ReelsPlayer({
           const isCurrent = i === idx;
           const isMp4 = item.playType === "direct_mp4";
           const ytSrc = !isMp4
-            ? `${item.embedUrl}${item.embedUrl.includes("?") ? "&" : "?"}autoplay=1&mute=1&controls=1`
+            ? `${item.embedUrl}${item.embedUrl.includes("?") ? "&" : "?"}autoplay=1&mute=0&controls=1`
             : "";
 
           return (
@@ -177,6 +177,15 @@ export function ReelsPlayer({
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
                   allowFullScreen
                   className="rn-reel-iframe"
+                  onLoad={(e) => {
+                    const frame = e.currentTarget;
+                    try {
+                      frame.contentWindow?.postMessage(JSON.stringify({ event: "command", func: "unMute", args: [] }), "*");
+                      frame.contentWindow?.postMessage(JSON.stringify({ event: "command", func: "playVideo", args: [] }), "*");
+                    } catch {
+                      // Ignore cross-origin errors
+                    }
+                  }}
                 />
               ) : null}
 
