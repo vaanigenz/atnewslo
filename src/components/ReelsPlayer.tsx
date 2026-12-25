@@ -3,6 +3,8 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   LayoutGrid,
   Pause,
@@ -109,7 +111,23 @@ export function ReelsPlayer({
       className="rn-reels-player"
       aria-label={t("News Shorts Player", "న్యూస్ షార్ట్స్ ప్లేయర్")}
     >
-      {/* Shared FlipDeck vertical swipe engine — unblocked YouTube iframe for iOS Safari autoplay! */}
+      {/* Generous swipeable Deep Navy top bar — dragging here ALWAYS switches Reels! */}
+      <div className="rn-reel-top-bar">
+        <button type="button" className="rn-reel-top-back" onClick={onBack} aria-label={t("Back", "వెనక్కి")}>
+          <ArrowLeft size={19} />
+        </button>
+        <span className="rn-reel-top-title">
+          {t("NEWS SHORTS", "న్యూస్ షార్ట్స్")} · {idx + 1}/{videos.length}
+        </span>
+        <span className="rn-reel-top-brand inline">
+          <span style={{ color: "#FF3939" }}>AT</span>
+          <span style={{ color: "#FFD000" }}>@</span>
+          <span style={{ color: "#06A8E4" }}>News</span>
+          <span style={{ color: "#FFFFFF" }}>Lo</span>
+        </span>
+      </div>
+
+      {/* FlipDeck wraps the framed video + large bottom swipe card so thumbs NEVER get trapped in YouTube's iframe */}
       <FlipDeck
         items={videos}
         activeIndex={idx}
@@ -123,85 +141,96 @@ export function ReelsPlayer({
         renderCard={(item, i) => {
           const isCurrent = i === idx;
           const isMp4 = item.playType === "direct_mp4";
-          // Highest iOS Safari autoplay compatibility: controls=1 + mute=1 + playsinline=1 + NO blocking overlay!
           const ytSrc = !isMp4
             ? `${item.embedUrl}${item.embedUrl.includes("?") ? "&" : "?"}autoplay=1&mute=1&controls=1`
             : "";
 
           return (
             <div className="rn-reel-stage">
-              <div style={{ position: "relative", flex: 1, minHeight: 0, width: "100%" }}>
-                {item.thumbnail && (
-                  <img
-                    src={item.thumbnail}
-                    alt={item.title}
-                    className="rn-reel-poster-bg"
-                    draggable={false}
-                  />
-                )}
-                <div className="rn-reel-facade-scrim" aria-hidden />
+              {/* Inset rounded player card — side gutters & top/bottom stay swipeable! */}
+              <div className="rn-reel-card-wrap">
+                <div className="rn-reel-media-box">
+                  {item.thumbnail && (
+                    <img
+                      src={item.thumbnail}
+                      alt={item.title}
+                      className="rn-reel-poster-bg"
+                      draggable={false}
+                    />
+                  )}
+                  <div className="rn-reel-facade-scrim" aria-hidden />
 
-                {isMp4 ? (
-                  <video
-                    key={item.id}
-                    src={item.mediaUrl}
-                    poster={item.thumbnail || undefined}
-                    playsInline
-                    muted={muted}
-                    loop
-                    autoPlay={isCurrent && !docHidden && !paused}
-                    ref={(el) => {
-                      if (isCurrent) activeVideoRef.current = el;
-                      if (!el) return;
-                      if (!isCurrent || paused || docHidden) el.pause();
-                      else void el.play().catch(() => {});
-                    }}
-                    className="rn-reel-video"
-                  />
-                ) : isCurrent && !docHidden ? (
-                  <iframe
-                    key={item.id}
-                    src={ytSrc}
-                    title={item.title}
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
-                    className="rn-reel-iframe"
-                  />
-                ) : null}
+                  {isMp4 ? (
+                    <video
+                      key={item.id}
+                      src={item.mediaUrl}
+                      poster={item.thumbnail || undefined}
+                      playsInline
+                      muted={muted}
+                      loop
+                      autoPlay={isCurrent && !docHidden && !paused}
+                      ref={(el) => {
+                        if (isCurrent) activeVideoRef.current = el;
+                        if (!el) return;
+                        if (!isCurrent || paused || docHidden) el.pause();
+                        else void el.play().catch(() => {});
+                      }}
+                      className="rn-reel-video"
+                    />
+                  ) : isCurrent && !docHidden ? (
+                    <iframe
+                      key={item.id}
+                      src={ytSrc}
+                      title={item.title}
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+                      allowFullScreen
+                      className="rn-reel-iframe"
+                    />
+                  ) : null}
 
-                {/* Only direct MP4 clips use the full-screen transparent swipe layer; YouTube iframes stay tappable on iOS Safari */}
-                {isMp4 && <div className="rn-reel-gesture-layer" aria-hidden />}
+                  {isMp4 && <div className="rn-reel-gesture-layer" aria-hidden />}
 
-                {isMp4 && (
-                  <button
-                    type="button"
-                    className="rn-reel-mute-pill"
-                    onClick={() => setMuted((m) => !m)}
-                    aria-label={muted ? t("Unmute", "సౌండ్ ఆన్") : t("Mute", "మ్యూట్")}
-                  >
-                    {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
-                  </button>
-                )}
-
-                {/* Top-right AT@NewsLo badge */}
-                <div className="rn-reel-top-brand">
-                  <span style={{ color: "#FF3939" }}>AT</span>
-                  <span style={{ color: "#FFD000" }}>@</span>
-                  <span style={{ color: "#06A8E4" }}>News</span>
-                  <span style={{ color: "#FFFFFF" }}>Lo</span>
+                  {isMp4 && (
+                    <button
+                      type="button"
+                      className="rn-reel-mute-pill"
+                      onClick={() => setMuted((m) => !m)}
+                      aria-label={muted ? t("Unmute", "సౌండ్ ఆన్") : t("Mute", "మ్యూట్")}
+                    >
+                      {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+                    </button>
+                  )}
                 </div>
               </div>
 
-              {/* Dedicated non-overlapping swipe handle zone BELOW the iframe — swipe up/down cleanly anytime! */}
-              <div className="rn-reel-swipe-rail">
-                <span style={{ fontWeight: 700, color: "#FFD000", flex: "none" }}>
-                  {te ? item.channelTe : item.channel}
-                </span>
-                <span>{item.title}</span>
-                <span style={{ flex: "none", opacity: 0.85 }}>
-                  {i + 1}/{videos.length}
-                </span>
+              {/* Tall thumb-friendly swipe card BELOW iframe (NOT inside YouTube!) */}
+              <div className="rn-reel-swipe-card">
+                <div className="rn-reel-swipe-meta">
+                  <span className="rn-reel-channel">{te ? item.channelTe : item.channel}</span>
+                  <span className="rn-reel-swipe-hint">
+                    {t("Swipe here ↑↓", "ఇక్కడ పైకి/కిందికి స్వైప్")}
+                  </span>
+                </div>
+                <p className="rn-reel-card-title">{item.title}</p>
+                <div className="rn-reel-card-nav">
+                  <button
+                    type="button"
+                    disabled={i <= 0}
+                    onClick={() => setIdx((n) => Math.max(0, n - 1))}
+                  >
+                    <ChevronLeft size={16} /> {t("Prev", "మునుపటి")}
+                  </button>
+                  <span className="tabular">{i + 1} / {videos.length}</span>
+                  <button
+                    type="button"
+                    disabled={i >= videos.length - 1}
+                    onClick={() => setIdx((n) => Math.min(videos.length - 1, n + 1))}
+                  >
+                    {t("Next", "తదుపరి")} <ChevronRight size={16} />
+                  </button>
+                </div>
               </div>
+
               <div className="rn-reel-progress" style={{ marginInline: 0 }}>
                 <span style={{ width: `${pct}%` }} />
               </div>

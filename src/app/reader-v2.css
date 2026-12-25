@@ -1765,25 +1765,109 @@
   height: 100%;
   background: #ffd000;
 }
-.rn-reel-swipe-rail {
-  position: relative;
-  z-index: 10;
+.rn-reel-top-bar {
   flex: none;
+  display: grid;
+  grid-template-columns: 44px 1fr auto;
+  align-items: center;
+  gap: 6px;
+  min-height: calc(48px + env(safe-area-inset-top));
+  padding: calc(env(safe-area-inset-top) + 4px) 10px 4px;
+  background: #062356;
+  border-bottom: 1px solid rgba(255, 208, 0, 0.2);
+}
+.rn-reel-top-back {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  color: #ffffff;
+  background: none;
+  border: 0;
+}
+.rn-reel-top-title {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #ffd000;
+  text-align: center;
+}
+.rn-reel-top-brand.inline {
+  position: static;
+  padding: 3px 7px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.rn-reel-card-wrap {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  padding: 10px 14px 8px;
+  display: flex;
+}
+.rn-reel-media-box {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 208, 0, 0.24);
+  background: #04142e;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.3);
+}
+.rn-reel-swipe-card {
+  flex: none;
+  padding: 12px 14px 10px;
+  margin: 0 14px 8px;
+  border-radius: 14px;
+  background: #062356;
+  border: 1px solid rgba(255, 208, 0, 0.22);
+  color: #ffffff;
+}
+.rn-reel-swipe-meta {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 12px;
-  background: linear-gradient(180deg, rgba(4, 20, 46, 0.72), #062356);
-  border-top: 1px solid rgba(255, 208, 0, 0.16);
-  font-size: 11.5px;
-  color: rgba(255, 255, 255, 0.9);
+  margin-bottom: 5px;
 }
-.rn-reel-swipe-rail > span {
-  min-width: 0;
-  white-space: nowrap;
+.rn-reel-swipe-hint {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.72);
+}
+.rn-reel-card-title {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.38;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
+}
+.rn-reel-card-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.rn-reel-card-nav button {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: rgba(255, 208, 0, 0.16);
+  border: 1px solid rgba(255, 208, 0, 0.45);
+  color: #ffd000;
+  font-size: 12px;
+  font-weight: 700;
+}
+.rn-reel-card-nav button:disabled {
+  opacity: 0.35;
 }
 .rn-reel-actions {
   flex: none;

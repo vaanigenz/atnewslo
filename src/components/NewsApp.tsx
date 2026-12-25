@@ -110,7 +110,6 @@ export function NewsApp() {
   const te = lang === "te";
   const t = (en: string, tel: string) => (te ? tel : en);
   const label = (e: Edition) => labels[e][te ? 1 : 0];
-  const home = page === "home";
   const isReader = (["all", "local", "ap", "ts", "india", "breaking", "saved", "story", "search"] as Page[]).includes(page);
 
   const mandalObj = MARKAPUR_MANDALS.find((m) => m.id === mandal);
@@ -302,11 +301,12 @@ export function NewsApp() {
     navigate("story");
   }
 
-  const latest = useFeed(ready ? "edition=all" : "", refresh, home || page === "all", lang);
-  const localFeed = useFeed(ready ? keyFor("local") : "", refresh, home, lang);
-  const apFeed = useFeed(ready && (home || panel === "categories") ? "edition=ap" : "", refresh, home, lang);
-  const tsFeed = useFeed(ready && (home || panel === "categories") ? "edition=ts" : "", refresh, home, lang);
-  const indiaFeed = useFeed(ready && (home || panel === "categories") ? "edition=india" : "", refresh, home, lang);
+  // Fixed poll=true flags prevent hook teardown & full refetch when switching Home / News / Reels / Back!
+  const latest = useFeed(ready ? "edition=all" : "", refresh, true, lang);
+  const localFeed = useFeed(ready ? keyFor("local") : "", refresh, true, lang);
+  const apFeed = useFeed(ready ? "edition=ap" : "", refresh, true, lang);
+  const tsFeed = useFeed(ready ? "edition=ts" : "", refresh, true, lang);
+  const indiaFeed = useFeed(ready ? "edition=india" : "", refresh, true, lang);
 
   // Zero-delay live photo-rich Telugu RSS feed (60s server cache, 5-min client + focus refresh)
   useEffect(() => {

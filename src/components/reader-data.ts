@@ -94,14 +94,17 @@ type Feed = {
 };
 const blank: Feed = { key: "", items: [], error: false, loading: true, more: false, offset: 0, updated: 0 };
 
-// Share only fixed public previews. A single tile unmounting must not abort its siblings.
+// Share fixed public previews + full feed results in memory for 5 min so Back navigation is INSTANT (0ms, zero reloads).
+const FEED_CACHE_TTL_MS = 300_000;
 const previews = new Map<Lang, { at: number; result: Promise<Record<string, Article[] | null>> }>();
+const feedMemoryCache = new Map<string, { at: number; feed: Feed }>();
 export function clearFrontCache() {
   previews.clear();
+  feedMemoryCache.clear();
 }
 function front(lang: Lang) {
   const cached = previews.get(lang);
-  if (cached && Date.now() - cached.at < 60000) return cached.result;
+  if (cached && Date.now() - cached.at < FEED_CACHE_TTL_MS) return cached.result;
   const result = request("/api/front?lang=" + lang).then((data) => data.editions);
   previews.set(lang, { at: Date.now(), result });
   result.catch(() => {
@@ -115,23 +118,39 @@ export function useFeed(rawKey: string, refresh: number, poll: boolean, lang: La
   const forReader = (items: Article[]) =>
     lang === "te" ? items.filter((a) => teluguReady(a.titleTe, a.summaryTe)) : items;
   const batch = poll ? (rawKey === "edition=breaking" ? 2 : 8) : 24;
-  const [feed, set] = useState<Feed>(blank);
+  const memKey = `${key}|b=${batch}|g=${group ? 1 : 0}`;
+  const [feed, set] = useState<Feed>(() => {
+    const hit = key ? feedMemoryCache.get(memKey) : undefined;
+    return hit ? hit.feed : blank;
+  });
   const [next, more] = useState(0);
   const latest = useRef(feed);
   latest.current = feed;
   const last = useRef({ key, refresh, next });
   useEffect(() => {
     if (!key) return;
+    const isManualRefresh = last.current.refresh !== refresh;
     const append = last.current.key === key && last.current.refresh === refresh && last.current.next !== next;
     last.current = { key, refresh, next };
+
+    const hit = feedMemoryCache.get(memKey);
+    const cacheFresh = Boolean(hit && Date.now() - hit.at < FEED_CACHE_TTL_MS);
+
+    // On Back/tab return with warm cache (<5 min), restore INSTANTLY with zero loading spinner or network hit!
+    if (hit && !append && !isManualRefresh) {
+      set(hit.feed);
+      latest.current = hit.feed;
+      if (cacheFresh) return;
+    }
+
     const controller = new AbortController();
     let busy = false;
     async function run(add: boolean, background = false) {
       if (busy || controller.signal.aborted) return;
       busy = true;
-      const old = latest.current.key === key ? latest.current : blank;
+      const old = latest.current.key === key ? latest.current : hit?.feed ?? blank;
       const offset = add ? old.offset : 0;
-      if (!background) set({ ...old, key, loading: true, error: false });
+      if (!background && !old.items.length) set({ ...old, key, loading: true, error: false });
       const cacheKey = "reader.v4." + key;
       const cacheable = key.startsWith("edition=") && !key.includes("q=");
       try {
@@ -172,7 +191,7 @@ export function useFeed(rawKey: string, refresh: number, poll: boolean, lang: La
             items: rows.slice(0, batch).filter((a) => a.sensitivityFlag === "normal"),
             updated,
           });
-        set({
+        const nextFeed: Feed = {
           key,
           items,
           loading: false,
@@ -180,7 +199,9 @@ export function useFeed(rawKey: string, refresh: number, poll: boolean, lang: La
           offset: cursor,
           error: false,
           updated,
-        });
+        };
+        feedMemoryCache.set(memKey, { at: updated, feed: nextFeed });
+        set(nextFeed);
       } catch {
         if (controller.signal.aborted) return;
         const cached = cacheable ? stored(cacheKey, { items: [] as Article[], updated: 0 }) : null;
@@ -197,11 +218,11 @@ export function useFeed(rawKey: string, refresh: number, poll: boolean, lang: La
         busy = false;
       }
     }
-    void run(append);
+    void run(append, Boolean(hit && !isManualRefresh));
     const check = () => {
       if (!document.hidden) void run(false, true);
     };
-    const timer = setInterval(check, 300000);
+    const timer = setInterval(check, FEED_CACHE_TTL_MS);
     document.addEventListener("visibilitychange", check);
     window.addEventListener("online", check);
     return () => {
@@ -210,6 +231,7 @@ export function useFeed(rawKey: string, refresh: number, poll: boolean, lang: La
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("online", check);
     };
-  }, [key, rawKey, lang, refresh, next, poll, batch, group]);
-  return { ...(key === feed.key ? feed : blank), loadMore: () => more((v) => v + 1) };
+  }, [key, memKey, rawKey, lang, refresh, next, poll, batch, group]);
+  const cachedFallback = key ? feedMemoryCache.get(memKey)?.feed : undefined;
+  return { ...(key === feed.key ? feed : cachedFallback ?? blank), loadMore: () => more((v) => v + 1) };
 }
