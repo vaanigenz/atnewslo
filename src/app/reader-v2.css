@@ -11,13 +11,13 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: #ffffff;
-  color: #1c1f24;
+  background: #f8f7f3;
+  color: #10203a;
   font-family: var(--font-telugu), var(--font-inter), system-ui, sans-serif;
 }
 
 .rn-shell.dark {
-  background: #0b0f17;
+  background: #070d18;
   color: #f1f5f9;
 }
 .rn-main-surface {
@@ -27,6 +27,10 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  background: #f8f7f3;
+}
+.rn-shell.dark .rn-main-surface {
+  background: #070d18;
 }
 /* Cold-launch brief clean white splash */
 .rn-splash {
@@ -95,7 +99,7 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: #ffffff;
+  background: #f8f7f3;
   overflow: hidden;
 }
 
@@ -109,14 +113,14 @@
   overscroll-behavior-y: contain;
   user-select: none;
   -webkit-user-select: none;
-  background: #ffffff;
+  background: #f8f7f3;
 }
 .rn-deck-page {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  background: #ffffff;
+  background: #f8f7f3;
   will-change: transform;
   backface-visibility: hidden;
 }
@@ -145,14 +149,14 @@
   pointer-events: none;
 }
 
-/* Reader story card — white paper editorial layout */
+/* Reader story card — Warm Ivory paper editorial layout (Option A) */
 .rn-story {
   width: 100%;
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: #ffffff;
-  color: #1c1f24;
+  background: #f8f7f3;
+  color: #10203a;
   overflow: hidden;
 }
 .rn-story-media {
@@ -160,7 +164,7 @@
   flex: none;
   width: 100%;
   height: clamp(228px, 37dvh, 326px);
-  background: #0f172a;
+  background: #062356;
   overflow: hidden;
   padding-top: env(safe-area-inset-top);
 }
@@ -352,17 +356,17 @@
   color: #b91c1c;
 }
 
-/* White bottom action bar — mathematically centered green WhatsApp circle (50.0%) */
+/* Bottom action bar — centered 12px rounded-square emerald WhatsApp button (Option A) */
 .rn-story-actions {
   position: relative;
   flex: none;
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  min-height: 60px;
-  padding: 4px 8px calc(6px + env(safe-area-inset-bottom));
+  min-height: 62px;
+  padding: 6px 10px calc(8px + env(safe-area-inset-bottom));
   background: #ffffff;
-  border-top: 1px solid #e5e7eb;
+  border-top: 1px solid rgba(6, 35, 86, 0.1);
   transition: opacity 150ms ease;
 }
 .rn-story-actions.occluded {
@@ -423,17 +427,17 @@
   justify-content: center;
   background: none;
   border: 0;
-  margin-top: -18px;
+  margin-top: 0;
   gap: 2px;
 }
 .rn-wa-circle {
   width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: #25d366;
+  height: 40px;
+  border-radius: 12px;
+  background: #16a34a;
   color: #ffffff;
-  border: 3px solid #ffffff;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22);
+  border: 1.5px solid rgba(6, 35, 86, 0.08);
+  box-shadow: 0 4px 12px rgba(22, 163, 74, 0.28);
   display: grid;
   place-items: center;
 }
@@ -441,7 +445,7 @@
   font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.04em;
-  color: #4b5563;
+  color: #062356;
 }
 .rn-more-wrap {
   position: relative;
@@ -479,7 +483,7 @@
   border: 0;
 }
 
-/* Reader CONTROLS MODE translucent dark top + bottom bars */
+/* Reader CONTROLS MODE translucent Deep Navy top + bottom bars (Option A) */
 .rn-ctrl-top {
   position: absolute;
   top: 0;
@@ -490,7 +494,7 @@
   align-items: center;
   justify-content: space-between;
   padding: calc(env(safe-area-inset-top) + 6px) 10px 8px;
-  background: linear-gradient(rgba(0, 0, 0, 0.78), rgba(0, 0, 0, 0.45));
+  background: linear-gradient(rgba(6, 35, 86, 0.9), rgba(6, 35, 86, 0.56));
   color: #ffffff;
   transition: opacity 180ms ease, transform 180ms ease;
 }
@@ -559,7 +563,8 @@
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   padding: 8px 14px calc(8px + env(safe-area-inset-bottom));
-  background: rgba(18, 20, 24, 0.92);
+  background: rgba(6, 35, 86, 0.95);
+  border-top: 1px solid rgba(255, 208, 0, 0.22);
   color: #ffffff;
   transition: opacity 180ms ease;
 }
@@ -611,22 +616,23 @@
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
 }
 
-/* ============ 02. HOME (WAY2NEWS-MATCHED) ============ */
+/* ============ 02. HOME — OPTION A: MIDNIGHT NAVY & GOLD DESK ============ */
 .rn-home-wrap {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: #ffffff;
+  background: #f8f7f3;
 }
 .rn-black-mast {
   flex: none;
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  min-height: calc(56px + env(safe-area-inset-top));
+  min-height: calc(58px + env(safe-area-inset-top));
   padding: calc(env(safe-area-inset-top) + 4px) 10px 6px;
-  background: #000000;
+  background: linear-gradient(180deg, #062356 0%, #082d6b 100%);
+  border-bottom: 1px solid rgba(255, 208, 0, 0.22);
   color: #ffffff;
 }
 .rn-mast-icon,
@@ -663,14 +669,14 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior-y: contain;
-  background: #ffffff;
-  padding: 10px 0 32px;
+  background: #f8f7f3;
+  padding: 12px 0 24px;
 }
 
-/* Primary 6 numbered covers (~212×282px at 384px = 55% width) */
+/* Primary 6 numbered covers — 14px soft squircle corners (Option A) */
 .rn-cover-rail {
   display: flex;
-  gap: 8px;
+  gap: 10px;
   padding: 0 12px;
   overflow-x: auto;
   scroll-snap-type: x mandatory;
@@ -681,7 +687,7 @@
   position: relative;
   flex: 0 0 56%;
   height: clamp(256px, 34dvh, 294px);
-  border-radius: 8px;
+  border-radius: 14px;
   overflow: hidden;
   scroll-snap-align: start;
   display: flex;
@@ -689,9 +695,10 @@
   justify-content: space-between;
   padding: 12px;
   text-align: left;
-  background: #14181e;
+  background: #062356;
   color: #ffffff;
-  border: 0;
+  border: 1px solid rgba(6, 35, 86, 0.14);
+  box-shadow: 0 6px 18px rgba(6, 35, 86, 0.12);
 }
 .rn-cover-card.is-cal {
   background: linear-gradient(145deg, #062356, #0d3a7a);
@@ -803,8 +810,8 @@
   transition: width 180ms ease, background-color 180ms ease;
 }
 .rn-dots button.active {
-  width: 18px;
-  background: #111111;
+  width: 20px;
+  background: #062356;
 }
 
 /* Centered heading between thin horizontal rules */
@@ -819,13 +826,13 @@
   content: "";
   flex: 1;
   height: 1px;
-  background: #e5e7eb;
+  background: rgba(6, 35, 86, 0.14);
 }
 .rn-section-rule span {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 800;
-  letter-spacing: 0.08em;
-  color: #111827;
+  letter-spacing: 0.1em;
+  color: #062356;
   white-space: nowrap;
 }
 
@@ -842,11 +849,12 @@
   position: relative;
   flex: 0 0 42%;
   aspect-ratio: 160 / 236;
-  border-radius: 10px;
+  border-radius: 14px;
   overflow: hidden;
   scroll-snap-align: start;
   background: #062356;
-  border: 0;
+  border: 1px solid rgba(6, 35, 86, 0.14);
+  box-shadow: 0 6px 16px rgba(6, 35, 86, 0.12);
   padding: 0;
   text-align: left;
   color: #ffffff;
@@ -919,7 +927,7 @@
   position: relative;
   flex: 0 0 38%;
   height: 112px;
-  border-radius: 10px;
+  border-radius: 14px;
   overflow: hidden;
   padding: 10px;
   display: flex;
@@ -927,7 +935,8 @@
   justify-content: flex-end;
   color: #fff;
   background: #062356;
-  border: 0;
+  border: 1px solid rgba(6, 35, 86, 0.14);
+  box-shadow: 0 5px 14px rgba(6, 35, 86, 0.1);
   text-align: left;
 }
 .rn-sec-icon {
@@ -958,11 +967,12 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 14px;
-  border-radius: 10px;
-  background: #f3f4f6;
-  border: 1px solid #e5e7eb;
-  color: #111827;
+  padding: 13px 14px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid rgba(6, 35, 86, 0.14);
+  box-shadow: 0 4px 12px rgba(6, 35, 86, 0.06);
+  color: #062356;
   text-align: left;
 }
 .rn-archive-banner strong {
@@ -1014,19 +1024,24 @@
   line-height: 1.35;
 }
 
-/* Fixed black 5-tab bottom bar — zero overlap above NEWS REELS or above "Categories" label */
+/* Floating Deep Navy Pill 5-Tab Bottom Bar — Option A (distinct from Way2News black bar!) */
 .rn-bottom-nav {
+  position: relative;
   flex: none;
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   align-items: center;
-  min-height: 64px;
-  padding: 6px 4px calc(8px + env(safe-area-inset-bottom));
-  background: #000000;
+  min-height: 62px;
+  margin: 4px 10px calc(8px + env(safe-area-inset-bottom));
+  padding: 4px 6px;
+  border-radius: 22px;
+  background: linear-gradient(180deg, #062356 0%, #051b43 100%);
   color: rgba(255, 255, 255, 0.72);
-  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 208, 0, 0.24);
+  box-shadow: 0 10px 26px rgba(6, 35, 86, 0.3);
 }
 .rn-bottom-nav button {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1041,18 +1056,28 @@
   padding: 2px;
 }
 .rn-bottom-nav button[aria-current="page"] {
-  color: #ffffff;
+  color: #ffd000;
+  font-weight: 700;
+}
+.rn-bottom-nav button[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  bottom: 1px;
+  width: 14px;
+  height: 2.5px;
+  border-radius: 999px;
+  background: #ffd000;
 }
 .rn-nav-center-btn .rn-nav-grid-pill {
   width: 36px;
   height: 36px;
-  border-radius: 11px;
+  border-radius: 12px;
   margin-top: 0;
-  background: #1a1f29;
-  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(255, 208, 0, 0.16);
+  border: 1px solid rgba(255, 208, 0, 0.48);
   display: grid;
   place-items: center;
-  color: #ffffff;
+  color: #ffd000;
 }
 
 /* ============ 03. LEFT ACCOUNT DRAWER ============ */
@@ -1066,10 +1091,10 @@
 .rn-drawer-panel {
   width: min(88vw, 356px);
   height: 100%;
-  background: #f4f5f7;
+  background: #f8f7f3;
   display: flex;
   flex-direction: column;
-  box-shadow: 8px 0 30px rgba(0, 0, 0, 0.25);
+  box-shadow: 8px 0 30px rgba(6, 35, 86, 0.25);
   animation: rnSlideLeft 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 @keyframes rnSlideLeft {
@@ -1390,12 +1415,12 @@
 .rn-cat-photo-card {
   flex: 0 0 207px;
   min-height: 238px;
-  border-radius: 12px;
+  border-radius: 14px;
   overflow: hidden;
   scroll-snap-align: start;
 }
 .rn-fav-card {
-  background: #14181e;
+  background: #062356;
   color: #ffffff;
   padding: 12px;
   display: flex;
@@ -1476,7 +1501,7 @@
   justify-content: flex-end;
 }
 .rn-menu-card {
-  background: #181a1f;
+  background: #07204d;
   color: #ffffff;
   padding: 6px 0;
   display: flex;
@@ -1807,7 +1832,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  background: #f3f4f6;
+  background: #f8f7f3;
   padding-bottom: 24px;
 }
 .rn-post-header {
@@ -1858,14 +1883,16 @@
 .rn-post-tile {
   position: relative;
   min-height: 176px;
-  border-radius: 10px;
+  border-radius: 14px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   padding: 12px;
-  background: #14181e;
+  background: #062356;
   color: #ffffff;
+  border: 1px solid rgba(6, 35, 86, 0.14);
+  box-shadow: 0 6px 16px rgba(6, 35, 86, 0.12);
   text-decoration: none;
 }
 .rn-post-tile img {
@@ -1927,8 +1954,8 @@
 .rn-faq-card {
   margin: 0 12px;
   background: #ffffff;
-  border-radius: 10px;
-  border: 1px solid #e5e7eb;
+  border-radius: 14px;
+  border: 1px solid rgba(6, 35, 86, 0.12);
   overflow: hidden;
 }
 .rn-faq-row {
@@ -1973,7 +2000,7 @@
   text-decoration: underline;
 }
 
-/* Dark mode surface overrides */
+/* Dark mode surface overrides (Option A Midnight Navy Desk) */
 .rn-shell.dark .rn-home-wrap,
 .rn-shell.dark .rn-home-scroll,
 .rn-shell.dark .rn-reader-wrap,
@@ -1990,13 +2017,13 @@
 .rn-shell.dark .rn-post-header,
 .rn-shell.dark .rn-faq-card,
 .rn-shell.dark .rn-more-menu {
-  background: #111827;
+  background: #0d182b;
   color: #f1f5f9;
   border-color: rgba(255, 255, 255, 0.12);
 }
 .rn-shell.dark .rn-drawer-panel,
 .rn-shell.dark .rn-post-page {
-  background: #0b0f17;
+  background: #070d18;
   color: #f1f5f9;
 }
 .rn-shell.dark .rn-story-headline,
@@ -2034,7 +2061,10 @@
   background: #ffd000;
 }
 .rn-shell.dark .rn-wa-circle {
-  border-color: #111827;
+  border-color: rgba(255, 255, 255, 0.16);
+}
+.rn-shell.dark .rn-act-wa small {
+  color: #cbd5e1;
 }
 .rn-shell.dark .rn-act-link-pill {
   border-color: rgba(255, 255, 255, 0.28);
