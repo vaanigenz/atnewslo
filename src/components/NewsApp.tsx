@@ -9,7 +9,7 @@ import {
   Send, ShieldAlert, ShieldCheck, Sparkles, Sun, ThumbsDown, ThumbsUp,
   TrendingUp, User, UserCheck, Users, Volume2, VolumeX, X
 } from "lucide-react";
-import { BrandLogo, WatermarkBadge } from "./Brand";
+import { BrandLogo, BrandMark, WatermarkBadge } from "./Brand";
 import { FlipDeck } from "./FlipDeck";
 import { ShareCardModal } from "./ShareCardCanvas";
 import { FactCheckModal } from "./FactCheckModal";
@@ -1052,8 +1052,8 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
                     <span className="text-[var(--ink-muted)] tabular">{unreadCount} left</span>
                   </button>
                 ) : (
-                  <button onClick={() => setTab("home")} className="pressable">
-                    <BrandLogo inverted={dark} compact />
+                  <button onClick={() => setTab("home")} className="pressable" aria-label="AT@NewsLo home">
+                    <BrandMark size={34} inverted={dark} />
                   </button>
                 )}
 
