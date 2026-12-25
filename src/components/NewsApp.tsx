@@ -827,12 +827,22 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
     const summary = lang === "te" ? a.summaryTe : a.summaryEn;
     const mandal = lang === "te" ? a.mandalNameTe : a.mandalNameEn;
 
+    const regionPrefix =
+      a.scope === "local"
+        ? `${mandal}: `
+        : a.scope === "state"
+          ? "AP/TS: "
+          : a.scope === "national"
+            ? "INDIA: "
+            : "WORLD: ";
+    const showPrefix = !/^(AP|TG|TS|INDIA|WORLD):/i.test(summary.trim());
+
     return (
-      <article className="w-full h-full bg-[#062356] relative flex flex-col justify-between overflow-hidden">
-        {/* FULL-BLEED PORTRAIT HERO PHOTO (edge-to-edge, object-top preserves faces) */}
+      <article className="w-full h-full bg-[var(--surface)] flex flex-col overflow-hidden">
+        {/* TOP 42%: Clean Bright Edge-to-Edge Photo (matches Way2News clarity, NO dark wash over faces) */}
         <div
           onClick={() => a.imageUrl && !(isSensitive && !isRevealed) && setZoomArticle(a)}
-          className={`absolute inset-0 ${a.imageUrl && !(isSensitive && !isRevealed) ? "cursor-zoom-in" : ""}`}
+          className={`relative h-[42%] w-full bg-[#062356] shrink-0 overflow-hidden ${a.imageUrl && !(isSensitive && !isRevealed) ? "cursor-zoom-in" : ""}`}
         >
           {a.imageUrl ? (
             <img
@@ -842,152 +852,141 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
               className={`w-full h-full object-cover object-top ${isSensitive && !isRevealed ? "blur-2xl scale-105" : ""}`}
             />
           ) : (
-            <div className="w-full h-full bg-[#062356] flex flex-col items-center justify-start pt-28 p-6 text-center text-white">
+            <div className="w-full h-full bg-[#062356] flex flex-col items-center justify-center p-6 text-center text-white">
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#FFD000]">{a.category}</span>
               <span className="text-xs text-slate-300 mt-1">{a.sourceName} · {t(lang, "noPhoto")}</span>
             </div>
           )}
-        </div>
 
-        {/* Rich editorial gradient scrims — zero dead white space, razor-sharp legibility */}
-        <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/55 to-transparent pointer-events-none" />
-        <div
-          className="absolute inset-0 pointer-events-none"
-          style={{
-            background:
-              "linear-gradient(to top, rgba(6,24,56,0.97) 0%, rgba(6,24,56,0.90) 36%, rgba(6,24,56,0.45) 60%, rgba(6,24,56,0.08) 80%, rgba(0,0,0,0.18) 100%)"
-          }}
-        />
+          {isSensitive && !isRevealed && (
+            <div className="absolute inset-0 z-20 bg-black/65 flex flex-col items-center justify-center p-4 text-center text-white">
+              <ShieldAlert className="w-7 h-7 text-[#FFD000] mb-2" strokeWidth={1.75} />
+              <p className="text-xs font-medium">Sensitive photo hidden</p>
+              <button
+                onClick={() => setRevealedSensitive((p) => [...p, a.id])}
+                className="mt-3 px-4 py-1.5 rounded-full bg-white text-[#062356] text-xs font-medium pressable"
+              >
+                Tap to view
+              </button>
+            </div>
+          )}
 
-        {isSensitive && !isRevealed && (
-          <div className="absolute inset-0 z-20 bg-black/65 flex flex-col items-center justify-center p-4 text-center text-white">
-            <ShieldAlert className="w-7 h-7 text-[#FFD000] mb-2" strokeWidth={1.75} />
-            <p className="text-xs font-medium">Sensitive photo hidden</p>
-            <button
-              onClick={() => setRevealedSensitive((p) => [...p, a.id])}
-              className="mt-3 px-4 py-1.5 rounded-full bg-white text-[#062356] text-xs font-medium pressable"
-            >
-              Tap to view
-            </button>
-          </div>
-        )}
+          {/* Signature AT@NewsLo watermark stamp pinned cleanly on bottom-left edge */}
+          <button
+            onClick={() => setFactCheckOpen(true)}
+            className="absolute bottom-2 left-3 z-10 pressable"
+            aria-label={`Verify article ${a.shortCode || ""}`}
+          >
+            <WatermarkBadge shortCode={a.shortCode} />
+          </button>
 
-        {/* TOP BAR: Location + Author */}
-        <div className="relative z-10 p-3.5 flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1 bg-black/55 backdrop-blur-xs text-white text-[11px] font-medium px-2.5 py-1 rounded-full">
-            <CheckCircle2 className="w-3 h-3 text-[#22C55E]" strokeWidth={2} /> {mandal}
-          </span>
           <button
             onClick={() => setAuthorDrawer(a)}
-            className="text-white/95 bg-black/45 backdrop-blur-xs px-2.5 py-1 rounded-full text-[11px] font-medium inline-flex items-center gap-1 pressable"
+            className="absolute bottom-2 right-3 text-white bg-black/55 backdrop-blur-xs px-2 py-0.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 pressable"
           >
-            <UserCheck className="w-3.5 h-3.5 text-[#22C55E]" strokeWidth={1.75} /> {a.authorName}
+            <UserCheck className="w-3 h-3 text-[#22C55E]" strokeWidth={1.75} /> {mandal}
           </button>
         </div>
 
-        {/* BOTTOM OVERLAY: Verification Stamp + Headline + Summary + Action Bar */}
-        <div className="relative z-10 px-4 pb-2.5 pt-6 flex flex-col gap-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <button
-              onClick={() => setFactCheckOpen(true)}
-              className="pressable"
-              aria-label={`Verify article ${a.shortCode || ""}`}
-            >
-              <WatermarkBadge shortCode={a.shortCode} />
-            </button>
-            <span className="text-[11px] font-semibold text-[#FFD000] tabular">
-              {a.category} · {a.publishedAt}
-            </span>
-          </div>
-
-          <h2 className={`font-display font-bold leading-[1.28] tracking-tight text-white ${largeFont ? "text-[21px]" : "text-[19px]"}`}>
-            {title}
-          </h2>
-          <p className={`text-slate-100/95 leading-[1.58] ${largeFont ? "text-[15.5px]" : "text-[14.2px]"}`}>
-            {summary}
-          </p>
-
-          <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px] text-slate-300 tabular">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="truncate">{a.sourceName}</span>
+        {/* BOTTOM 58%: Crisp Pure White Newspaper Reading Canvas */}
+        <div className="flex-1 px-4 pt-3.5 pb-2 flex flex-col justify-between min-h-0">
+          <div className="space-y-2.5 overflow-hidden">
+            <h2 className={`font-display font-bold leading-[1.3] tracking-tight text-[var(--ink)] ${largeFont ? "text-[21px]" : "text-[19px]"}`}>
+              {title}
+            </h2>
+            <p className={`text-[var(--ink-secondary)] leading-[1.65] ${largeFont ? "text-[16.5px]" : "text-[15.2px]"}`}>
+              {showPrefix && <span className="font-bold text-[#062356] dark:text-[#FFD000]">{regionPrefix}</span>}
+              {summary}
+            </p>
+            <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px]">
+              <span className="inline-flex items-center gap-1 text-[var(--ink-muted)] truncate">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#15803D] shrink-0" />
+                {a.sourceName} · {a.category}
+              </span>
               {a.sourceUrl && (
                 <a
                   href={a.sourceUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   data-no-flip
-                  className="shrink-0 inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-white/15 text-[#FFD000] font-semibold pressable"
+                  className="shrink-0 font-semibold text-[#062356] dark:text-[#FFD000] hover:underline"
                 >
-                  {lang === "te" ? "మూలం" : "Full story"} ↗
+                  {lang === "te" ? "పూర్తి వార్త ›" : "Read more ›"}
                 </a>
               )}
             </div>
-            <span className="shrink-0 inline-flex items-center gap-1">
-              <Eye className="w-3 h-3" strokeWidth={1.5} /> {a.views.toLocaleString()} · {idx + 1}/{flipDeck.length}
-            </span>
           </div>
 
-          {/* Symmetric 3-Column Glass Action Bar — WhatsApp mathematically dead center */}
-          <div className="border-t border-white/15 pt-2 flex items-center text-white">
-            <div className="flex-1 flex items-center justify-start gap-0.5">
-              <button
-                onClick={() => toggleLike(a.id)}
-                className={`inline-flex items-center gap-1 text-xs font-medium px-2 py-1.5 rounded-lg tap-pop tabular ${isLiked ? "text-[#FFD000]" : "text-white/85"}`}
-              >
-                <ThumbsUp className={`w-4 h-4 ${isLiked ? "fill-current" : ""}`} strokeWidth={1.7} />
-                <span>{a.likes}</span>
-              </button>
-              <button
-                onClick={() => toggleDislike(a.id)}
-                className={`p-1.5 rounded-lg tap-pop ${isDisliked ? "text-red-400" : "text-white/85"}`}
-                aria-label="Dislike"
-              >
-                <ThumbsDown className="w-4 h-4" strokeWidth={1.7} />
-              </button>
+          <div className="space-y-2 shrink-0">
+            <div className="flex items-center justify-between text-[11px] text-[var(--ink-muted)] tabular">
+              <span>{a.publishedAt}</span>
+              <span>
+                {idx + 1} of {flipDeck.length} {lang === "te" ? "పేజీలు" : "Pages"}
+              </span>
             </div>
 
-            <div className="w-14 flex items-center justify-center shrink-0">
-              <button
-                onClick={() => setShareArticle(a)}
-                className="-mt-3 flex flex-col items-center pressable"
-                aria-label="Share card"
-              >
-                <span className="w-11 h-11 rounded-full bg-[#16A34A] text-white flex items-center justify-center shadow-lg ring-4 ring-[#061838]">
-                  <MessageCircle className="w-5 h-5 fill-white" />
-                </span>
-              </button>
-            </div>
+            {/* Symmetric 3-Column Action Bar — WhatsApp mathematically dead center */}
+            <div className="border-t border-[var(--hairline)] pt-2 pb-1 flex items-center">
+              <div className="flex-1 flex items-center justify-start gap-0.5">
+                <button
+                  onClick={() => toggleLike(a.id)}
+                  className={`inline-flex items-center gap-1 text-xs font-medium px-2 py-1.5 rounded-lg tap-pop tabular ${isLiked ? "text-[#062356] dark:text-[#FFD000]" : "text-[var(--ink-muted)] hover-surface"}`}
+                >
+                  <ThumbsUp className={`w-4 h-4 ${isLiked ? "fill-current" : ""}`} strokeWidth={1.6} />
+                  <span>{a.likes}</span>
+                </button>
+                <button
+                  onClick={() => toggleDislike(a.id)}
+                  className={`p-1.5 rounded-lg tap-pop ${isDisliked ? "text-[#DC2626]" : "text-[var(--ink-muted)] hover-surface"}`}
+                  aria-label="Dislike"
+                >
+                  <ThumbsDown className="w-4 h-4" strokeWidth={1.6} />
+                </button>
+              </div>
 
-            <div className="flex-1 flex items-center justify-end gap-0">
-              <button
-                onClick={() => setCommentArticle(a)}
-                className="inline-flex items-center gap-1 text-xs font-medium px-1.5 py-1.5 rounded-lg text-white/85 tap-pop tabular"
-                aria-label="Comments"
-              >
-                <MessageSquare className="w-4 h-4" strokeWidth={1.7} />
-                <span>{a.commentsCount || 0}</span>
-              </button>
-              <button
-                onClick={() => speakStory(a)}
-                className={`p-1.5 rounded-lg tap-pop ${isSpeaking ? "text-[#22C55E]" : "text-white/85"}`}
-                aria-label="Listen"
-              >
-                {isSpeaking ? <VolumeX className="w-4 h-4" strokeWidth={1.7} /> : <Volume2 className="w-4 h-4" strokeWidth={1.7} />}
-              </button>
-              <button
-                onClick={() => toggleBookmark(a.id)}
-                className={`p-1.5 rounded-lg tap-pop ${isSaved ? "text-[#FFD000]" : "text-white/85"}`}
-                aria-label="Bookmark"
-              >
-                <Bookmark className={`w-4 h-4 ${isSaved ? "fill-current" : ""}`} strokeWidth={1.7} />
-              </button>
-              <button
-                onClick={() => setReportArticle(a)}
-                className="p-1.5 rounded-lg text-white/85 tap-pop"
-                aria-label="Flag"
-              >
-                <Flag className="w-3.5 h-3.5" strokeWidth={1.7} />
-              </button>
+              <div className="w-14 flex items-center justify-center shrink-0">
+                <button
+                  onClick={() => setShareArticle(a)}
+                  className="-mt-4 flex flex-col items-center pressable"
+                  aria-label="Share card"
+                >
+                  <span className="w-11 h-11 rounded-full bg-[#16A34A] text-white flex items-center justify-center shadow-md ring-4 ring-[var(--surface)]">
+                    <MessageCircle className="w-5 h-5 fill-white" />
+                  </span>
+                </button>
+              </div>
+
+              <div className="flex-1 flex items-center justify-end gap-0">
+                <button
+                  onClick={() => setCommentArticle(a)}
+                  className="inline-flex items-center gap-1 text-xs font-medium px-1.5 py-1.5 rounded-lg text-[var(--ink-muted)] hover-surface tap-pop tabular"
+                  aria-label="Comments"
+                >
+                  <MessageSquare className="w-4 h-4" strokeWidth={1.6} />
+                  <span>{a.commentsCount || 0}</span>
+                </button>
+                <button
+                  onClick={() => speakStory(a)}
+                  className={`p-1.5 rounded-lg tap-pop ${isSpeaking ? "text-[#15803D]" : "text-[var(--ink-muted)] hover-surface"}`}
+                  aria-label="Listen"
+                >
+                  {isSpeaking ? <VolumeX className="w-4 h-4" strokeWidth={1.6} /> : <Volume2 className="w-4 h-4" strokeWidth={1.6} />}
+                </button>
+                <button
+                  onClick={() => toggleBookmark(a.id)}
+                  className={`p-1.5 rounded-lg tap-pop ${isSaved ? "text-[#062356] dark:text-[#FFD000]" : "text-[var(--ink-muted)] hover-surface"}`}
+                  aria-label="Bookmark"
+                >
+                  <Bookmark className={`w-4 h-4 ${isSaved ? "fill-current" : ""}`} strokeWidth={1.6} />
+                </button>
+                <button
+                  onClick={() => setReportArticle(a)}
+                  className="p-1.5 rounded-lg text-[var(--ink-muted)] hover-surface tap-pop"
+                  aria-label="Flag"
+                >
+                  <Flag className="w-3.5 h-3.5" strokeWidth={1.6} />
+                </button>
+              </div>
             </div>
           </div>
         </div>
