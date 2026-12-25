@@ -5,7 +5,7 @@ export interface FeedDefinition {
   sourceName: string;
   sourceType: "official_govt" | "partner_rss";
   scope: "local" | "state" | "national" | "international";
-  category: "Civic" | "Politics" | "Weather" | "Business" | "Tech" | "Sports";
+  category: "Civic" | "Politics" | "Weather" | "Business" | "Tech" | "Sports" | "Entertainment";
 }
 
 export interface ParsedRssItem {
@@ -16,16 +16,17 @@ export interface ParsedRssItem {
   sourceName: string;
   sourceType: "official_govt" | "partner_rss";
   scope: "local" | "state" | "national" | "international";
-  category: "Civic" | "Politics" | "Weather" | "Business" | "Tech" | "Sports";
+  category: "Civic" | "Politics" | "Weather" | "Business" | "Tech" | "Sports" | "Entertainment";
   mandalId: string | null;
 }
 
 /**
- * Public official & photo-rich open RSS feeds.
+ * Public official & photo-rich open RSS feeds covering Andhra Pradesh, Telangana,
+ * India, Sports, Business, Tech, and Entertainment.
  * Always preserves publisher `sourceName` and `source_url` link-out.
- * All ingested items land in `status: "submitted"` for L1/L2/L3 editorial review.
  */
 export const PUBLIC_FEEDS: FeedDefinition[] = [
+  // Andhra Pradesh
   {
     url: "https://www.thehindu.com/news/national/andhra-pradesh/feeder/default.rss",
     sourceName: "The Hindu (AP)",
@@ -54,6 +55,22 @@ export const PUBLIC_FEEDS: FeedDefinition[] = [
     scope: "state",
     category: "Civic"
   },
+  // Telangana
+  {
+    url: "https://www.thehindu.com/news/national/telangana/feeder/default.rss",
+    sourceName: "The Hindu (Telangana)",
+    sourceType: "partner_rss",
+    scope: "state",
+    category: "Civic"
+  },
+  {
+    url: "https://www.thehindu.com/news/cities/Hyderabad/feeder/default.rss",
+    sourceName: "The Hindu (Hyderabad)",
+    sourceType: "partner_rss",
+    scope: "state",
+    category: "Civic"
+  },
+  // India & Categories
   {
     url: "https://feeds.feedburner.com/ndtvnews-india-news",
     sourceName: "NDTV India",
@@ -67,6 +84,34 @@ export const PUBLIC_FEEDS: FeedDefinition[] = [
     sourceType: "official_govt",
     scope: "national",
     category: "Civic"
+  },
+  {
+    url: "https://www.thehindu.com/sport/feeder/default.rss",
+    sourceName: "The Hindu (Sports)",
+    sourceType: "partner_rss",
+    scope: "national",
+    category: "Sports"
+  },
+  {
+    url: "https://www.thehindu.com/business/feeder/default.rss",
+    sourceName: "The Hindu (Business)",
+    sourceType: "partner_rss",
+    scope: "national",
+    category: "Business"
+  },
+  {
+    url: "https://www.thehindu.com/sci-tech/technology/feeder/default.rss",
+    sourceName: "The Hindu (Tech)",
+    sourceType: "partner_rss",
+    scope: "national",
+    category: "Tech"
+  },
+  {
+    url: "https://www.thehindu.com/entertainment/feeder/default.rss",
+    sourceName: "The Hindu (Entertainment)",
+    sourceType: "partner_rss",
+    scope: "national",
+    category: "Entertainment"
   }
 ];
 
@@ -113,15 +158,35 @@ function getRawTag(block: string, tag: string): string {
   return m ? m[1] : "";
 }
 
+/** Upgrades known news CDN thumbnail URLs to higher-resolution variants safely. */
+export function upgradeImageResolution(url: string): string {
+  return url
+    // The Hindu: LANDSCAPE_615 / SQUARE_320 -> LANDSCAPE_1200
+    .replace(/alternates\/(?:LANDSCAPE|SQUARE)_(?:140|240|320|435|460|500|615|660|730|960)\//i, "alternates/LANDSCAPE_1200/")
+    // NDTV: ?downsize=200:* / ?im=Resize=(320) -> 1200
+    .replace(/([?&]downsize=)(?:1\d{2}|2\d{2}|3\d{2}|4\d{2}|5\d{2}|6\d{2}):/i, "$11200:")
+    .replace(/([?&]w=)(?:1\d{2}|2\d{2}|3\d{2}|4\d{2}|5\d{2})(?=&|$)/i, "$11200");
+}
+
 export function extractImageUrl(block: string): string | null {
-  // Check <media:content>, <media:thumbnail>, <enclosure>
-  const mediaMatch = block.match(
-    /<(?:media:content|media:thumbnail|enclosure)[^>]+url=["']([^"']+)["']/i
-  );
-  if (mediaMatch) {
-    const candidate = decodeHtmlEntities(mediaMatch[1].trim());
-    if (/^https?:\/\//i.test(candidate)) return candidate;
+  let bestUrl: string | null = null;
+  let bestWidth = -1;
+
+  // Inspect ALL <media:content>, <media:thumbnail>, <enclosure> tags and pick the largest image
+  const mediaTags = block.match(/<(?:media:content|media:thumbnail|enclosure)[^>]+>/gi) || [];
+  for (const tag of mediaTags) {
+    const urlMatch = tag.match(/url=["']([^"']+)["']/i);
+    if (!urlMatch) continue;
+    const candidate = decodeHtmlEntities(urlMatch[1].trim());
+    if (!/^https?:\/\//i.test(candidate)) continue;
+    const wMatch = tag.match(/width=["'](\d+)["']/i);
+    const width = wMatch ? Number.parseInt(wMatch[1], 10) : 0;
+    if (width > bestWidth || bestUrl === null) {
+      bestWidth = width;
+      bestUrl = candidate;
+    }
   }
+  if (bestUrl) return upgradeImageResolution(bestUrl);
 
   // Fallback: inspect raw HTML inside <content:encoded> or <description> for <img src="...">
   const contentRaw = getRawTag(block, "content:encoded") || getRawTag(block, "description");
@@ -129,7 +194,7 @@ export function extractImageUrl(block: string): string | null {
   const imgMatch = decodedHtml.match(/<img[^>]+src=["']([^"']+)["']/i);
   if (imgMatch) {
     const candidate = decodeHtmlEntities(imgMatch[1].trim());
-    if (/^https?:\/\//i.test(candidate)) return candidate;
+    if (/^https?:\/\//i.test(candidate)) return upgradeImageResolution(candidate);
   }
   return null;
 }

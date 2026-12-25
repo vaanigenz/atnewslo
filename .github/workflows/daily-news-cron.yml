@@ -2,8 +2,8 @@ name: Daily News Ingest & Supabase Keep-Alive
 
 on:
   schedule:
-    # Runs every 6 hours UTC (keeps Supabase free tier active + drafts official news)
-    - cron: "0 */6 * * *"
+    # Runs every hour UTC (continuous AP/TS/India photo news + Supabase keep-alive)
+    - cron: "0 * * * *"
   workflow_dispatch:
 
 jobs:
@@ -20,3 +20,4 @@ jobs:
             exit 0
           fi
           curl -fsS -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/ingest-news"
+          curl -fsS -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/backfill-telugu" || true

@@ -107,7 +107,7 @@ export async function loadPublishedArticles(): Promise<Article[]> {
       .select("*")
       .eq("status", "published")
       .order("published_at", { ascending: false })
-      .limit(50);
+      .limit(80);
 
     if (error || !data || data.length === 0) return SAMPLE_ARTICLES;
     return (data as DbArticleRow[]).map(mapDbRowToArticle);

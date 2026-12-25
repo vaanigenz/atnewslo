@@ -77,7 +77,7 @@ export async function GET(req: NextRequest) {
         continue;
       }
       const xml = await res.text();
-      fetched.push(...parseRssItems(xml, feed, 8));
+      fetched.push(...parseRssItems(xml, feed, 10));
     } catch {
       sourceErrors.push(`${feed.sourceName}: fetch failed`);
     } finally {
@@ -90,7 +90,7 @@ export async function GET(req: NextRequest) {
     .from("articles")
     .select("source_url,title_en,title_te")
     .order("created_at", { ascending: false })
-    .limit(200);
+    .limit(400);
 
   const existingUrls = new Set<string>();
   const existingTitles = new Set<string>();
@@ -106,9 +106,9 @@ export async function GET(req: NextRequest) {
   let skipped = 0;
   let withPhoto = 0;
   let aiDrafted = 0;
-  const MAX_PER_RUN = 24;
-  const MAX_GEMINI_PER_RUN = 8;
-  const GEMINI_BUDGET_MS = 40_000;
+  const MAX_PER_RUN = 60;
+  const MAX_GEMINI_PER_RUN = 12;
+  const GEMINI_BUDGET_MS = 45_000;
   const startedAt = Date.now();
 
   for (const item of fetched) {
