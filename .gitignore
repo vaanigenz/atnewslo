@@ -11,3 +11,9 @@ Thumbs.db
 *.tsbuildinfo
 /mobile-shell/android/
 /mobile-shell/ios/
+
+*.jks
+*.keystore
+*.p12
+*.aab
+*.apk

@@ -6,10 +6,13 @@ import {
   Bookmark,
   Newspaper,
   House,
-  Settings2,
+  Settings,
+  UserRound,
+  LayoutGrid,
+  ListFilter,
+  CirclePlus,
   RefreshCw,
   ArrowUpRight,
-  ArrowLeft,
   ChevronDown,
   ChevronUp,
   Bell,
@@ -29,7 +32,7 @@ import { ShareCardModal } from "./ShareCardCanvas";
 import { FlipDeck } from "./FlipDeck";
 import { BrowserAlerts } from "./BrowserAlerts";
 import { LocalDesk } from "./LocalDesk";
-import { Story, Photo, Dialog, Feedback, type Action } from "./StoryTools";
+import { Story, Dialog, Feedback, type Action } from "./StoryTools";
 import {
   regions,
   title,
@@ -50,7 +53,7 @@ import type { Article, Lang, PincodeEntry } from "@/lib/types";
 
 const icons = { local: MapPin, ap: MapIcon, ts: Landmark, india: Compass };
 type Page = "home" | Edition;
-type Panel = Action | "location" | "settings" | "verify" | null;
+type Panel = Action | "desk" | "topics" | "location" | "settings" | "verify" | null;
 
 export function NewsApp() {
   const [lang, language] = useState<Lang>("te");
@@ -70,6 +73,8 @@ export function NewsApp() {
   const [term, submit] = useState("");
   const [code, check] = useState("");
   const [message, notify] = useState("");
+  const [slide, setSlide] = useState(0);
+  const rail = useRef<HTMLDivElement>(null);
   const [category, filter] = useState("");
   const te = lang === "te";
   const t = (en: string, tel: string) => (te ? tel : en);
@@ -164,6 +169,18 @@ export function NewsApp() {
   const india = useFeed(preview("india"), refresh, home, lang);
   const front = { local, ap, ts, india };
   const breaking = useFeed(preview("breaking"), refresh, home, lang);
+  const latest = useFeed(
+    ready && (home || (page === "search" && !term)) ? keyFor("all") : "",
+    refresh,
+    true,
+    lang,
+  );
+  const clips = useFeed(preview("video"), refresh, true, lang);
+  const gallery = clips.items.length
+    ? clips.items
+    : lite
+      ? []
+      : latest.items.filter((x) => x.imageUrl && x.sensitivityFlag === "normal").slice(0, 6);
   const [press, setPress] = useState<DistrictLink[]>([]);
   const [checking, checkingPress] = useState(true);
   const [pressError, failPress] = useState(false);
@@ -228,15 +245,10 @@ export function NewsApp() {
       </>
     );
   }
-  const regional = [...ap.items, ...ts.items, ...india.items]
-    .filter((x) => x.sensitivityFlag === "normal")
-    .sort(
-      (a, b) =>
-        Number(!!b.imageUrl) - Number(!!a.imageUrl) ||
-        Number(/[ఀ-౿]/.test(title(b, lang)) === te) - Number(/[ఀ-౿]/.test(title(a, lang)) === te),
-    );
-  const hero = local.items[0] || (!local.loading ? regional[0] : undefined);
-  const top = breaking.items.find((a) => a.id !== hero?.id);
+  const hero = latest.items[0] || local.items[0] || ap.items[0] || ts.items[0] || india.items[0];
+  const top = breaking.items[0] || hero;
+  const covers = { all: latest, ...front };
+  const editions = ["all", ...regions] as const;
   const feedKey =
     !ready || home
       ? ""
@@ -326,13 +338,13 @@ export function NewsApp() {
       {t("Try again", "మళ్ళీ ప్రయత్నించండి")}
     </button>
   );
-  const stale = home ? local : feed;
+  const stale = home ? latest : feed;
   const nav = [
     ["home", House, t("Home", "హోమ్")],
     ["all", Newspaper, t("News", "వార్తలు")],
-    ["video", Clapperboard, label("video")],
-    ["saved", Bookmark, t("Saved", "సేవ్")],
-    ["settings", Settings2, t("More", "మరిన్ని")],
+    ["desk", LayoutGrid, t("Local", "స్థానికం")],
+    ["search", Search, label("search")],
+    ["settings", UserRound, t("Me", "మీరు")],
   ] as const;
   const empty =
     page === "search" && !term
@@ -343,8 +355,12 @@ export function NewsApp() {
           ? t("Story unavailable or withdrawn", "ఈ వార్త ప్రస్తుతం తెలుగులో అందుబాటులో లేదు")
           : t("No updates in this section yet", "ఇంకా కొత్త వార్తలు లేవు");
   return (
-    <main className={"reader " + (te ? "font-te" : "")} lang={lang}>
-      <header className="mast">
+    <main className={"reader " + (home ? "front " : "") + (te ? "font-te" : "")} lang={lang}>
+      <header
+        className={
+          "mast" + (a && a.imageUrl && !a.videoUrl && page !== "search" && !stale.error ? " floating" : "")
+        }
+      >
         {home ? (
           <>
             <BrandLogo inverted />
@@ -352,37 +368,46 @@ export function NewsApp() {
             <button className="language" onClick={() => language(te ? "en" : "te")}>
               {te ? "EN" : "తెలుగు"}
             </button>
+            <button aria-label={label("breaking")} onClick={() => go("breaking")}>
+              <Bell />
+            </button>
+            <a href="/reporter" aria-label={t("Submit news", "వార్త పంపండి")} className="p-2 text-yellow-400">
+              <CirclePlus size={22} />
+            </a>
           </>
         ) : (
           <>
             <button aria-label={t("Home", "హోమ్")} onClick={() => go("home")}>
-              <ArrowLeft />
+              <House />
             </button>
-            <strong className="flex-1">{label(page)}</strong>
-            {page === "local" && (
-              <button className="locator" onClick={() => show("location")}>
-                <span>{place}</span>
-                <ChevronDown size={15} />
-              </button>
+            {(["all", "local", "ap", "ts", "india"] as Page[]).includes(page) ? (
+              <>
+                <div className="switcher">
+                  <button aria-pressed={page !== "local"} onClick={() => go("all")}>
+                    {page === "local" || page === "all" ? t("News", "వార్తలు") : label(page)}
+                    {!!rows.length && page !== "local" && (
+                      <b>
+                        {rows.length}
+                        {feed.more ? "+" : ""}
+                      </b>
+                    )}
+                  </button>
+                  <button aria-pressed={page === "local"} onClick={() => go("local")}>
+                    {label("local")}
+                  </button>
+                </div>
+                <button aria-label={t("Topics and filters", "విభాగాలు")} onClick={() => show("topics")}>
+                  <ListFilter />
+                </button>
+              </>
+            ) : (
+              <strong className="flex-1">{label(page)}</strong>
             )}
-            <button aria-label={t("Refresh", "రిఫ్రెష్ చేయండి")} onClick={update}>
-              <RefreshCw size={18} className={pending ? "animate-spin" : ""} />
-            </button>
           </>
         )}
-        <button aria-label={t("Search", "వెతకండి")} onClick={() => go("search")}>
-          <Search />
+        <button aria-label={t("Settings", "సెట్టింగ్‌లు")} onClick={() => show("settings")}>
+          <Settings />
         </button>
-        {home && (
-          <button
-            aria-label={t("Breaking news", "ముఖ్య వార్తలు")}
-            className="relative"
-            onClick={() => go("breaking")}
-          >
-            <Bell />
-            {!!breaking.items.length && <i />}
-          </button>
-        )}
       </header>
       {stale.error && stale.items.length > 0 && (
         <div className="offline">
@@ -409,86 +434,119 @@ export function NewsApp() {
               <RefreshCw size={14} className={local.loading ? "animate-spin" : ""} />
             </button>
           </div>
+          <div className="cover-strip">
+            <div
+              ref={rail}
+              className="cover-rail no-scrollbar"
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                setSlide(Math.round(el.scrollLeft / ((el.firstElementChild?.clientWidth || 1) + 12)));
+              }}
+            >
+              {editions.map((r, i) => {
+                const batch = covers[r];
+                const item = batch.items.find((x) => x.sensitivityFlag === "normal" && x.imageUrl);
+                const Icon = r === "all" ? Newspaper : icons[r];
+                const count = batch.items.length;
+                const name = r === "all" ? t("News", "వార్తలు") : label(r);
+                const unread = batch.items.filter((x) => !readIds.includes(x.id)).length;
+                return (
+                  <button key={r} className="cover" onClick={() => go(r)}>
+                    {item && !lite && (
+                      <img alt="" src={item.imageUrl} onError={(e) => (e.currentTarget.hidden = true)} />
+                    )}
+                    <Icon className="cover-icon" size={100} />
+                    <span className="cover-head">
+                      <b>{i + 1}</b>
+                      <span>
+                        {name}
+                        <small>
+                          {count
+                            ? count + (batch.more ? "+ " : " ") + t("stories", "వార్తలు")
+                            : r === "local" && links.length
+                              ? t("In the press", "పత్రికల్లో")
+                              : batch.loading
+                                ? "…"
+                                : t("Browse", "చూడండి")}
+                        </small>
+                      </span>
+                      <ArrowUpRight />
+                    </span>
+                    <strong>{name}</strong>
+                    <span className="cover-link">
+                      {unread ? unread + " " + t("unread", "కొత్తవి") : t("Open edition", "వార్తలు చూడండి")}{" "}
+                      <ArrowRight size={18} />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="dots">
+              {editions.map((r, i) => (
+                <button
+                  key={r}
+                  aria-label={label(r)}
+                  aria-current={slide === i ? "true" : undefined}
+                  onClick={() =>
+                    rail.current?.children[i]?.scrollIntoView({ block: "nearest", inline: "start" })
+                  }
+                />
+              ))}
+            </div>
+          </div>
           {top && (
-            <button className="flash" onClick={() => go("breaking")}>
-              <b>{label("breaking")}</b>
+            <button className="flash" onClick={() => openStory(top)}>
+              <b>{breaking.items.length ? label("breaking") : t("Latest", "తాజా")}</b>
               <span>{title(top, lang)}</span>
+              <ArrowUpRight size={18} />
             </button>
           )}
-          <section className="lead">
-            {hero ? (
-              <>
-                <Photo key={hero.id} a={hero} lang={lang} open={() => show("photo")} />
-                <button
-                  className="lead-title"
-                  onClick={() => (local.items[0] ? go("local") : openStory(hero))}
-                >
-                  <span className="kicker">
-                    {hero.isBreaking ? label("breaking") : te ? hero.mandalNameTe : hero.mandalNameEn} ·{" "}
-                    {time(hero, lang)}
-                  </span>
-                  <h1>{title(hero, lang)}</h1>
-                </button>
-              </>
-            ) : local.loading ? (
-              <div className="skeleton h-36" />
-            ) : (
-              <div className="blank-local">
-                <BookOpen />
-                <div>
-                  <b>{label("local")}</b>
-                  <p>
-                    {local.error
-                      ? t("Local news unavailable", "స్థానిక వార్తలు అందుబాటులో లేవు")
-                      : t("No new local stories", "స్థానిక వార్తలు ఇంకా లేవు")}
-                  </p>
-                </div>
-                {local.error ? (
-                  retry
-                ) : (
-                  <button onClick={() => go("all")}>
-                    <ArrowRight />
-                  </button>
-                )}
-              </div>
-            )}
-          </section>
-          <h2>{t("Editions", "వార్తా విభాగాలు")}</h2>
-          <div className="editions">
-            {regions.map((r) => {
-              const Icon = icons[r],
-                batch = front[r],
-                item = batch.items[0];
-              const unread = batch.items.filter((x) => !readIds.includes(x.id)).length;
-              return (
-                <button className="edition pressable" key={r} onClick={() => go(r)}>
-                  <span>
-                    <Icon size={20} />
-                    {unread > 0 && !batch.error ? (
-                      <em className="text-xs not-italic font-semibold">
-                        {unread}
-                        {batch.more ? "+" : ""} {t("unread", "కొత్తవి")}
-                      </em>
-                    ) : (
-                      <ArrowUpRight size={16} />
+          {!!gallery.length && (
+            <>
+              <h2>
+                {clips.items.length
+                  ? t("News reels", "వార్తల వీడియోలు")
+                  : t("Photo stories", "చిత్ర వార్తలు")}
+              </h2>
+              <div className="clip-row no-scrollbar">
+                {gallery.map((item) => (
+                  <button key={item.id} onClick={() => openStory(item)}>
+                    {item.imageUrl && !lite && item.sensitivityFlag === "normal" && (
+                      <img
+                        src={item.imageUrl}
+                        alt=""
+                        loading="lazy"
+                        onError={(e) => (e.currentTarget.hidden = true)}
+                      />
                     )}
-                  </span>
-                  <strong>{label(r)}</strong>
-                  <small>
-                    {item
-                      ? time(item, lang)
-                      : r === "local" && links.length
-                        ? t("Publisher headlines", "పత్రికల శీర్షికలు")
-                        : batch.loading
-                          ? "…"
-                          : batch.error
-                            ? t("Unavailable", "అందుబాటులో లేదు")
-                            : t("No stories yet", "వార్తలు లేవు")}
-                  </small>
-                </button>
-              );
-            })}
-          </div>
+                    {item.videoUrl ? <Clapperboard /> : <ArrowUpRight />}
+                    <strong>{title(item, lang)}</strong>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          {latest.items.some((item) => !gallery.includes(item)) && <h2>{label("all")}</h2>}
+          {latest.items
+            .filter((item) => !gallery.includes(item))
+            .slice(0, 4)
+            .map((item) => (
+              <button className="headline" key={item.id} onClick={() => openStory(item)}>
+                {!lite && item.imageUrl && item.sensitivityFlag === "normal" && (
+                  <img
+                    src={item.imageUrl}
+                    alt=""
+                    loading="lazy"
+                    onError={(e) => (e.currentTarget.hidden = true)}
+                  />
+                )}
+                <span>
+                  <small>{time(item, lang)}</small>
+                  <b>{title(item, lang)}</b>
+                </span>
+              </button>
+            ))}
+          {!latest.items.length && (latest.loading ? <div className="skeleton h-24" /> : retry)}
           {local.items.length > 1 && (
             <>
               <h2>{t("More from Markapur", "మరిన్ని స్థానిక వార్తలు")}</h2>
@@ -535,7 +593,6 @@ export function NewsApp() {
               )}
             </section>
           )}
-          {ready && <LocalDesk lang={lang} mandal={mandal} refresh={refresh} />}
         </div>
       ) : (
         <>
@@ -550,36 +607,81 @@ export function NewsApp() {
               onChange={(e) => search(e.target.value)}
             />
           )}
-          {(["all", "ap", "ts", "local", "india"] as Page[]).includes(page) && (
-            <div className="topics no-scrollbar">
-              {page === "local" &&
-                !!links.length &&
-                (category === "press" || !!feed.items.length || !!category) && (
-                  <button
-                    aria-pressed={category === "press"}
-                    onClick={() => {
-                      turn(0);
-                      filter("press");
-                    }}
-                  >
-                    {t("In the press", "పత్రికల్లో")}
-                  </button>
-                )}
-              {["", ...Object.keys(newsTopics)].map((c) => (
+          {panel === "topics" && (
+            <Dialog label={t("Topics and filters", "విభాగాలు")} close={close}>
+              <button className="row" onClick={() => show("location")}>
+                <MapPin /> {place}
+              </button>
+              <button
+                className="row"
+                onClick={() => {
+                  update();
+                  close();
+                }}
+              >
+                <RefreshCw /> {t("Refresh", "రిఫ్రెష్ చేయండి")}
+              </button>
+              {page === "local" && !!links.length && (
                 <button
-                  key={c}
-                  aria-pressed={category === c}
+                  className="row"
                   onClick={() => {
                     turn(0);
-                    filter(c);
+                    filter("press");
+                    close();
                   }}
                 >
-                  {te ? newsTopics[c] || "అన్నీ" : c || "All"}
+                  {t("In the press", "పత్రికల్లో")}
+                </button>
+              )}
+              <div className="topics flex-wrap gap-2">
+                {["", ...Object.keys(newsTopics)].map((c) => (
+                  <button
+                    key={c}
+                    aria-pressed={category === c}
+                    onClick={() => {
+                      turn(0);
+                      filter(c);
+                      close();
+                    }}
+                  >
+                    {te ? newsTopics[c] || "అన్నీ" : c || "All"}
+                  </button>
+                ))}
+              </div>
+            </Dialog>
+          )}
+          {page === "search" && !term ? (
+            <section className="home discovery no-scrollbar">
+              <h2>{t("Explore mandals", "మండలాలు")}</h2>
+              <div className="topics no-scrollbar">
+                {MARKAPUR_MANDALS.map((m) => (
+                  <button key={m.id} onClick={() => search(te ? m.nameTe : m.nameEn)}>
+                    {te ? m.nameTe : m.nameEn}
+                  </button>
+                ))}
+              </div>
+              <button className="row" onClick={() => show("verify")}>
+                {t("Verify a story code", "వార్త కోడ్ తనిఖీ")} <ArrowUpRight />
+              </button>
+              <h2>{label("all")}</h2>
+              {latest.items.map((item) => (
+                <button className="headline" key={item.id} onClick={() => openStory(item)}>
+                  {!lite && item.imageUrl && item.sensitivityFlag === "normal" && (
+                    <img
+                      src={item.imageUrl}
+                      alt=""
+                      loading="lazy"
+                      onError={(e) => (e.currentTarget.hidden = true)}
+                    />
+                  )}
+                  <span>
+                    <small>{time(item, lang)}</small>
+                    <b>{title(item, lang)}</b>
+                  </span>
                 </button>
               ))}
-            </div>
-          )}
-          {pressView && links.length ? (
+            </section>
+          ) : pressView && links.length ? (
             <section className="home no-scrollbar" key={mandal}>
               {pressList(24)}
             </section>
@@ -657,19 +759,39 @@ export function NewsApp() {
           )}
         </>
       )}
-      {(home || !a) && (
-        <nav>
-          {nav.map(([key, Icon, text]) => (
-            <button
-              key={key}
-              aria-current={page === key ? "page" : undefined}
-              onClick={() => (key === "settings" ? show("settings") : go(key))}
-            >
-              <Icon />
-              {text}
-            </button>
-          ))}
-        </nav>
+      <nav>
+        {nav.map(([key, Icon, text]) => (
+          <button
+            key={key}
+            aria-current={
+              (
+                panel === "settings" || panel === "desk"
+                  ? panel === key
+                  : page === key || (key === "all" && !home && page !== "search")
+              )
+                ? "page"
+                : undefined
+            }
+            onClick={() => (key === "settings" || key === "desk" ? show(key) : go(key))}
+          >
+            <Icon />
+            {text}
+          </button>
+        ))}
+      </nav>
+      {panel === "desk" && (
+        <Dialog label={t("Local", "స్థానికం")} close={close}>
+          <button className="row" onClick={() => show("location")}>
+            <MapPin /> {place}
+          </button>
+          <button className="row" onClick={() => go("local")}>
+            {label("local")} <ArrowRight />
+          </button>
+          <button className="row" onClick={() => go("video")}>
+            {label("video")} <Clapperboard />
+          </button>
+          <LocalDesk lang={lang} mandal={mandal} refresh={refresh} />
+        </Dialog>
       )}
       {message && (
         <div className="notice" role="status">
@@ -691,6 +813,15 @@ export function NewsApp() {
       )}
       {panel === "settings" && (
         <Dialog label={t("Settings", "సెట్టింగ్‌లు")} close={close}>
+          <a className="studio" href="/reporter">
+            {t("Citizen reporter studio", "సిటిజన్ రిపోర్టర్ స్టూడియో")} <ArrowRight />
+          </a>
+          <button className="row" onClick={() => go("saved")}>
+            <Bookmark /> {label("saved")} ({marks.length})
+          </button>
+          <button className="row" onClick={() => go("video")}>
+            <Clapperboard /> {label("video")}
+          </button>
           <button className="row" onClick={() => language(te ? "en" : "te")}>
             {te ? "ఇంగ్లీష్" : "తెలుగు"}
           </button>
@@ -711,7 +842,7 @@ export function NewsApp() {
               }}
             >
               {name}
-              {v && <Check />}
+              <span className="toggle">{v && <Check size={15} />}</span>
             </button>
           ))}
           <BrowserAlerts
@@ -727,7 +858,7 @@ export function NewsApp() {
             ["reporter", "Submit news", "వార్త పంపండి"],
             ["admin", "Newsroom", "న్యూస్‌రూమ్"],
             ["editorial-policy", "Editorial policy", "సంపాదకీయ విధానం"],
-            ["grievance", "Grievances", "ఫిర్యాదులు"],
+            ["grievance", "Help & complaints", "సహాయం, ఫిర్యాదులు"],
             ["privacy", "Privacy", "గోప్యత"],
             ["terms", "Terms", "నిబంధనలు"],
             ["delete-account", "Delete account", "ఖాతా తొలగించండి"],

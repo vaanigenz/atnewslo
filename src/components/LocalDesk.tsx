@@ -71,12 +71,21 @@ export function LocalDesk({ lang, mandal, refresh }: { lang: Lang; mandal: strin
     };
   }, [mandal, refresh, te]);
   const near = (e: Entry) => mandal === "all" || !e.mandal_id || e.mandal_id === mandal;
+  const [keyword, setKeyword] = useState("");
   const jobs =
     data?.jobs.filter(
       (j) =>
+        near(j) &&
+        !/\b(sample|demo)\b/i.test(j.org_name) &&
         (!te || isTelugu(j.title_te)) &&
         (!j.last_date || Date.parse(j.last_date + "T23:59:59+05:30") > Date.now()),
     ) || [];
+  const matches = jobs.filter((j) =>
+    [j.title_en, j.title_te, j.org_name, j.location]
+      .join(" ")
+      .toLowerCase()
+      .includes(keyword.trim().toLowerCase()),
+  );
   const events =
     data?.events.filter(
       (e) => (!te || isTelugu(e.title_te)) && near(e) && Date.parse(e.event_date) > Date.now(),
@@ -145,7 +154,21 @@ export function LocalDesk({ lang, mandal, refresh }: { lang: Lang; mandal: strin
             <BriefcaseBusiness />
             {te ? "ఉద్యోగాలు" : "Local jobs"} ({jobs.length})
           </summary>
-          {jobs.map((j) => (
+          <p className="p-3 bg-amber-50 text-amber-950 rounded-xl">
+            {te
+              ? "ఉద్యోగం కోసం డబ్బు చెల్లించవద్దు. యజమానిని నేరుగా సంప్రదించండి."
+              : "Never pay for a job. Verify directly with the employer."}
+          </p>
+          <input
+            type="search"
+            className="search"
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+            placeholder={te ? "ఉద్యోగం, సంస్థ లేదా ప్రాంతం" : "Search jobs, employers or places"}
+            aria-label={te ? "ఉద్యోగాల శోధన" : "Search jobs"}
+          />
+          {!matches.length && <p>{te ? "ఫలితాలు లేవు" : "No matches"}</p>}
+          {matches.map((j) => (
             <div key={j.id} className="listing">
               <strong>{te ? j.title_te : j.title_en}</strong>
               <p>
@@ -155,8 +178,17 @@ export function LocalDesk({ lang, mandal, refresh }: { lang: Lang; mandal: strin
                 {j.qualification} · {j.salary}
               </p>
               <a href={"tel:" + j.phone.replace(/[^+0-9]/g, "")}>
-                <Phone size={14} /> {j.phone}
+                <Phone size={14} /> {te ? "కాల్ చేయండి" : "Call now"}
               </a>
+              {/^(91)?[6-9]\d{9}$/.test(j.phone.replace(/\D/g, "")) && (
+                <a
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  href={"https://wa.me/91" + j.phone.replace(/\D/g, "").slice(-10)}
+                >
+                  {te ? "వాట్సాప్" : "WhatsApp"}
+                </a>
+              )}
             </div>
           ))}
         </details>

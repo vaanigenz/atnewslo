@@ -65,6 +65,7 @@ export function Photo({
       onClick={open}
       aria-label={te ? "పూర్తి చిత్రం" : "View full photo"}
     >
+      {!small && <img className="photo-fill" src={a.imageUrl} draggable={false} alt="" aria-hidden />}
       <img
         src={a.imageUrl}
         alt={title(a, lang)}
@@ -106,14 +107,14 @@ export function Story({ a, active, lang, bookmark, toggle, open, large }: StoryP
     setError(false);
     try {
       if (reaction) {
-        await request("/api/articles/react", { articleId: a.id, kind: "un" + reaction });
-        setCounts((c) => ({ ...c, [reaction]: Math.max(0, c[reaction as keyof typeof c] - 1) }));
+        const { counts } = await request("/api/articles/react", { articleId: a.id, kind: "un" + reaction });
+        setCounts({ like: counts.likes_count, dislike: counts.dislikes_count });
         setReaction("");
         save(key, "");
       }
       if (kind !== reaction) {
-        await request("/api/articles/react", { articleId: a.id, kind });
-        setCounts((c) => ({ ...c, [kind]: c[kind] + 1 }));
+        const { counts } = await request("/api/articles/react", { articleId: a.id, kind });
+        setCounts({ like: counts.likes_count, dislike: counts.dislikes_count });
         setReaction(kind);
         save(key, kind);
       }
@@ -126,6 +127,11 @@ export function Story({ a, active, lang, bookmark, toggle, open, large }: StoryP
   return (
     <article className={"story" + (large ? " large" : "")}>
       <Photo a={a} lang={lang} open={() => open("photo")} active={active} />
+      {a.shortCode && a.imageUrl && !a.videoUrl && a.sensitivityFlag === "normal" && (
+        <div className="story-code">
+          AT@NewsLo <b>{a.shortCode}</b>
+        </div>
+      )}
       <button className="copy" onClick={() => open("read")}>
         <span className="kicker">
           {a.isBreaking && <b>{te ? "బ్రేకింగ్" : "Breaking"}</b>}
@@ -267,7 +273,13 @@ export function Feedback({ a, lang, report }: { a: Article; lang: Lang; report: 
           value={body}
           onChange={(e) => change(e.target.value)}
           placeholder={
-            report ? (te ? "ఏమి తప్పుగా ఉంది?" : "What needs correcting?") : te ? "మీ అభిప్రాయం" : "Write a comment"
+            report
+              ? te
+                ? "ఏమి తప్పుగా ఉంది?"
+                : "What needs correcting?"
+              : te
+                ? "మీ అభిప్రాయం"
+                : "Write a comment"
           }
         />
         <button className="gold" disabled={busy || body.trim().length < (report ? 3 : 1)}>

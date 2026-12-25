@@ -35,9 +35,15 @@ jobs:
           java-version: "21"
       - run: npm ci
       - run: npm run android
-      - name: Assemble debug APK with the runner Android SDK
+      - name: Build debug APK and unsigned Play bundle
         working-directory: mobile-shell/android
-        run: bash gradlew assembleDebug --no-daemon
+        run: bash gradlew assembleDebug bundleRelease --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATNewslo-Play-unsigned
+          path: mobile-shell/android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
           name: ATNewslo-Android-APK
@@ -57,7 +63,7 @@ jobs:
       - run: npm ci
       - run: npm run ios
       - working-directory: mobile-shell/ios/App
-        run: xcodebuild -workspace App.xcworkspace -scheme App -configuration Debug -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO build
+        run: xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO build
       - uses: actions/upload-artifact@v4
         with:
           name: ATNewslo-iOS-Xcode-Project
