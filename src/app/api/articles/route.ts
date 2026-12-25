@@ -221,9 +221,9 @@ export async function POST(req: NextRequest) {
       .slice(0, 48)}-${Date.now().toString(36)}`;
     const districtId = DEFAULT_DISTRICT_ID;
     if (!authUser)
-      return NextResponse.json({ ok: false, error: "Sign in before submitting." }, { status: 401 });
-    if (authUser.role !== "reporter" && !isAuthorizedEditorRole(authUser.role))
-      return NextResponse.json({ ok: false, error: "Reporter access required." }, { status: 403 });
+      return NextResponse.json({ ok: false, error: "Sign in as a citizen or reporter before submitting." }, { status: 401 });
+    // Any registered citizen ("reader"), reporter, or editor may submit — EVERY submission stays
+    // in `status: "submitted"` with server-derived `author_verified` until L1/L2/L3 review!
     if (
       (body.scope === "state" && !body.stateId) ||
       (body.scope === "local" && !MARKAPUR_MANDALS.some((m) => m.id === body.mandalId))

@@ -3,8 +3,8 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowUpRight,
-  ChevronLeft,
-  ChevronRight,
+  ChevronDown,
+  ChevronUp,
   Copy,
   LayoutGrid,
   Pause,
@@ -17,6 +17,17 @@ import {
 import { FlipDeck } from "./FlipDeck";
 import type { Lang } from "@/lib/types";
 import type { VideoFeedItem } from "@/lib/video-feeds";
+
+function formatShortTime(iso: string, te: boolean): string {
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return "";
+  return new Date(ts).toLocaleTimeString(te ? "te-IN" : "en-IN", {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+    timeZone: "Asia/Kolkata",
+  });
+}
 
 export function ReelsPlayer({
   videos,
@@ -111,23 +122,7 @@ export function ReelsPlayer({
       className="rn-reels-player"
       aria-label={t("News Shorts Player", "న్యూస్ షార్ట్స్ ప్లేయర్")}
     >
-      {/* Generous swipeable Deep Navy top bar — dragging here ALWAYS switches Reels! */}
-      <div className="rn-reel-top-bar">
-        <button type="button" className="rn-reel-top-back" onClick={onBack} aria-label={t("Back", "వెనక్కి")}>
-          <ArrowLeft size={19} />
-        </button>
-        <span className="rn-reel-top-title">
-          {t("NEWS SHORTS", "న్యూస్ షార్ట్స్")} · {idx + 1}/{videos.length}
-        </span>
-        <span className="rn-reel-top-brand inline">
-          <span style={{ color: "#FF3939" }}>AT</span>
-          <span style={{ color: "#FFD000" }}>@</span>
-          <span style={{ color: "#06A8E4" }}>News</span>
-          <span style={{ color: "#FFFFFF" }}>Lo</span>
-        </span>
-      </div>
-
-      {/* FlipDeck wraps the framed video + large bottom swipe card so thumbs NEVER get trapped in YouTube's iframe */}
+      {/* 100% Edge-to-Edge Full-Screen Vertical Reel Deck matching reference */}
       <FlipDeck
         items={videos}
         activeIndex={idx}
@@ -146,92 +141,85 @@ export function ReelsPlayer({
             : "";
 
           return (
-            <div className="rn-reel-stage">
-              {/* Inset rounded player card — side gutters & top/bottom stay swipeable! */}
-              <div className="rn-reel-card-wrap">
-                <div className="rn-reel-media-box">
-                  {item.thumbnail && (
-                    <img
-                      src={item.thumbnail}
-                      alt={item.title}
-                      className="rn-reel-poster-bg"
-                      draggable={false}
-                    />
-                  )}
-                  <div className="rn-reel-facade-scrim" aria-hidden />
+            <div className="rn-reel-stage rn-reel-fullscreen">
+              {item.thumbnail && (
+                <img
+                  src={item.thumbnail}
+                  alt={item.title}
+                  className="rn-reel-poster-bg"
+                  draggable={false}
+                />
+              )}
+              <div className="rn-reel-facade-scrim" aria-hidden />
 
-                  {isMp4 ? (
-                    <video
-                      key={item.id}
-                      src={item.mediaUrl}
-                      poster={item.thumbnail || undefined}
-                      playsInline
-                      muted={muted}
-                      loop
-                      autoPlay={isCurrent && !docHidden && !paused}
-                      ref={(el) => {
-                        if (isCurrent) activeVideoRef.current = el;
-                        if (!el) return;
-                        if (!isCurrent || paused || docHidden) el.pause();
-                        else void el.play().catch(() => {});
-                      }}
-                      className="rn-reel-video"
-                    />
-                  ) : isCurrent && !docHidden ? (
-                    <iframe
-                      key={item.id}
-                      src={ytSrc}
-                      title={item.title}
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-                      allowFullScreen
-                      className="rn-reel-iframe"
-                    />
-                  ) : null}
+              {isMp4 ? (
+                <video
+                  key={item.id}
+                  src={item.mediaUrl}
+                  poster={item.thumbnail || undefined}
+                  playsInline
+                  muted={muted}
+                  loop
+                  autoPlay={isCurrent && !docHidden && !paused}
+                  ref={(el) => {
+                    if (isCurrent) activeVideoRef.current = el;
+                    if (!el) return;
+                    if (!isCurrent || paused || docHidden) el.pause();
+                    else void el.play().catch(() => {});
+                  }}
+                  className="rn-reel-video"
+                />
+              ) : isCurrent && !docHidden ? (
+                <iframe
+                  key={item.id}
+                  src={ytSrc}
+                  title={item.title}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+                  allowFullScreen
+                  className="rn-reel-iframe"
+                />
+              ) : null}
 
-                  {isMp4 && <div className="rn-reel-gesture-layer" aria-hidden />}
+              {/* Full-screen swipe layer for direct MP4 clips; subtle edge swipe zones for YouTube iframes */}
+              {isMp4 ? (
+                <div className="rn-reel-gesture-layer" aria-hidden />
+              ) : (
+                <>
+                  <div className="rn-reel-edge-swipe left" aria-hidden />
+                  <div className="rn-reel-edge-swipe right" aria-hidden />
+                </>
+              )}
 
-                  {isMp4 && (
-                    <button
-                      type="button"
-                      className="rn-reel-mute-pill"
-                      onClick={() => setMuted((m) => !m)}
-                      aria-label={muted ? t("Unmute", "సౌండ్ ఆన్") : t("Mute", "మ్యూట్")}
-                    >
-                      {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
-                    </button>
-                  )}
-                </div>
+              {isMp4 && (
+                <button
+                  type="button"
+                  className="rn-reel-mute-pill"
+                  onClick={() => setMuted((m) => !m)}
+                  aria-label={muted ? t("Unmute", "సౌండ్ ఆన్") : t("Mute", "మ్యూట్")}
+                >
+                  {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+                </button>
+              )}
+
+              {/* Compact AT@NewsLo top-right badge (matching reference!) */}
+              <div className="rn-reel-top-brand">
+                <span style={{ color: "#FF3939" }}>AT</span>
+                <span style={{ color: "#FFD000" }}>@</span>
+                <span style={{ color: "#06A8E4" }}>News</span>
+                <span style={{ color: "#FFFFFF" }}>Lo</span>
               </div>
 
-              {/* Tall thumb-friendly swipe card BELOW iframe (NOT inside YouTube!) */}
-              <div className="rn-reel-swipe-card">
-                <div className="rn-reel-swipe-meta">
-                  <span className="rn-reel-channel">{te ? item.channelTe : item.channel}</span>
-                  <span className="rn-reel-swipe-hint">
-                    {t("Swipe here ↑↓", "ఇక్కడ పైకి/కిందికి స్వైప్")}
-                  </span>
-                </div>
-                <p className="rn-reel-card-title">{item.title}</p>
-                <div className="rn-reel-card-nav">
-                  <button
-                    type="button"
-                    disabled={i <= 0}
-                    onClick={() => setIdx((n) => Math.max(0, n - 1))}
-                  >
-                    <ChevronLeft size={16} /> {t("Prev", "మునుపటి")}
-                  </button>
-                  <span className="tabular">{i + 1} / {videos.length}</span>
-                  <button
-                    type="button"
-                    disabled={i >= videos.length - 1}
-                    onClick={() => setIdx((n) => Math.min(videos.length - 1, n + 1))}
-                  >
-                    {t("Next", "తదుపరి")} <ChevronRight size={16} />
-                  </button>
-                </div>
+              {/* Reference-matched bottom-left timestamp & bottom-right "1 of 16" pill */}
+              <div className="rn-reel-fs-meta">
+                <span className="rn-reel-fs-time">
+                  {formatShortTime(item.publishedAt, te)}
+                </span>
+                <span className="rn-reel-fs-count tabular">
+                  {i + 1} {t("of", "/")} {videos.length}
+                </span>
               </div>
 
-              <div className="rn-reel-progress" style={{ marginInline: 0 }}>
+              <div className="rn-reel-progress rn-reel-fs-progress">
                 <span style={{ width: `${pct}%` }} />
               </div>
             </div>
@@ -239,21 +227,20 @@ export function ReelsPlayer({
         }}
       />
 
-      {/* Deep Navy bottom action bar */}
+      {/* Deep Navy bottom bar matching reference: Back | Prev/Next | Categories | Copy | YouTube | Share */}
       <div className="rn-reel-actions">
         <button type="button" onClick={onBack} aria-label={t("Back", "వెనక్కి")}>
           <ArrowLeft size={21} />
         </button>
 
-        {vid.playType === "direct_mp4" && (
-          <button
-            type="button"
-            onClick={() => setPaused((p) => !p)}
-            aria-label={paused ? t("Play", "ప్లే") : t("Pause", "పాజ్")}
-          >
-            {paused ? <Play size={20} /> : <Pause size={20} />}
-          </button>
-        )}
+        <button
+          type="button"
+          disabled={idx <= 0}
+          onClick={() => setIdx((n) => Math.max(0, n - 1))}
+          aria-label={t("Previous Short", "మునుపటి షార్ట్")}
+        >
+          <ChevronUp size={21} />
+        </button>
 
         <button
           type="button"
@@ -266,17 +253,36 @@ export function ReelsPlayer({
 
         <button
           type="button"
-          onClick={() => {
-            if (shareUrl) {
-              navigator.clipboard?.writeText(shareUrl).catch(() => {});
-              setCopied(true);
-              window.setTimeout(() => setCopied(false), 1600);
-            }
-          }}
-          aria-label={copied ? t("Link copied", "లింక్ కాపీ అయింది") : t("Copy link", "లింక్ కాపీ")}
+          disabled={idx >= videos.length - 1}
+          onClick={() => setIdx((n) => Math.min(videos.length - 1, n + 1))}
+          aria-label={t("Next Short", "తదుపరి షార్ట్")}
         >
-          <Copy size={19} />
+          <ChevronDown size={21} />
         </button>
+
+        {vid.playType === "direct_mp4" ? (
+          <button
+            type="button"
+            onClick={() => setPaused((p) => !p)}
+            aria-label={paused ? t("Play", "ప్లే") : t("Pause", "పాజ్")}
+          >
+            {paused ? <Play size={19} /> : <Pause size={19} />}
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              if (shareUrl) {
+                navigator.clipboard?.writeText(shareUrl).catch(() => {});
+                setCopied(true);
+                window.setTimeout(() => setCopied(false), 1600);
+              }
+            }}
+            aria-label={copied ? t("Link copied", "లింక్ కాపీ అయింది") : t("Copy link", "లింక్ కాపీ")}
+          >
+            <Copy size={18} />
+          </button>
+        )}
 
         <a
           href={shareUrl}

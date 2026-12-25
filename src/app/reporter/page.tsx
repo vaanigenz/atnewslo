@@ -63,6 +63,7 @@ export default function ReporterPortalPage() {
   }, []);
   const [edition, setEdition] = useState("local");
   const [identity, profile] = useState<{ name: string; ref: string; verified: boolean; role: string }>();
+  const [authChecked, setAuthChecked] = useState(false);
   const [mandalId, setMandalId] = useState("markapuram");
   const [category, setCategory] = useState("Civic");
   const [sensitivity, setSensitivity] = useState("normal");
@@ -89,7 +90,8 @@ export default function ReporterPortalPage() {
       .then((d) => {
         if (d.ok) profile(d);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setAuthChecked(true));
     getSessionAuthHeader()
       .then((headers) => fetch("/api/articles?status=mine&limit=50", { headers }))
       .then((r) => r.json())
@@ -363,6 +365,23 @@ export default function ReporterPortalPage() {
             My profile
           </button>
         </div>
+
+        {authChecked && !identity && (
+          <div className="bg-[#062356] text-white rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 border border-[#FFD000]/30">
+            <div className="space-y-0.5">
+              <strong className="block text-sm text-[#FFD000]">Sign in to submit news or reels</strong>
+              <span className="block text-xs text-slate-200">
+                Free ₹0 registration via Google or Email link — open to citizens &amp; reporters.
+              </span>
+            </div>
+            <Link
+              href="/login?next=/reporter"
+              className="px-4 py-2 rounded-xl bg-[#FFD000] text-[#062356] text-xs font-extrabold whitespace-nowrap"
+            >
+              Sign in / Register
+            </Link>
+          </div>
+        )}
 
         {msg && (
           <div className="bg-amber-50 border-l-4 border-[#FFD000] px-3 py-2 rounded-lg text-xs font-semibold text-[#111827]">

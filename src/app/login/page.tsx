@@ -33,7 +33,9 @@ export default function LoginPage() {
       setStatusMsg(error.message);
       return;
     }
-    window.location.href = roleTab === "staff" ? "/admin" : "/";
+    const nextUrl = new URLSearchParams(window.location.search).get("next");
+    const safeNext = nextUrl && nextUrl.startsWith("/") && !nextUrl.startsWith("//") ? nextUrl : null;
+    window.location.href = safeNext || (roleTab === "staff" ? "/admin" : "/");
   };
 
   const handleMagicLink = async (e: React.FormEvent) => {
@@ -46,9 +48,11 @@ export default function LoginPage() {
     }
     setLoading(true);
     setStatusMsg(null);
+    const nextUrl = new URLSearchParams(window.location.search).get("next");
+    const safeNext = nextUrl && nextUrl.startsWith("/") && !nextUrl.startsWith("//") ? nextUrl : null;
     const { error } = await sb.auth.signInWithOtp({
       email: email.trim(),
-      options: { emailRedirectTo: `${window.location.origin}${roleTab === "staff" ? "/admin" : "/"}` }
+      options: { emailRedirectTo: `${window.location.origin}${safeNext || (roleTab === "staff" ? "/admin" : "/")}` }
     });
     setLoading(false);
     setStatusMsg(error ? error.message : "Check your email inbox (and spam) for the one-tap sign-in link. There is no OTP code to type here.");
@@ -60,9 +64,11 @@ export default function LoginPage() {
       setStatusMsg("Google sign-in is unavailable.");
       return;
     }
+    const nextUrl = new URLSearchParams(window.location.search).get("next");
+    const safeNext = nextUrl && nextUrl.startsWith("/") && !nextUrl.startsWith("//") ? nextUrl : "/";
     const { error } = await sb.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: `${window.location.origin}/` }
+      options: { redirectTo: `${window.location.origin}${safeNext}` }
     });
     if (error) setStatusMsg(error.message);
   };
