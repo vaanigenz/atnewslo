@@ -131,6 +131,12 @@ export async function GET(req: NextRequest) {
       query = query.in("status", ["submitted", "draft", "l1_verified", "l2_verified"]);
     if (f.edition === "local") {
       query = query.eq("scope", "local").eq("district_id", DEFAULT_DISTRICT_ID);
+      if (published && !f.category) {
+        const day = 86400000,
+          ist = 19800000;
+        const start = (Math.floor((Date.now() + ist) / day) - 6) * day - ist;
+        query = query.gte("published_at", new Date(start).toISOString());
+      }
       if (f.place) query = query.eq("place_id", f.place);
       if (f.mandal !== "all") query = query.eq("mandal_id", f.mandal);
     }
@@ -167,9 +173,29 @@ export async function GET(req: NextRequest) {
           : {}),
         ...(!published ? { revision: row.updated_at, reviewNote: row.rejection_reason } : {}),
       }));
+    // Only shared public editions may use the CDN. Lookups and account data bypass it.
+    const shared =
+      published &&
+      !f.q &&
+      !f.ids &&
+      !f.story &&
+      !f.shortCode &&
+      !f.place &&
+      !req.headers.has("authorization") &&
+      !req.headers.has("cookie") &&
+      [...req.nextUrl.searchParams.keys()].every((k) =>
+        ["edition", "lang", "mandal", "limit", "offset", "category"].includes(k),
+      );
     return NextResponse.json(
       { ok: true, source: "supabase", items, article: f.shortCode ? items[0] || null : undefined },
-      { headers: { "Cache-Control": "private, no-store" } },
+      {
+        headers: shared
+          ? {
+              "Cache-Control": "public, max-age=0, must-revalidate",
+              "Vercel-CDN-Cache-Control": "public, s-maxage=30",
+            }
+          : { "Cache-Control": "private, no-store" },
+      },
     );
   } catch {
     return unavailable();
@@ -306,7 +332,10 @@ export async function PATCH(req: NextRequest) {
         { status: 409 },
       );
     if (!canTransitionStatus(existing.status, body.toStatus))
-      return NextResponse.json({ ok: false, error: "Invalid review step. Refresh the queue." }, { status: 409 });
+      return NextResponse.json(
+        { ok: false, error: "Invalid review step. Refresh the queue." },
+        { status: 409 },
+      );
 
     const now = new Date().toISOString();
     const patch: Record<string, string | null> = { status: body.toStatus, updated_at: now };

@@ -172,3 +172,15 @@ test("District headlines and publisher labels use Telugu script",()=>{
   assert.equal(teluguName("The Hindu (Visakhapatnam)"),"ది హిందూ (విశాఖపట్నం)");
   assert.equal(teluguName("HMTV"),"హెచ్‌ఎంటీవీ");
 });
+
+test("District photos use the matching publisher, title, hour and approved host",()=>{
+ const {attachPublisherPhotos}=require("../../../.test-dist/rss-parser.js");
+ const row={headline:"Markapuram: మార్కాపురం జిల్లా వార్త",published:"2026-12-24T14:40:35.000Z",outlet:"HMTV",url:"https://news.google.com/rss/articles/abc"};
+ const path="/telugu-news/ongole/local-news-123";
+ const photo="https://assets.hmtvlive.com/h-upload/2026/12/24/123-news.webp";
+ const html=`<div class="tp-list-wrapper"><a href="${path}" class="tp-list-anchor"><img data-src='${photo}'/></a><span data-datestring="2026-12-24 14:40:35"></span><h2 class="news-title"><a href="${path}">${row.headline}</a></h2></div>`;
+ assert.equal(attachPublisherPhotos([row],[html])[0].imageUrl,photo);
+ for(const block of [html.replace("assets.hmtvlive.com","invalid.example"),html.replace("14:40","10:40"),html.replace("జిల్లా","ఇతర"),html.replace(path,"/other")])
+ assert.deepEqual(attachPublisherPhotos([row],[block]),[row]);
+ assert.equal(attachPublisherPhotos([{...row,outlet:"Other"}],[html])[0].imageUrl,undefined);
+});

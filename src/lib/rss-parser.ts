@@ -325,6 +325,7 @@ export function reviewFlag(text: string) {
 }
 
 export type DistrictLink = {
+  imageUrl?: string;
   headline: string;
   outlet: string;
   url: string;
@@ -389,4 +390,38 @@ export function districtLinks(xml: string, now = Date.now()): DistrictLink[] {
     }
   }
   return Array.from(links.values());
+}
+
+// The publisher puts its UTC timestamp, headline, photo and permalink in one listing card.
+export function publisherPhotos(html: string) {
+  const cards = new Map<string, { url: string; imageUrl: string; published: string }>();
+  for (const block of html
+    .split(/<div class="(?:detail-from-web list-block-grid|tp-list-wrapper)">/)
+    .slice(1, 25)) {
+    const card = block.slice(0, 3200);
+    const link = card.match(
+      /<h[23] class="(?:d-web-h3|news-title)">\s*<a href="(\/telugu-news\/[a-z0-9/-]+-\d+)">([^<]{1,500})<\/a>/i,
+    );
+    const image = card.match(
+      /\bdata-src=['"](https:\/\/assets\.hmtvlive\.com\/h-upload\/[a-zA-Z0-9/_-]+\.(?:webp|png|jpe?g))['"]/,
+    );
+    const stamp = card.match(/data-datestring="(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)"/)?.[1];
+    if (!link || !image || !stamp || !card.includes('href="' + link[1] + '" class=')) continue;
+    const headline = cleanRssText(link[2]);
+    const key = headline.normalize().trim();
+    const published = stamp.replace(" ", "T") + ".000Z";
+    if (!Number.isFinite(Date.parse(published)) || !key) continue;
+    cards.set(key, { url: "https://www.hmtvlive.com" + link[1], imageUrl: image[1], published });
+  }
+  return cards;
+}
+
+export function attachPublisherPhotos(items: DistrictLink[], pages: string[]) {
+  const photos = new Map(pages.flatMap((page) => Array.from(publisherPhotos(page))));
+  return items.map((item) => {
+    if (item.outlet !== "HMTV") return item;
+    const photo = photos.get(item.headline.normalize().trim());
+    if (!photo || Math.abs(Date.parse(item.published) - Date.parse(photo.published)) > 3600000) return item;
+    return { ...item, imageUrl: photo.imageUrl, url: photo.url };
+  });
 }

@@ -32,6 +32,7 @@ import { LocationPickerModal } from "./LocationPickerModal";
 import { ShareCardModal } from "./ShareCardCanvas";
 import { FlipDeck } from "./FlipDeck";
 import { BrowserAlerts } from "./BrowserAlerts";
+import { DistrictWeek } from "./DistrictWeek";
 import { LocalDesk } from "./LocalDesk";
 import { Story, Dialog, Feedback, type Action } from "./StoryTools";
 import {
@@ -67,7 +68,12 @@ export function NewsApp() {
   const [marks, bookmark] = useState<string[]>([]);
   const [page, setPage] = useState<Page>("home");
   const [panel, show] = useState<Panel>(null);
-  const [index, turn] = useState(0);
+  const [position, setPosition] = useState(0);
+  const anchor = useRef<{ key: string; id: string } | null>(null);
+  function turn(n: number) {
+    anchor.current = null;
+    setPosition(n);
+  }
   const [refresh, reload] = useState(0);
   const [slug, link] = useState("");
   const [query, search] = useState("");
@@ -196,7 +202,7 @@ export function NewsApp() {
   const ts = useFeed(preview("ts"), refresh, home, lang);
   const india = useFeed(preview("india"), refresh, home, lang);
   const front = { local, ap, ts, india };
-  const breaking = useFeed(ready && (home || alerts) ? keyFor("breaking") : "", refresh, true, lang);
+  const breaking = useFeed(ready && (home || alerts) ? keyFor("breaking") : "", refresh, true, lang, home);
   const [alertStory, setAlertStory] = useState<Article>();
   useEffect(() => {
     if (!alerts) {
@@ -231,8 +237,9 @@ export function NewsApp() {
     refresh,
     true,
     lang,
+    home,
   );
-  const clips = useFeed(preview("video"), refresh, true, lang);
+  const clips = useFeed(preview("video"), refresh, true, lang, home);
   const gallery = clips.items.length
     ? clips.items
     : lite
@@ -240,26 +247,37 @@ export function NewsApp() {
       : latest.items.filter((x) => x.imageUrl && x.sensitivityFlag === "normal").slice(0, 6);
   const [press, setPress] = useState<DistrictLink[]>([]);
   const [checking, checkingPress] = useState(true);
+  const [checkedAt, checked] = useState(0);
   const [pressError, failPress] = useState(false);
   useEffect(() => {
     if (!ready || (!home && page !== "local")) return;
     const controller = new AbortController();
+    let busy = false;
     async function refreshLinks() {
+      if (document.hidden || busy || controller.signal.aborted) return;
+      busy = true;
+      checkingPress(true);
       try {
         const response = await request("/api/district-links", undefined, controller.signal);
         if (!controller.signal.aborted) {
           setPress(response.items);
-          failPress(false);
+          checked(response.checkedAt ?? Date.now());
+          failPress(Boolean(response.partial));
         }
       } catch {
         if (!controller.signal.aborted) failPress(true);
       } finally {
+        busy = false;
         if (!controller.signal.aborted) checkingPress(false);
       }
     }
     void refreshLinks();
-    const timer = setInterval(refreshLinks, 900000);
+    const timer = setInterval(refreshLinks, 300000);
+    document.addEventListener("visibilitychange", refreshLinks);
+    window.addEventListener("online", refreshLinks);
     return () => {
+      document.removeEventListener("visibilitychange", refreshLinks);
+      window.removeEventListener("online", refreshLinks);
       controller.abort();
       clearInterval(timer);
     };
@@ -285,6 +303,15 @@ export function NewsApp() {
         </p>
         {links.slice(0, limit).map((item) => (
           <a className="headline" key={item.url} href={item.url} target="_blank" rel="noopener noreferrer">
+            {item.imageUrl && !lite && (
+              <img
+                alt=""
+                referrerPolicy="no-referrer"
+                src={item.imageUrl}
+                loading="lazy"
+                onError={(e) => (e.currentTarget.hidden = true)}
+              />
+            )}
             <span>
               <small>
                 {item.outlet} ·{" "}
@@ -321,11 +348,22 @@ export function NewsApp() {
               : ""
             : keyFor(page) + (category && category !== "press" ? "&category=" + category : "");
   const feed = useFeed(feedKey, refresh, false, lang);
-  const pressView =
-    page === "local" &&
-    (category === "press" || (!category && !feed.items.length && !feed.loading && links.length > 0));
+  const pressView = page === "local" && (category === "press" || !category);
   const rows = feedKey && !pressView ? feed.items : [];
+  const [newer, setNewer] = useState(0);
+  const previous = anchor.current;
+  const found =
+    previous && previous.key === feedKey && !feed.loading
+      ? rows.findIndex((row) => row.id === previous.id)
+      : -1;
+  const index = found >= 0 ? found : position < rows.length ? position : 0;
   const a = rows[index];
+  React.useLayoutEffect(() => {
+    if (found > position && position === 0) setNewer(found);
+    if (index !== position) setPosition(index);
+    if (!a || index === 0) setNewer(0);
+    anchor.current = a ? { key: feedKey, id: a.id } : null;
+  });
   const pending = !!feedKey && feed.loading;
   const [readIds, read] = useState<string[]>([]);
   useEffect(() => {
@@ -350,9 +388,6 @@ export function NewsApp() {
     if ((a || page === "saved") && index >= rows.length - 4 && feed.more && !pending && !feed.error)
       feed.loadMore();
   }, [a, index, pending, feed.more, feed.error, rows.length]);
-  useEffect(() => {
-    if (index >= rows.length && rows.length) turn(0);
-  }, [index, rows.length]);
   function go(p: Page, storySlug = "") {
     // Keep one reader entry over Home so the Android Back button returns to the front page.
     if (p === "home" && history.state?.fromFront) {
@@ -678,7 +713,9 @@ export function NewsApp() {
             >
               {editions.map((r, i) => {
                 const batch = covers[r];
-                const item = batch.items.find((x) => x.sensitivityFlag === "normal" && x.imageUrl);
+                const item =
+                  batch.items.find((x) => x.sensitivityFlag === "normal" && x.imageUrl) ??
+                  (r === "local" ? links.find((x) => x.imageUrl) : undefined);
                 const Icon = r === "all" ? Newspaper : icons[r];
                 const count = batch.items.length;
                 const name = r === "all" ? t("News", "వార్తలు") : label(r);
@@ -783,13 +820,12 @@ export function NewsApp() {
           {local.items.length > 1 && (
             <>
               <h2>{t("More from Markapur", "మరిన్ని స్థానిక వార్తలు")}</h2>
-              {local.items.slice(1, 5).map((item, i) => (
+              {local.items.slice(1, 5).map((item) => (
                 <button
                   className="headline"
                   key={item.id}
                   onClick={() => {
-                    go("local");
-                    turn(i + 1);
+                    openStory(item);
                   }}
                 >
                   <span>
@@ -914,10 +950,22 @@ export function NewsApp() {
                 </button>
               ))}
             </section>
-          ) : pressView && links.length ? (
-            <section className="home no-scrollbar" key={mandal}>
-              {pressList(24)}
-            </section>
+          ) : pressView ? (
+            <DistrictWeek
+              key={mandal + "-" + (village?.placeId || "") + "-" + category}
+              lang={lang}
+              place={place}
+              lite={lite}
+              items={category === "press" ? [] : feed.items}
+              links={links}
+              busy={checking || pending}
+              checkedAt={checkedAt}
+              error={pressError || feed.error}
+              retry={update}
+              pick={() => show("location")}
+              open={openStory}
+              loadMore={category !== "press" && feed.more ? feed.loadMore : undefined}
+            />
           ) : a ? (
             <>
               <FlipDeck
@@ -940,6 +988,11 @@ export function NewsApp() {
                 )}
               />
               <div className="pager">
+                {newer > 0 && (
+                  <button className="new-headlines" onClick={() => turn(0)}>
+                    {t("Latest", "తాజా")} ↑
+                  </button>
+                )}
                 <button
                   aria-label={t("Previous story", "మునుపటి వార్త")}
                   disabled={!index}

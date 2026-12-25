@@ -63,7 +63,7 @@ export function save(key: string, value: unknown) {
 }
 export async function request(url: string, body?: unknown, signal?: AbortSignal) {
   const response = await fetch(url, {
-    cache: "no-store",
+    cache: url === "/api/district-links" || url.startsWith("/api/front?") ? "default" : "no-store",
     signal,
     ...(body
       ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
@@ -86,7 +86,20 @@ type Feed = {
 };
 const blank: Feed = { key: "", items: [], error: false, loading: true, more: false, offset: 0, updated: 0 };
 
-export function useFeed(rawKey: string, refresh: number, poll: boolean, lang: Lang) {
+// Share only fixed public previews. A single tile unmounting must not abort its siblings.
+const previews = new Map<Lang, { at: number; result: Promise<Record<string, Article[] | null>> }>();
+function front(lang: Lang) {
+  const cached = previews.get(lang);
+  if (cached && Date.now() - cached.at < 60000) return cached.result;
+  const result = request("/api/front?lang=" + lang).then((data) => data.editions);
+  previews.set(lang, { at: Date.now(), result });
+  result.catch(() => {
+    if (previews.get(lang)?.result === result) previews.delete(lang);
+  });
+  return result;
+}
+
+export function useFeed(rawKey: string, refresh: number, poll: boolean, lang: Lang, group = poll) {
   const key = rawKey ? rawKey + "&lang=" + lang : "";
   const forReader = (items: Article[]) =>
     lang === "te" ? items.filter((a) => teluguReady(a.titleTe, a.summaryTe)) : items;
@@ -112,26 +125,48 @@ export function useFeed(rawKey: string, refresh: number, poll: boolean, lang: La
       const cacheable = key.startsWith("edition=") && !key.includes("q=");
       try {
         const saved = rawKey.startsWith("ids=") ? rawKey.slice(4).split(",") : null;
-        const part = saved ? saved.slice(offset, offset + batch) : null;
-        const params = part
-          ? "ids=" + part.join(",") + "&limit=" + batch + "&lang=" + lang
-          : key + "&limit=" + batch + "&offset=" + offset;
-        const data = await request("/api/articles?" + params, undefined, controller.signal);
-        if (controller.signal.aborted) return;
-        const rows = forReader(data.items);
-        if (part) rows.sort((a, b) => part.indexOf(a.id) - part.indexOf(b.id));
+        // Refresh the full loaded window, including stories beyond the first page.
+        const rows: Article[] = [];
+        let cursor = offset;
+        let hasMore = true;
+        const end = background ? Math.max(batch, old.offset) : offset + batch;
+        do {
+          const part = saved ? saved.slice(cursor, cursor + batch) : null;
+          const params = part
+            ? "ids=" + part.join(",") + "&limit=" + batch + "&lang=" + lang
+            : key + "&limit=" + batch + "&offset=" + cursor;
+          const edition =
+            group && cursor === 0
+              ? /^edition=(all|ap|ts|india|video|breaking|local(?:&mandal=all)?)$/
+                  .exec(rawKey)?.[1]
+                  .split("&")[0]
+              : undefined;
+          const data = edition
+            ? { items: (await front(lang))[edition] }
+            : await request("/api/articles?" + params, undefined, controller.signal);
+          if (!Array.isArray(data.items)) throw Error("Edition unavailable");
+          if (controller.signal.aborted) return;
+          const chunk = forReader(data.items);
+          if (part) chunk.sort((a, b) => part.indexOf(a.id) - part.indexOf(b.id));
+          rows.push(...chunk);
+          cursor += part ? part.length : data.items.length;
+          hasMore = saved ? cursor < saved.length : data.items.length === batch;
+        } while (cursor < end && hasMore);
         const items = Array.from(
           new Map([...(add ? old.items : []), ...rows].map((a) => [a.id, a])).values(),
         );
         const updated = Date.now();
         if (!add && cacheable)
-          save(cacheKey, { items: rows.filter((a) => a.sensitivityFlag === "normal"), updated });
+          save(cacheKey, {
+            items: rows.slice(0, batch).filter((a) => a.sensitivityFlag === "normal"),
+            updated,
+          });
         set({
           key,
           items,
           loading: false,
-          more: saved ? offset + batch < saved.length : data.items.length === batch,
-          offset: offset + (part?.length || data.items.length),
+          more: hasMore,
+          offset: cursor,
           error: false,
           updated,
         });
@@ -155,8 +190,8 @@ export function useFeed(rawKey: string, refresh: number, poll: boolean, lang: La
     const check = () => {
       if (!document.hidden) void run(false, true);
     };
-    const timer = poll ? setInterval(check, 60000) : undefined;
-    if (poll) document.addEventListener("visibilitychange", check);
+    const timer = setInterval(check, 300000);
+    document.addEventListener("visibilitychange", check);
     window.addEventListener("online", check);
     return () => {
       controller.abort();
@@ -164,6 +199,6 @@ export function useFeed(rawKey: string, refresh: number, poll: boolean, lang: La
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("online", check);
     };
-  }, [key, rawKey, lang, refresh, next, poll, batch]);
+  }, [key, rawKey, lang, refresh, next, poll, batch, group]);
   return { ...(key === feed.key ? feed : blank), loadMore: () => more((v) => v + 1) };
 }
