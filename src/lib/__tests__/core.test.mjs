@@ -219,3 +219,67 @@ test("video-feeds extracts YouTube IDs and builds privacy-safe embed URLs", () =
   assert.equal(parsed[0].channel, "ETV Andhra Pradesh");
   assert.equal(parsed[0].thumbnail, "https://i.ytimg.com/vi/abc123DEF45/hqdefault.jpg");
 });
+
+test("video-feeds validates channel IDs and ranks own reels first", () => {
+  const { isValidYouTubeChannelId, rankTrendingVideos } =
+    require("../../../.test-dist/video-feeds.js");
+
+  assert.equal(isValidYouTubeChannelId("UCJi8M0hRKjz8SLPvJKEVTOg"), true);
+  assert.equal(isValidYouTubeChannelId("UCshort"), false);
+  assert.equal(isValidYouTubeChannelId("XXJi8M0hRKjz8SLPvJKEVTOg"), false);
+
+  const ranked = rankTrendingVideos([
+    {
+      id: "ext-new",
+      youtubeId: "abc123DEF45",
+      title: "External newer",
+      channel: "TV9",
+      channelTe: "TV9",
+      region: "india",
+      thumbnail: "",
+      embedUrl: "",
+      watchUrl: "",
+      publishedAt: "2026-12-25T12:00:00Z",
+      sourceKind: "external",
+      playType: "youtube",
+      mediaUrl: "",
+      trustTier: "broadcaster"
+    },
+    {
+      id: "own-low",
+      youtubeId: "",
+      title: "Own older low views",
+      channel: "AT@NewsLo",
+      channelTe: "AT@NewsLo",
+      region: "ap",
+      thumbnail: "",
+      embedUrl: "",
+      watchUrl: "",
+      publishedAt: "2026-12-24T10:00:00Z",
+      sourceKind: "own",
+      playType: "direct_mp4",
+      mediaUrl: "https://cdn.example.com/a.mp4",
+      trustTier: "original",
+      views: 10
+    },
+    {
+      id: "own-high",
+      youtubeId: "",
+      title: "Own trending",
+      channel: "AT@NewsLo",
+      channelTe: "AT@NewsLo",
+      region: "ap",
+      thumbnail: "",
+      embedUrl: "",
+      watchUrl: "",
+      publishedAt: "2026-12-24T09:00:00Z",
+      sourceKind: "own",
+      playType: "direct_mp4",
+      mediaUrl: "https://cdn.example.com/b.mp4",
+      trustTier: "original",
+      views: 500
+    }
+  ]);
+
+  assert.deepEqual(ranked.map((v) => v.id), ["own-high", "own-low", "ext-new"]);
+});

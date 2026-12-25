@@ -1232,15 +1232,35 @@ export function NewsApp() {
           close={() => setActiveVideoIdx(null)}
         >
           <div className="video-player">
-            <iframe
-              key={activeVideo.id}
-              src={`${activeVideo.embedUrl}&autoplay=1`}
-              title={activeVideo.title}
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-              allowFullScreen
-            />
+            {activeVideo.playType === "direct_mp4" ? (
+              <video
+                key={activeVideo.id}
+                src={activeVideo.mediaUrl}
+                poster={activeVideo.thumbnail || undefined}
+                controls
+                autoPlay
+                playsInline
+                style={{ width: "100%", height: "100%", objectFit: "contain" }}
+              />
+            ) : (
+              <iframe
+                key={activeVideo.id}
+                src={`${activeVideo.embedUrl}&autoplay=1`}
+                title={activeVideo.title}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+              />
+            )}
           </div>
           <p className="video-title">{activeVideo.title}</p>
+          <p style={{ fontSize: 12, opacity: 0.72, marginBottom: 8 }}>
+            {activeVideo.sourceKind === "own"
+              ? t("AT@NewsLo Original Video", "AT@NewsLo ఒరిజినల్ వీడియో")
+              : t(
+                  `External broadcaster (${activeVideo.channel}) · Plays inside YouTube player`,
+                  `${activeVideo.channelTe} · అధికారిక యూట్యూబ్ ప్లేయర్`
+                )}
+          </p>
           <div className="video-controls">
             <button
               disabled={activeVideoIdx <= 0}
@@ -1248,9 +1268,11 @@ export function NewsApp() {
             >
               ← {t("Previous", "మునుపటి")}
             </button>
-            <a href={activeVideo.watchUrl} target="_blank" rel="noopener noreferrer">
-              {t("Watch on YouTube", "యూట్యూబ్‌లో చూడండి")} <ArrowUpRight size={14} />
-            </a>
+            {activeVideo.playType === "youtube" && (
+              <a href={activeVideo.watchUrl} target="_blank" rel="noopener noreferrer">
+                {t("Watch on YouTube", "యూట్యూబ్‌లో చూడండి")} <ArrowUpRight size={14} />
+              </a>
+            )}
             <button
               disabled={activeVideoIdx >= liveVideos.length - 1}
               onClick={() =>

@@ -1,8 +1,15 @@
+export type VideoTrustTier = "original" | "official_public" | "partner" | "broadcaster";
+export type VideoSourceKind = "own" | "external";
+export type VideoPlayType = "direct_mp4" | "youtube";
+
 export interface YouTubeChannelDef {
   channelId: string;
   name: string;
   nameTe: string;
   region: "ap" | "ts" | "india";
+  trustTier?: Exclude<VideoTrustTier, "original">;
+  isEnabled?: boolean;
+  sortOrder?: number;
 }
 
 export interface VideoFeedItem {
@@ -16,10 +23,15 @@ export interface VideoFeedItem {
   embedUrl: string;
   watchUrl: string;
   publishedAt: string;
+  sourceKind: VideoSourceKind;
+  playType: VideoPlayType;
+  mediaUrl: string;
+  trustTier: VideoTrustTier;
+  views?: number;
 }
 
 /**
- * Verified official Telugu news YouTube channels (public Atom RSS feeds — ₹0, no API key needed).
+ * Default verified official Telugu news YouTube channels (used as safe fallback before migration 012 is run).
  * Every video stays attributed to its original broadcaster via official YouTube embed + watch link.
  */
 export const YOUTUBE_NEWS_CHANNELS: YouTubeChannelDef[] = [
@@ -27,21 +39,34 @@ export const YOUTUBE_NEWS_CHANNELS: YouTubeChannelDef[] = [
     channelId: "UCJi8M0hRKjz8SLPvJKEVTOg",
     name: "ETV Andhra Pradesh",
     nameTe: "ఈటీవీ ఆంధ్రప్రదేశ్",
-    region: "ap"
+    region: "ap",
+    trustTier: "broadcaster",
+    isEnabled: true,
+    sortOrder: 1
   },
   {
     channelId: "UC6ickpgDIsltU_-8CbZaksQ",
     name: "ETV Telangana",
     nameTe: "ఈటీవీ తెలంగాణ",
-    region: "ts"
+    region: "ts",
+    trustTier: "broadcaster",
+    isEnabled: true,
+    sortOrder: 2
   },
   {
     channelId: "UCPXTXMecYqnRKNdqdVOGSFg",
     name: "TV9 Telugu",
     nameTe: "టీవీ9 తెలుగు",
-    region: "india"
+    region: "india",
+    trustTier: "broadcaster",
+    isEnabled: true,
+    sortOrder: 3
   }
 ];
+
+export function isValidYouTubeChannelId(id?: string | null): boolean {
+  return Boolean(id && /^UC[a-zA-Z0-9_-]{22}$/.test(id.trim()));
+}
 
 function decodeXmlEntities(text: string): string {
   return text
@@ -62,7 +87,7 @@ function getTag(block: string, tag: string): string {
   return m ? m[1] : "";
 }
 
-/** Extracts a 11-character YouTube video ID from standard watch, short, shorts, or embed URLs. */
+/** Extracts an 11-character YouTube video ID from standard watch, short, shorts, live, or embed URLs. */
 export function extractYouTubeId(input?: string | null): string | null {
   if (!input) return null;
   const trimmed = input.trim();
@@ -107,6 +132,7 @@ export function parseYouTubeFeedXml(
 
     const published = getTag(entry, "published").trim() || new Date().toISOString();
     const thumbnail = `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`;
+    const embedUrl = toYouTubeEmbedUrl(ytId) || `https://www.youtube-nocookie.com/embed/${ytId}`;
 
     items.push({
       id: `yt-${ytId}`,
@@ -116,11 +142,43 @@ export function parseYouTubeFeedXml(
       channelTe: channel.nameTe,
       region: channel.region,
       thumbnail,
-      embedUrl: toYouTubeEmbedUrl(ytId) || `https://www.youtube-nocookie.com/embed/${ytId}`,
+      embedUrl,
       watchUrl: `https://www.youtube.com/watch?v=${ytId}`,
-      publishedAt: published
+      publishedAt: published,
+      sourceKind: "external",
+      playType: "youtube",
+      mediaUrl: embedUrl,
+      trustTier: channel.trustTier || "broadcaster"
     });
   }
 
   return items;
+}
+
+const TRUST_PRIORITY: Record<VideoTrustTier, number> = {
+  original: 0,
+  official_public: 1,
+  partner: 2,
+  broadcaster: 3
+};
+
+/**
+ * Trending order: AT@NewsLo's own R2 MP4 reels ALWAYS lead (ranked by views + recency),
+ * followed by official public/partner/broadcaster embeds sorted by recency.
+ */
+export function rankTrendingVideos(items: VideoFeedItem[]): VideoFeedItem[] {
+  return [...items].sort((a, b) => {
+    const ownDiff = Number(a.sourceKind !== "own") - Number(b.sourceKind !== "own");
+    if (ownDiff !== 0) return ownDiff;
+
+    if (a.sourceKind === "own" && b.sourceKind === "own") {
+      const viewsDiff = (b.views || 0) - (a.views || 0);
+      if (viewsDiff !== 0) return viewsDiff;
+    }
+
+    const timeDiff = new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime();
+    if (timeDiff !== 0) return timeDiff;
+
+    return TRUST_PRIORITY[a.trustTier] - TRUST_PRIORITY[b.trustTier];
+  });
 }

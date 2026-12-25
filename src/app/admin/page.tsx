@@ -15,16 +15,18 @@ import {
   ShieldAlert,
   Sparkles,
   Trash2,
+  Video,
   XCircle,
 } from "lucide-react";
 import { canTransitionStatus } from "@/lib/editorial-guards";
 import { MARKAPUR_MANDALS } from "@/lib/markapur-data";
 import { BrandLogo } from "@/components/Brand";
+import { VideoChannelsPanel } from "@/components/VideoChannelsPanel";
 
 import { getSupabaseBrowser } from "@/lib/supabase";
 import type { Article } from "@/lib/types";
 
-type AdminSection = "queue" | "ai" | "live" | "modules" | "push" | "grievances";
+type AdminSection = "queue" | "ai" | "live" | "videos" | "modules" | "push" | "grievances";
 
 interface JobRow {
   id: string;
@@ -526,6 +528,7 @@ export default function AdminCmsPage() {
               { key: "queue", label: "3-Level Queue", icon: ShieldAlert },
               { key: "ai", label: "AI Draft Desk", icon: Sparkles },
               { key: "live", label: "Cricket & Live", icon: Radio },
+              { key: "videos", label: "Videos & Channels", icon: Video },
               { key: "modules", label: "Jobs, Events & Ads", icon: Briefcase },
               { key: "push", label: "Push Alerts", icon: Bell },
               { key: "grievances", label: "Grievances", icon: FileWarning },
@@ -1244,6 +1247,13 @@ export default function AdminCmsPage() {
               ))
             )}
           </div>
+        )}
+
+        {section === "videos" && (
+          <VideoChannelsPanel
+            getAuthHeaders={getAuthHeaders}
+            onStatus={(m) => setBannerMsg(m)}
+          />
         )}
       </main>
     </div>

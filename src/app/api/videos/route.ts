@@ -1,37 +1,127 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getSupabaseAdmin } from "@/lib/supabase";
 import {
+  extractYouTubeId,
   parseYouTubeFeedXml,
+  rankTrendingVideos,
+  toYouTubeEmbedUrl,
   YOUTUBE_NEWS_CHANNELS,
-  type VideoFeedItem
+  type VideoFeedItem,
+  type VideoTrustTier,
+  type YouTubeChannelDef
 } from "@/lib/video-feeds";
 
-export const revalidate = 1800; // 30-minute ISR cache across all users
+export const revalidate = 900; // 15-minute edge cache
+
+interface OwnArticleVideoRow {
+  id: string;
+  short_code?: string | null;
+  title_en: string;
+  title_te?: string | null;
+  scope?: string | null;
+  state_id?: string | null;
+  image_url?: string | null;
+  video_url: string;
+  views_count?: number | null;
+  published_at?: string | null;
+  author_name?: string | null;
+  source_name?: string | null;
+}
 
 /**
- * Live AP, Telangana & India Telugu News Video Feed (₹0 — official YouTube RSS feeds).
- * Always uses official YouTube embeds + watch links with broadcaster credit.
+ * Unified Trending Video Feed:
+ *  1. AT@NewsLo's OWN published videos (R2 MP4s / reporter reels) ALWAYS come FIRST (0% copyright risk).
+ *  2. Enabled approved YouTube channels follow (managed 1-click from /admin, migration 012).
  */
 export async function GET(req: NextRequest) {
   const regionParam = (req.nextUrl.searchParams.get("region") || "all").toLowerCase();
   const limit = Math.min(36, Math.max(4, Number(req.nextUrl.searchParams.get("limit") || 24)));
+  const langParam = (req.nextUrl.searchParams.get("lang") || "te").toLowerCase();
 
-  const channels =
+  const ownVideos: VideoFeedItem[] = [];
+  let activeChannels: YouTubeChannelDef[] = YOUTUBE_NEWS_CHANNELS;
+  let channelSource: "supabase" | "default" = "default";
+
+  const admin = getSupabaseAdmin();
+  if (admin) {
+    const [ownRes, chRes] = await Promise.all([
+      admin
+        .from("articles")
+        .select("id,short_code,title_en,title_te,scope,state_id,image_url,video_url,views_count,published_at,author_name,source_name")
+        .eq("status", "published")
+        .not("video_url", "is", null)
+        .order("views_count", { ascending: false })
+        .order("published_at", { ascending: false })
+        .limit(12),
+      admin
+        .from("video_channels")
+        .select("channel_id,name,name_te,region,trust_tier,is_enabled,sort_order")
+        .eq("is_enabled", true)
+        .order("sort_order", { ascending: true })
+    ]);
+
+    if (!ownRes.error && Array.isArray(ownRes.data)) {
+      for (const row of ownRes.data as OwnArticleVideoRow[]) {
+        if (!row.video_url) continue;
+        const ytId = extractYouTubeId(row.video_url);
+        const ytEmbed = ytId ? toYouTubeEmbedUrl(ytId) : null;
+        const region: "ap" | "ts" | "india" =
+          row.state_id === "ts" ? "ts" : row.scope === "national" ? "india" : "ap";
+        if (regionParam !== "all" && regionParam !== region) continue;
+
+        ownVideos.push({
+          id: `own-${row.id}`,
+          youtubeId: ytId || "",
+          title: (langParam === "te" && row.title_te ? row.title_te : row.title_en) || row.title_en,
+          channel: row.author_name || "AT@NewsLo Original",
+          channelTe: "AT@NewsLo ఒరిజినల్",
+          region,
+          thumbnail:
+            row.image_url ||
+            (ytId ? `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg` : ""),
+          embedUrl: ytEmbed || row.video_url,
+          watchUrl: ytId ? `https://www.youtube.com/watch?v=${ytId}` : row.video_url,
+          publishedAt: row.published_at || new Date().toISOString(),
+          sourceKind: "own",
+          playType: ytEmbed ? "youtube" : "direct_mp4",
+          mediaUrl: ytEmbed || row.video_url,
+          trustTier: "original",
+          views: Number(row.views_count || 0)
+        });
+      }
+    }
+
+    if (!chRes.error && Array.isArray(chRes.data)) {
+      channelSource = "supabase";
+      activeChannels = chRes.data.map((c) => ({
+        channelId: c.channel_id,
+        name: c.name,
+        nameTe: c.name_te,
+        region: c.region === "ts" || c.region === "india" ? c.region : "ap",
+        trustTier: (c.trust_tier as Exclude<VideoTrustTier, "original">) || "broadcaster",
+        isEnabled: true,
+        sortOrder: Number(c.sort_order || 10)
+      }));
+    }
+  }
+
+  const filteredChannels =
     regionParam === "ap" || regionParam === "ts" || regionParam === "india"
-      ? YOUTUBE_NEWS_CHANNELS.filter((c) => c.region === regionParam)
-      : YOUTUBE_NEWS_CHANNELS;
+      ? activeChannels.filter((c) => c.region === regionParam)
+      : activeChannels;
 
-  const results: VideoFeedItem[] = [];
+  const embedVideos: VideoFeedItem[] = [];
   const errors: string[] = [];
 
   await Promise.all(
-    channels.map(async (channel) => {
+    filteredChannels.map(async (channel) => {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 7000);
       try {
         const res = await fetch(
           `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(channel.channelId)}`,
           {
-            next: { revalidate: 1800 },
+            next: { revalidate: 900 },
             headers: {
               "User-Agent": "ATNewsLo-VideoDesk/1.0 (+https://atnewslo.vercel.app)"
             },
@@ -43,7 +133,7 @@ export async function GET(req: NextRequest) {
           return;
         }
         const xml = await res.text();
-        results.push(...parseYouTubeFeedXml(xml, channel, 10));
+        embedVideos.push(...parseYouTubeFeedXml(xml, channel, 10));
       } catch {
         errors.push(`${channel.name}: fetch failed`);
       } finally {
@@ -52,17 +142,21 @@ export async function GET(req: NextRequest) {
     })
   );
 
-  results.sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
+  const ranked = rankTrendingVideos([...ownVideos, ...embedVideos]);
+  const sliced = ranked.slice(0, limit);
 
   return NextResponse.json(
     {
       ok: true,
       region: regionParam,
-      count: Math.min(limit, results.length),
-      items: results.slice(0, limit),
+      source: channelSource,
+      ownCount: sliced.filter((v) => v.sourceKind === "own").length,
+      embedCount: sliced.filter((v) => v.sourceKind === "external").length,
+      count: sliced.length,
+      items: sliced,
       errors,
       updatedAt: new Date().toISOString()
     },
-    { headers: { "Cache-Control": "public, s-maxage=1800, stale-while-revalidate=600" } }
+    { headers: { "Cache-Control": "public, s-maxage=900, stale-while-revalidate=600" } }
   );
 }
