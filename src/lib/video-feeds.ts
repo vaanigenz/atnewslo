@@ -154,7 +154,10 @@ export function toYouTubeEmbedUrl(input?: string | null, autoplay = false): stri
     rel: "0",
     modestbranding: "1",
     playsinline: "1",
-    ...(autoplay ? { autoplay: "1" } : {})
+    enablejsapi: "1",
+    loop: "1",
+    playlist: id,
+    ...(autoplay ? { autoplay: "1", mute: "1" } : {})
   });
   return `https://www.youtube-nocookie.com/embed/${id}?${params.toString()}`;
 }

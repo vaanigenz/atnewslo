@@ -1639,6 +1639,29 @@
   display: grid;
   place-items: center;
 }
+.rn-reel-gesture-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  background: transparent;
+  touch-action: pan-x;
+}
+.rn-reel-paused-badge {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 9;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: rgba(6, 35, 86, 0.85);
+  border: 2px solid #ffd000;
+  color: #ffd000;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
 .rn-reel-top-brand {
   position: absolute;
   top: calc(env(safe-area-inset-top) + 12px);

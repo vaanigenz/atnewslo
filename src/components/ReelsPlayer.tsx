@@ -1,5 +1,5 @@
 "use client";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -15,6 +15,17 @@ import {
 import { FlipDeck } from "./FlipDeck";
 import type { Lang } from "@/lib/types";
 import type { VideoFeedItem } from "@/lib/video-feeds";
+
+function sendYtCommand(iframe: HTMLIFrameElement | null, func: string) {
+  try {
+    iframe?.contentWindow?.postMessage(
+      JSON.stringify({ event: "command", func, args: [] }),
+      "*",
+    );
+  } catch {
+    // Ignore cross-origin messaging errors before iframe finishes booting
+  }
+}
 
 export function ReelsPlayer({
   videos,
@@ -38,20 +49,21 @@ export function ReelsPlayer({
   const te = lang === "te";
   const t = (en: string, tel: string) => (te ? tel : en);
   const [idx, setIdx] = useState(Math.max(0, Math.min(videos.length - 1, initialIndex)));
+  // Start muted so iOS Safari & Android Chrome allow instant autoplay with zero tap required
   const [muted, setMuted] = useState(true);
   const [paused, setPaused] = useState(false);
   const [docHidden, setDocHidden] = useState(false);
-  const [activeEmbedId, setActiveEmbedId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const activeIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const activeVideoRef = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
     setIdx(Math.max(0, Math.min(Math.max(0, videos.length - 1), initialIndex)));
     setPaused(false);
-    setActiveEmbedId(null);
   }, [initialIndex, videos.length]);
 
+  // Every swipe resets pause so the next Short autoplays immediately
   useEffect(() => {
-    setActiveEmbedId(null);
     setPaused(false);
   }, [idx]);
 
@@ -60,6 +72,28 @@ export function ReelsPlayer({
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
+
+  // Sync mute state instantly via YouTube JS postMessage (no iframe reload / flicker!)
+  useEffect(() => {
+    if (activeIframeRef.current) {
+      sendYtCommand(activeIframeRef.current, muted ? "mute" : "unMute");
+    }
+    if (activeVideoRef.current) {
+      activeVideoRef.current.muted = muted;
+    }
+  }, [muted, idx]);
+
+  // Sync play/pause state instantly
+  useEffect(() => {
+    const shouldPause = paused || docHidden;
+    if (activeIframeRef.current) {
+      sendYtCommand(activeIframeRef.current, shouldPause ? "pauseVideo" : "playVideo");
+    }
+    if (activeVideoRef.current) {
+      if (shouldPause) activeVideoRef.current.pause();
+      else void activeVideoRef.current.play().catch(() => {});
+    }
+  }, [paused, docHidden, idx]);
 
   const vid = videos[idx];
 
@@ -95,31 +129,32 @@ export function ReelsPlayer({
   }
 
   const shareUrl = vid.playType === "youtube" ? vid.watchUrl : vid.mediaUrl;
-  const isPlayingYoutube = activeEmbedId === vid.id && vid.playType === "youtube";
 
   return (
     <section
       className="rn-reels-player"
       aria-label={t("News Shorts Player", "న్యూస్ షార్ట్స్ ప్లేయర్")}
     >
-      {/* Shared FlipDeck vertical swipe engine — exact same 60fps gesture feel as News */}
+      {/* Shared FlipDeck vertical swipe engine — autoplays active Short, swipes cleanly on top! */}
       <FlipDeck
         items={videos}
         activeIndex={idx}
         onIndexChange={setIdx}
         onRefresh={() => onRetry?.()}
         pullLabel={t("Pull to refresh Shorts", "షార్ట్స్ రిఫ్రెష్ చేయండి")}
-        onBackgroundTap={() => {
-          if (vid.playType === "direct_mp4") setPaused((p) => !p);
-        }}
+        onBackgroundTap={() => setPaused((p) => !p)}
         className="rn-reel-deck"
         renderCard={(item, i) => {
           const isCurrent = i === idx;
-          const embedOn = isCurrent && activeEmbedId === item.id && item.playType === "youtube" && !docHidden;
           const pct = videos.length > 0 ? ((i + 1) / videos.length) * 100 : 0;
+          const ytSrc =
+            item.playType === "youtube"
+              ? `${item.embedUrl}${item.embedUrl.includes("?") ? "&" : "?"}autoplay=1&mute=1&controls=0&playsinline=1&rel=0`
+              : "";
 
           return (
             <div className="rn-reel-stage">
+              {/* Instant crisp poster behind video so swipe transitions NEVER flash black */}
               {item.thumbnail && (
                 <img
                   src={item.thumbnail}
@@ -140,37 +175,42 @@ export function ReelsPlayer({
                   loop
                   autoPlay={isCurrent && !docHidden && !paused}
                   ref={(el) => {
+                    if (isCurrent) activeVideoRef.current = el;
                     if (!el) return;
                     if (!isCurrent || paused || docHidden) el.pause();
                     else void el.play().catch(() => {});
                   }}
                   className="rn-reel-video"
                 />
-              ) : embedOn ? (
+              ) : isCurrent && !docHidden ? (
                 <iframe
                   key={item.id}
-                  src={`${item.embedUrl}&autoplay=1&mute=${muted ? 1 : 0}`}
+                  ref={(el) => {
+                    activeIframeRef.current = el;
+                  }}
+                  src={ytSrc}
                   title={item.title}
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                   allowFullScreen
                   className="rn-reel-iframe"
+                  onLoad={(e) => {
+                    sendYtCommand(e.currentTarget, muted ? "mute" : "unMute");
+                    if (!paused) sendYtCommand(e.currentTarget, "playVideo");
+                  }}
                 />
-              ) : (
-                <button
-                  type="button"
-                  className="rn-reel-play-center"
-                  data-photo-tap="true"
-                  onClick={() => setActiveEmbedId(item.id)}
-                  aria-label={t("Play Short", "షార్ట్ ప్లే చేయండి")}
-                >
-                  <span className="rn-reel-play-circle">
-                    <Play size={30} fill="currentColor" style={{ marginLeft: 3 }} />
-                  </span>
-                  <span>{t("Tap to play · Swipe up for next", "ప్లే నొక్కండి · తదుపరి కోసం పైకి స్వైప్")}</span>
-                </button>
+              ) : null}
+
+              {/* Transparent swipe & tap layer over iframe so vertical swiping ALWAYS works! */}
+              <div className="rn-reel-gesture-layer" aria-hidden />
+
+              {/* Subtle center indicator ONLY while user explicitly paused */}
+              {isCurrent && paused && (
+                <div className="rn-reel-paused-badge" aria-hidden>
+                  <Play size={30} fill="currentColor" style={{ marginLeft: 3 }} />
+                </div>
               )}
 
-              {/* Minimal top-left Mute pill (arrow buttons removed — pure swipe!) */}
+              {/* Top-left Mute pill (1 tap turns sound ON/OFF with zero reload) */}
               <button
                 type="button"
                 className="rn-reel-mute-pill"
@@ -187,36 +227,45 @@ export function ReelsPlayer({
                 <span style={{ color: "#06A8E4" }}>Newslo</span>
               </div>
 
-              {/* Caption strip collapses cleanly while YouTube iframe plays */}
-              {!embedOn ? (
-                <div className="rn-reel-bottom-meta">
-                  <div className="rn-reel-meta-row">
-                    <span className="rn-reel-channel">{te ? item.channelTe : item.channel}</span>
-                    <span className="rn-reel-pos">
-                      {i + 1} {t("of", "/")} {videos.length}
-                    </span>
-                  </div>
-                  <p className="rn-reel-title-text">{item.title}</p>
-                  <div className="rn-reel-progress">
-                    <span style={{ width: `${pct}%` }} />
-                  </div>
+              {/* Clean bottom meta + progress bar */}
+              <div className="rn-reel-bottom-meta">
+                <div className="rn-reel-meta-row">
+                  <span className="rn-reel-channel">{te ? item.channelTe : item.channel}</span>
+                  <span className="rn-reel-pos">
+                    {i + 1} {t("of", "/")} {videos.length}
+                  </span>
                 </div>
-              ) : (
-                <div className="rn-reel-bottom-meta" style={{ paddingTop: 0, background: "none" }}>
-                  <div className="rn-reel-progress">
-                    <span style={{ width: `${pct}%` }} />
-                  </div>
+                <p className="rn-reel-title-text">{item.title}</p>
+                <div className="rn-reel-progress">
+                  <span style={{ width: `${pct}%` }} />
                 </div>
-              )}
+              </div>
             </div>
           );
         }}
       />
 
-      {/* Fixed black bottom action bar — clean Controls & instant Close/Next when iframe plays */}
+      {/* Fixed black bottom action bar */}
       <div className="rn-reel-actions">
         <button type="button" onClick={onBack} aria-label={t("Back", "వెనక్కి")}>
           <ArrowLeft size={21} />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setPaused((p) => !p)}
+          aria-label={paused ? t("Play", "ప్లే") : t("Pause", "పాజ్")}
+        >
+          {paused ? <Play size={20} /> : <Pause size={20} />}
+        </button>
+
+        <button
+          type="button"
+          className="rn-reel-grid-btn"
+          onClick={onOpenCategories}
+          aria-label={t("Categories", "కేటగిరీలు")}
+        >
+          <LayoutGrid size={21} />
         </button>
 
         <button
@@ -231,18 +280,6 @@ export function ReelsPlayer({
           aria-label={copied ? t("Link copied", "లింక్ కాపీ అయింది") : t("Copy link", "లింక్ కాపీ")}
         >
           <Copy size={19} />
-        </button>
-
-        <button
-          type="button"
-          className="rn-reel-grid-btn"
-          onClick={() => {
-            if (isPlayingYoutube) setActiveEmbedId(null);
-            else onOpenCategories();
-          }}
-          aria-label={isPlayingYoutube ? t("Pause & swipe Shorts", "ఆపి స్వైప్ చేయండి") : t("Categories", "కేటగిరీలు")}
-        >
-          {isPlayingYoutube ? <Pause size={19} /> : <LayoutGrid size={21} />}
         </button>
 
         <a
