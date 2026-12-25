@@ -205,7 +205,7 @@ export async function GET(req: NextRequest) {
       source_type: item.sourceType,
       source_name: item.sourceName,
       source_url: item.link || null,
-      image_url: headlineOnly ? null : item.imageUrl,
+      image_url: item.imageUrl,
       author_name: "AT@NewsLo Wire",
       author_verified: true,
       sensitivity_flag: sensitivityFlag,
@@ -220,15 +220,17 @@ export async function GET(req: NextRequest) {
       inserted++;
       if (shouldAutoPublish) autoPublished++;
       else queuedForReview++;
-      if (!headlineOnly && item.imageUrl) withPhoto++;
+      if (item.imageUrl) withPhoto++;
       if (item.link) existingUrls.add(item.link);
       if (titleKey) existingTitles.add(titleKey);
     }
   }
 
+  const hardFail = inserted === 0 && failed > 0;
   return NextResponse.json(
     {
       ok: failed === 0,
+      partial: inserted > 0 && failed > 0,
       failed,
       timestamp: new Date().toISOString(),
       fetched: fetched.length,
@@ -241,6 +243,6 @@ export async function GET(req: NextRequest) {
       sourceErrors,
       note: "Local and sensitive items await review.",
     },
-    { status: failed ? 503 : 200 },
+    { status: hardFail ? 503 : 200 },
   );
 }

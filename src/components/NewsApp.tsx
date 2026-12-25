@@ -35,6 +35,7 @@ import { FlipDeck } from "./FlipDeck";
 import { BrowserAlerts } from "./BrowserAlerts";
 import { DistrictWeek } from "./DistrictWeek";
 import { LocalDesk } from "./LocalDesk";
+import { LiveStateNews } from "./LiveStateNews";
 import { Story, Dialog, Feedback, type Action } from "./StoryTools";
 import {
   regions,
@@ -864,6 +865,9 @@ export function NewsApp() {
               </button>
             ))}
           {!latest.items.length && (latest.loading ? <div className="skeleton h-24" /> : retry)}
+          <div className="my-4">
+            <LiveStateNews te={te} lite={lite} limit={8} />
+          </div>
           {local.items.length > 1 && (
             <>
               <h2>{t("More from Markapur", "మరిన్ని స్థానిక వార్తలు")}</h2>

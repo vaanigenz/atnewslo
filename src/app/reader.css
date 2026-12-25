@@ -997,6 +997,96 @@ a.headline b {
 .reply-item {
   padding: 6px 0;
 }
+.view-mode-btn {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 6;
+  background: rgba(6, 24, 56, 0.78);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.story.fullbleed {
+  position: relative;
+  background: #040d1d;
+  color: #fff;
+  justify-content: flex-end;
+}
+.story.fullbleed .reader-photo {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  z-index: 0;
+}
+.story.fullbleed .reader-photo .photo-fill {
+  display: none;
+}
+.story.fullbleed .reader-photo img:not(.photo-fill) {
+  object-fit: cover;
+  object-position: center top;
+}
+.story.fullbleed .reader-photo span {
+  display: none;
+}
+.story.fullbleed::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.35) 0%,
+    rgba(0, 0, 0, 0) 28%,
+    rgba(4, 12, 28, 0.72) 58%,
+    rgba(4, 12, 28, 0.96) 100%
+  );
+}
+.story.fullbleed .story-code,
+.story.fullbleed .copy,
+.story.fullbleed .source,
+.story.fullbleed .actions {
+  position: relative;
+  z-index: 2;
+}
+.story.fullbleed .copy {
+  flex: 0 1 auto;
+  color: #fff;
+  padding-top: 24px;
+}
+.story.fullbleed .copy::after {
+  display: none;
+}
+.story.fullbleed .copy strong {
+  color: #fff;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+}
+.story.fullbleed .copy .summary {
+  color: rgba(255, 255, 255, 0.9);
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.story.fullbleed .kicker {
+  color: var(--gold);
+}
+.story.fullbleed .source,
+.story.fullbleed .source button {
+  color: rgba(255, 255, 255, 0.9);
+}
+.story.fullbleed .actions {
+  border-top-color: rgba(255, 255, 255, 0.24);
+  color: #fff;
+}
+.story.fullbleed .actions button[aria-pressed="true"] {
+  color: var(--gold);
+}
 .clip-row button:after {
   background: linear-gradient(#03102077, transparent 35%, #031020 99%);
 }

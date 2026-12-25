@@ -113,6 +113,9 @@ export function Story({ a, active, lang, bookmark, toggle, open, large }: StoryP
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [counts, setCounts] = useState({ like: a.likes, dislike: a.dislikes || 0 });
+  const [cardMode, setCardMode] = useState(false);
+  const canFull = Boolean(a.imageUrl && !a.videoUrl && a.sensitivityFlag === "normal");
+  const isFull = canFull && !cardMode;
   const byline = a.sourceType === "local_reporter" ? a.authorName : a.sourceName;
   const key = "reaction." + a.id;
   useEffect(() => {
@@ -142,8 +145,18 @@ export function Story({ a, active, lang, bookmark, toggle, open, large }: StoryP
     }
   }
   return (
-    <article className={"story" + (large ? " large" : "")}>
+    <article className={"story" + (large ? " large" : "") + (isFull ? " fullbleed" : "")}>
       <Photo a={a} lang={lang} open={() => open("photo")} active={active} />
+      {canFull && (
+        <button
+          type="button"
+          className="view-mode-btn"
+          data-control
+          onClick={() => setCardMode((v) => !v)}
+        >
+          {isFull ? (te ? "కార్డ్ వీక్షణ" : "Card view") : te ? "పూర్తి చిత్రం" : "Full photo"}
+        </button>
+      )}
       {a.shortCode && a.imageUrl && !a.videoUrl && a.sensitivityFlag === "normal" && (
         <div className="story-code">
           AT@NewsLo <b>{a.shortCode}</b>

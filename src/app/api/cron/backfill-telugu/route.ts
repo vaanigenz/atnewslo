@@ -51,7 +51,7 @@ export async function GET(req: NextRequest) {
   if (wire.error || queue.error)
     return NextResponse.json({ ok: false, error: "Cannot load translations." }, { status: 503 });
   const rows = [...wire.data, ...queue.data];
-  const deadline = Date.now() + 48000;
+  const deadline = Date.now() + 38000;
   let updated = 0,
     failed = 0,
     attempted = 0;
@@ -91,15 +91,17 @@ export async function GET(req: NextRequest) {
       break;
     }
   }
+  const hardFail = updated === 0 && failed > 0 && rows.length > 0;
   return NextResponse.json(
     {
       ok: failed === 0,
+      partial: updated > 0 && failed > 0,
       checked: rows.length,
       attempted,
       updated,
       failed,
       remainingEstimate: rows.length - updated,
     },
-    { status: failed ? 503 : 200, headers: { "Cache-Control": "no-store" } },
+    { status: hardFail ? 503 : 200, headers: { "Cache-Control": "no-store" } },
   );
 }

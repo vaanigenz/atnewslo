@@ -31,8 +31,8 @@ jobs:
           fi
       - name: Import news
         run: |
-          curl --max-time 85 --connect-timeout 10 -fsS -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/ingest-news"
+          curl --max-time 85 --connect-timeout 10 --fail-with-body -sS -w "\nHTTP_STATUS=%{http_code}\n" -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/ingest-news"
       - name: Translate missing Telugu stories
         if: ${{ !cancelled() && steps.config.outcome == 'success' }}
         run: |
-          curl --max-time 85 --connect-timeout 10 --fail-with-body -sS -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/backfill-telugu"
+          curl --max-time 85 --connect-timeout 10 --fail-with-body -sS -w "\nHTTP_STATUS=%{http_code}\n" -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/backfill-telugu"
