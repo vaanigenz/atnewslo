@@ -1,17 +1,18 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import "./reader.css";
+import "./reader-v2.css";
 
 export const metadata: Metadata = {
-  title: "AT@NewsLo — Andhra & Telangana · No Spin. Real Truth.",
+  title: "AT@Newslo — Voice of the Local",
   description: "మార్కాపురం, ఆంధ్రప్రదేశ్, తెలంగాణ, జాతీయ వార్తలు",
   icons: { apple: "/brand/apple-touch-icon.png" },
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "AT@NewsLo"
-  }
+    title: "AT@Newslo",
+  },
 };
 
 export const viewport: Viewport = {
@@ -20,9 +21,9 @@ export const viewport: Viewport = {
   viewportFit: "cover",
   interactiveWidget: "resizes-content",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#062356" },
-    { media: "(prefers-color-scheme: dark)", color: "#062356" }
-  ]
+    { media: "(prefers-color-scheme: light)", color: "#000000" },
+    { media: "(prefers-color-scheme: dark)", color: "#000000" },
+  ],
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -41,7 +42,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {children}
         <script
           dangerouslySetInnerHTML={{
-            __html: `if('serviceWorker' in navigator && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1'){window.addEventListener('load',()=>{navigator.serviceWorker.register('/sw.js').catch(()=>{});});}`
+            __html: `if('serviceWorker' in navigator && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1'){window.addEventListener('load',()=>{navigator.serviceWorker.register('/sw.js').catch(()=>{});});}`,
           }}
         />
       </body>

@@ -3,8 +3,10 @@ import { teluguName } from "@/lib/telugu";
 import { useEffect, useState } from "react";
 import {
   ArrowUpRight,
+  Clock,
   Flag,
   MessageCircle,
+  MoreVertical,
   Share2,
   ThumbsDown,
   ThumbsUp,
@@ -116,36 +118,73 @@ type StoryProps = {
   toggle: () => void;
   open: (action: Action) => void;
   large: boolean;
+  pageIndex?: number;
+  totalCount?: number;
+  hasMore?: boolean;
 };
-export function Story({ a, active, lang, bookmark, toggle, open, large }: StoryProps) {
+
+function WhatsAppGlyph({ size = 22 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.25-1.38a9.9 9.9 0 0 0 4.79 1.22h.01c5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.85 9.85 0 0 0 12.04 2Zm0 18.17h-.01a8.2 8.2 0 0 1-4.19-1.15l-.3-.18-3.12.82.83-3.04-.2-.31a8.24 8.24 0 0 1-1.26-4.4c0-4.54 3.7-8.24 8.25-8.24 2.2 0 4.27.86 5.83 2.42a8.2 8.2 0 0 1 2.41 5.83c0 4.55-3.7 8.25-8.24 8.25Zm4.52-6.18c-.25-.12-1.47-.72-1.69-.8-.23-.08-.39-.12-.56.12-.16.25-.64.8-.79.97-.14.16-.29.18-.54.06-.25-.12-1.05-.39-2-1.23-.74-.66-1.23-1.47-1.38-1.72-.14-.25-.02-.38.11-.5.11-.11.25-.29.37-.43.13-.15.17-.25.25-.41.08-.17.04-.31-.02-.43-.06-.13-.56-1.34-.76-1.84-.2-.48-.41-.42-.56-.43h-.48c-.17 0-.43.06-.66.31-.23.25-.87.85-.87 2.07s.89 2.4 1.01 2.57c.12.16 1.75 2.67 4.24 3.75.59.26 1.06.41 1.42.52.6.19 1.14.16 1.57.1.48-.07 1.47-.6 1.67-1.18.21-.58.21-1.07.15-1.18-.06-.1-.23-.16-.48-.28Z" />
+    </svg>
+  );
+}
+
+export function Story({
+  a,
+  active,
+  lang,
+  bookmark,
+  toggle,
+  open,
+  large,
+  pageIndex = 0,
+  totalCount = 1,
+  hasMore = false,
+}: StoryProps) {
   const te = lang === "te";
   const [reaction, setReaction] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [commentCount, setCommentCount] = useState<number | null>(null);
   const [counts, setCounts] = useState({ like: a.likes, dislike: a.dislikes || 0 });
-  const [cardMode, setCardMode] = useState(false);
-  const canFull = Boolean(a.imageUrl && !a.videoUrl && a.sensitivityFlag === "normal");
-  const isFull = canFull && !cardMode;
   const isExternal = a.slug.startsWith("press:") && Boolean(a.sourceUrl);
+  const isLocal = a.scope === "local" && !isExternal;
   const byline = a.sourceType === "local_reporter" ? a.authorName : a.sourceName;
   const key = "reaction." + a.id;
+
   useEffect(() => {
     setReaction(stored(key, ""));
+    setMoreOpen(false);
   }, [key]);
+
+  useEffect(() => {
+    if (!active || isExternal) return;
+    const c = new AbortController();
+    request("/api/comments?articleId=" + a.id, undefined, c.signal)
+      .then((d) => {
+        if (!c.signal.aborted && Array.isArray(d?.items)) setCommentCount(d.items.length);
+      })
+      .catch(() => {});
+    return () => c.abort();
+  }, [a.id, active, isExternal]);
+
   async function react(kind: "like" | "dislike") {
-    if (busy) return;
+    if (busy || isExternal) return;
     setBusy(true);
     setError(false);
     try {
       if (reaction) {
-        const { counts } = await request("/api/articles/react", { articleId: a.id, kind: "un" + reaction });
-        setCounts({ like: counts.likes_count, dislike: counts.dislikes_count });
+        const { counts: c } = await request("/api/articles/react", { articleId: a.id, kind: "un" + reaction });
+        setCounts({ like: c.likes_count, dislike: c.dislikes_count });
         setReaction("");
         save(key, "");
       }
       if (kind !== reaction) {
-        const { counts } = await request("/api/articles/react", { articleId: a.id, kind });
-        setCounts({ like: counts.likes_count, dislike: counts.dislikes_count });
+        const { counts: c } = await request("/api/articles/react", { articleId: a.id, kind });
+        setCounts({ like: c.likes_count, dislike: c.dislikes_count });
         setReaction(kind);
         save(key, kind);
       }
@@ -155,95 +194,204 @@ export function Story({ a, active, lang, bookmark, toggle, open, large }: StoryP
       setBusy(false);
     }
   }
+
+  function handleWhatsApp() {
+    const headline = title(a, lang);
+    const link = isExternal && a.sourceUrl ? a.sourceUrl : `${window.location.origin}/?story=${encodeURIComponent(a.slug)}`;
+    const text = `${headline}\n\n${link}\n— AT@Newslo`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+    if (!isExternal) {
+      void request("/api/articles/react", { articleId: a.id, kind: "share" }).catch(() => {});
+    }
+  }
+
+  const pageLabel = `${pageIndex + 1} ${te ? "/" : "of"} ${totalCount}${hasMore ? "+" : ""}${te ? " పేజీలు" : " Pages"}`;
+  const reporterInitial = (byline || "A").trim().charAt(0).toUpperCase();
+  const hasPhoto = Boolean(a.imageUrl && a.sensitivityFlag !== "pocso_restricted");
+
   return (
-    <article className={"story" + (large ? " large" : "") + (isFull ? " fullbleed" : "")}>
-      <Photo a={a} lang={lang} open={() => open("photo")} active={active} />
-      {canFull && (
-        <button
-          type="button"
-          className="view-mode-btn"
-          data-control
-          onClick={() => setCardMode((v) => !v)}
-        >
-          {isFull ? (te ? "కార్డ్ వీక్షణ" : "Card view") : te ? "పూర్తి చిత్రం" : "Full photo"}
-        </button>
-      )}
-      {a.shortCode && a.imageUrl && !a.videoUrl && a.sensitivityFlag === "normal" && (
-        <div className="story-code">
-          AT@NewsLo <b>{a.shortCode}</b>
-        </div>
-      )}
-      {isExternal ? (
-        <a
-          className="copy"
-          href={a.sourceUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{ textDecoration: "none" }}
-        >
-          <span className="kicker">
-            {te ? a.mandalNameTe : a.mandalNameEn} · {time(a, lang)}
-          </span>
-          <strong>{title(a, lang)}</strong>
-          <span className="summary">{summary(a, lang)}</span>
-        </a>
-      ) : (
-        <button className="copy" onClick={() => open("read")}>
-          <span className="kicker">
-            {a.isBreaking && <b>{te ? "బ్రేకింగ్" : "Breaking"}</b>}
-            {te ? a.mandalNameTe : a.mandalNameEn} · {time(a, lang)}
-          </span>
-          <strong>{title(a, lang)}</strong>
-          <span className="summary">{summary(a, lang)}</span>
-        </button>
-      )}
-      <div className="source">
-        <span>{te ? teluguName(byline) : byline}</span>
+    <article className={"rn-story" + (large ? " large" : "")}>
+      {/* Square-cornered top photo zone (~296px at 384×832) */}
+      <div className="rn-story-media">
+        <Photo a={a} lang={lang} open={() => open("photo")} active={active} />
+        {!hasPhoto && !a.videoUrl && (
+          <div className="rn-story-no-media" aria-hidden>
+            <span className="rn-wm-row">
+              <span className="rn-wm-at">AT</span>
+              <span className="rn-wm-amp">@</span>
+              <span className="rn-wm-news">Newslo</span>
+            </span>
+          </div>
+        )}
+
+        {/* Bottom photo overlay: AT@Newslo strip OR Local reporter + short link */}
+        {!a.videoUrl && (
+          <div className={"rn-story-media-bar" + (isLocal ? " local" : "")}>
+            {isLocal ? (
+              <>
+                <div className="rn-reporter-chip">
+                  <span className="rn-rep-avatar">{reporterInitial}</span>
+                  <span>
+                    <strong>{te ? teluguName(byline) : byline}</strong>
+                    <small>
+                      {a.sourceType === "local_reporter"
+                        ? te ? "రిపోర్టర్" : "Reporter"
+                        : te ? "ప్రచురణ" : "Source"}
+                      {a.mandalNameTe ? `, ${te ? a.mandalNameTe : a.mandalNameEn}` : ""}
+                    </small>
+                  </span>
+                </div>
+                <div className="rn-local-right">
+                  {a.shortCode && <span className="rn-short-pill">atn.co/{a.shortCode}</span>}
+                  <small>{te ? "మార్కాపురం (D)" : "Markapuram (D)"}</small>
+                </div>
+              </>
+            ) : (
+              <>
+                <span className="rn-brand-chip">
+                  <span style={{ color: "#FF3939" }}>AT</span>
+                  <span style={{ color: "#FFD000" }}>@</span>
+                  <span style={{ color: "#06A8E4" }}>Newslo</span>
+                </span>
+                {a.isBreaking && (
+                  <span className="rn-live-chip">
+                    {te ? "బ్రేకింగ్" : "BREAKING"}
+                  </span>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* White-paper body directly below photograph */}
+      <div className="rn-story-body" data-scrollable>
+        <h2 className="rn-story-headline">{title(a, lang)}</h2>
+        <p className="rn-story-copy">{summary(a, lang)}</p>
         {isExternal ? (
-          <a href={a.sourceUrl} target="_blank" rel="noopener noreferrer">
-            {te ? "పత్రికలో చదవండి" : "Read in press"} <ArrowUpRight size={15} />
+          <a
+            href={a.sourceUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rn-read-source-link"
+          >
+            {te ? teluguName(byline) : byline} · {te ? "పత్రికలో చదవండి" : "Read at source"} <ArrowUpRight size={14} />
           </a>
         ) : (
-          <button onClick={() => open("read")}>
-            {te ? "పూర్తి వార్త" : "Read full story"} <ArrowUpRight size={15} />
+          <button type="button" className="rn-read-source-link" onClick={() => open("read")}>
+            {te ? teluguName(byline) : byline} · {te ? "పూర్తి వివరాలు" : "Read full story"} <ArrowUpRight size={14} />
           </button>
         )}
       </div>
-      {error && <small role="alert">{te ? "మళ్ళీ ప్రయత్నించండి" : "Couldn’t save. Try again."}</small>}
-      {!isExternal && (
-        <div className="actions" data-control>
+
+      {/* Meta footer row: clock + time left | page / total right */}
+      <div className="rn-story-meta">
+        <span>
+          <Clock size={12} /> {time(a, lang)}
+        </span>
+        <span className="tabular">{pageLabel}</span>
+      </div>
+
+      {error && (
+        <small className="rn-story-err" role="alert">
+          {te ? "మళ్ళీ ప్రయత్నించండి" : "Couldn’t save. Try again."}
+        </small>
+      )}
+
+      {/* White bottom action row with raised central green WhatsApp share button */}
+      <div className="rn-story-actions" data-control>
         <button
+          type="button"
+          className="rn-act"
           aria-label={te ? "ఇష్టం" : "Like"}
           aria-pressed={reaction === "like"}
-          disabled={busy}
+          disabled={busy || isExternal}
           onClick={() => react("like")}
         >
-          <ThumbsUp />
-          {counts.like || ""}
+          <ThumbsUp size={19} strokeWidth={1.8} />
+          {!isExternal && <span>{counts.like || 0}</span>}
         </button>
+
         <button
+          type="button"
+          className="rn-act"
           aria-label={te ? "ఇష్టం లేదు" : "Dislike"}
           aria-pressed={reaction === "dislike"}
-          disabled={busy}
+          disabled={busy || isExternal}
           onClick={() => react("dislike")}
         >
-          <ThumbsDown />
-          {counts.dislike || ""}
+          <ThumbsDown size={19} strokeWidth={1.8} />
+          {!isExternal && <span>{counts.dislike || 0}</span>}
         </button>
-        <button aria-label={te ? "వ్యాఖ్యలు" : "Comments"} onClick={() => open("comments")}>
-          <MessageCircle />
+
+        <button
+          type="button"
+          className="rn-act-wa"
+          onClick={handleWhatsApp}
+          aria-label={te ? "వాట్సాప్‌లో షేర్ చేయండి" : "Share on WhatsApp"}
+        >
+          <span className="rn-wa-circle">
+            <WhatsAppGlyph size={22} />
+          </span>
+          <small>{te ? "షేర్" : "SHARE"}</small>
         </button>
-        <button aria-label={te ? "సేవ్" : "Bookmark"} aria-pressed={bookmark} onClick={toggle}>
-          <Bookmark fill={bookmark ? "currentColor" : "none"} />
+
+        <button
+          type="button"
+          className="rn-act"
+          aria-label={te ? "వ్యాఖ్యలు" : "Comments"}
+          disabled={isExternal}
+          onClick={() => open("comments")}
+        >
+          <MessageCircle size={19} strokeWidth={1.8} />
+          {!isExternal && <span>{commentCount ?? ""}</span>}
         </button>
-        <button aria-label={te ? "ఫిర్యాదు" : "Report"} onClick={() => open("report")}>
-          <Flag />
-        </button>
-        <button className="send" aria-label={te ? "పంచుకోండి" : "Share"} onClick={() => open("share")}>
-          <Share2 />
-        </button>
+
+        <div className="rn-more-wrap">
+          <button
+            type="button"
+            className="rn-act"
+            aria-label={te ? "మరిన్ని ఎంపికలు" : "More options"}
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen((v) => !v)}
+          >
+            <MoreVertical size={19} strokeWidth={1.9} />
+          </button>
+          {moreOpen && (
+            <div className="rn-more-menu" onClick={() => setMoreOpen(false)}>
+              {!isExternal && (
+                <button type="button" onClick={toggle}>
+                  <Bookmark size={15} fill={bookmark ? "currentColor" : "none"} />
+                  {bookmark ? (te ? "సేవ్ తీసివేయండి" : "Remove bookmark") : te ? "సేవ్ చేయండి" : "Bookmark"}
+                </button>
+              )}
+              {!isExternal && (
+                <button type="button" onClick={() => open("report")}>
+                  <Flag size={15} /> {te ? "ఫిర్యాదు" : "Report error"}
+                </button>
+              )}
+              {a.sourceUrl ? (
+                <a href={a.sourceUrl} target="_blank" rel="noopener noreferrer">
+                  <ArrowUpRight size={15} /> {te ? "మూల కథనం" : "Original source"}
+                </a>
+              ) : (
+                <button type="button" onClick={() => open("read")}>
+                  <ArrowUpRight size={15} /> {te ? "పూర్తి కథనం" : "Full details"}
+                </button>
+              )}
+            </div>
+          )}
         </div>
-      )}
+
+        <button
+          type="button"
+          className="rn-act rn-act-share"
+          aria-label={te ? "షేర్ కార్డ్" : "Share"}
+          onClick={() => (isExternal ? handleWhatsApp() : open("share"))}
+        >
+          <Share2 size={20} strokeWidth={2} />
+        </button>
+      </div>
     </article>
   );
 }

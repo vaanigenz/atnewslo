@@ -1,0 +1,300 @@
+"use client";
+import React, { useEffect, useRef, useState } from "react";
+import { ArrowRight, ChevronRight, Compass, Landmark, Map as MapIcon, Play, PlusSquare, UserRound } from "lucide-react";
+import { LiveStateNews } from "./LiveStateNews";
+import { title, time } from "./reader-data";
+import type { Article, Lang } from "@/lib/types";
+import type { VideoFeedItem } from "@/lib/video-feeds";
+
+// Persist horizontal rail scroll positions across view switches within the session
+const savedScroll = { primary: 0, reels: 0 };
+
+export interface HomeCoverItem {
+  id: string;
+  num: number;
+  label: string;
+  caption: string;
+  countLabel: string;
+  cta: string;
+  img?: string;
+  onClick: () => void;
+}
+
+export function HomeView({
+  lang,
+  lite,
+  place,
+  covers,
+  reels,
+  fallbackPhotos,
+  latestItems,
+  apImg,
+  tsImg,
+  indiaImg,
+  onOpenAccount,
+  onOpenPost,
+  onOpenStory,
+  onOpenReel,
+  onOpenEdition,
+  onOpenArchive,
+}: {
+  lang: Lang;
+  lite: boolean;
+  place: string;
+  covers: HomeCoverItem[];
+  reels: VideoFeedItem[];
+  fallbackPhotos: Article[];
+  latestItems: Article[];
+  apImg?: string;
+  tsImg?: string;
+  indiaImg?: string;
+  onOpenAccount: () => void;
+  onOpenPost: () => void;
+  onOpenStory: (a: Article) => void;
+  onOpenReel: (idx: number) => void;
+  onOpenEdition: (ed: "ap" | "ts" | "india") => void;
+  onOpenArchive: () => void;
+}) {
+  const te = lang === "te";
+  const t = (en: string, tel: string) => (te ? tel : en);
+  const primaryRef = useRef<HTMLDivElement>(null);
+  const reelsRef = useRef<HTMLDivElement>(null);
+  const [slide, setSlide] = useState(0);
+
+  // Restore saved horizontal scroll offsets on return
+  useEffect(() => {
+    if (primaryRef.current && savedScroll.primary > 0) {
+      primaryRef.current.scrollLeft = savedScroll.primary;
+      const w = (primaryRef.current.firstElementChild as HTMLElement | null)?.clientWidth || 212;
+      setSlide(Math.max(0, Math.min(covers.length - 1, Math.round(savedScroll.primary / (w + 8)))));
+    }
+    if (reelsRef.current && savedScroll.reels > 0) {
+      reelsRef.current.scrollLeft = savedScroll.reels;
+    }
+  }, [covers.length]);
+
+  const secondaryEditions = [
+    { key: "ap" as const, label: t("Andhra Pradesh", "ఆంధ్రప్రదేశ్"), img: apImg, Icon: MapIcon },
+    { key: "ts" as const, label: t("Telangana", "తెలంగాణ"), img: tsImg, Icon: Landmark },
+    { key: "india" as const, label: t("India", "జాతీయం"), img: indiaImg, Icon: Compass },
+  ];
+
+  return (
+    <div className="rn-home-wrap">
+      {/* Black Masthead matching 00:08–00:20: Account left | Centered AT@Newslo | Blue + square right */}
+      <header className="rn-black-mast">
+        <button
+          type="button"
+          className="rn-mast-icon"
+          onClick={onOpenAccount}
+          aria-label={t("Account and menu", "ఖాతా మరియు మెనూ")}
+        >
+          <UserRound size={23} strokeWidth={1.9} />
+        </button>
+
+        <button
+          type="button"
+          className="rn-mast-wordmark"
+          onClick={() => document.querySelector(".rn-home-scroll")?.scrollTo({ top: 0, behavior: "smooth" })}
+          aria-label="AT@Newslo"
+        >
+          <span className="rn-wm-row">
+            <span className="rn-wm-at">AT</span>
+            <span className="rn-wm-amp">@</span>
+            <span className="rn-wm-news">Newslo</span>
+          </span>
+          <small className="rn-wm-sub">{t("VOICE OF THE LOCAL", "వాయిస్ ఆఫ్ ది లోకల్")}</small>
+        </button>
+
+        <button
+          type="button"
+          className="rn-mast-plus"
+          onClick={onOpenPost}
+          aria-label={t("Post local news", "వార్త పంపండి")}
+        >
+          <PlusSquare size={22} strokeWidth={1.9} />
+        </button>
+      </header>
+
+      <div className="rn-home-scroll no-scrollbar">
+        {/* 6 Primary Numbered Covers: 212×282px (~55% width), 8px gaps, grayscale photo + gold ordinal */}
+        <div
+          ref={primaryRef}
+          className="rn-cover-rail no-scrollbar"
+          data-hscroll
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            savedScroll.primary = el.scrollLeft;
+            const w = (el.firstElementChild as HTMLElement | null)?.clientWidth || 212;
+            const next = Math.max(0, Math.min(covers.length - 1, Math.round(el.scrollLeft / (w + 8))));
+            if (next !== slide) setSlide(next);
+          }}
+        >
+          {covers.map((c) => (
+            <button key={c.id} type="button" className="rn-cover-card" onClick={c.onClick}>
+              {c.img && !lite && (
+                <img
+                  src={c.img}
+                  alt=""
+                  loading="eager"
+                  referrerPolicy={c.img.includes("hmtvlive") ? "no-referrer" : undefined}
+                  onError={(e) => (e.currentTarget.hidden = true)}
+                />
+              )}
+              <div className="rn-cover-scrim" />
+              <div className="rn-cover-top">
+                <b className="rn-cover-num">{c.num}</b>
+                <span className="rn-cover-meta">
+                  <strong>{c.label}</strong>
+                  <small>{c.countLabel}</small>
+                </span>
+                <span className="rn-cover-arrow" aria-hidden>
+                  <ChevronRight size={15} />
+                </span>
+              </div>
+              <div className="rn-cover-bottom">
+                <h3>{c.caption}</h3>
+                <span className="rn-cover-cta">
+                  {c.cta} <ChevronRight size={14} />
+                </span>
+              </div>
+            </button>
+          ))}
+        </div>
+
+        {/* Dots indicator with short black active capsule */}
+        <div className="rn-dots" role="tablist" aria-label={t("Home covers", "ప్రధాన విభాగాలు")}>
+          {covers.map((c, i) => (
+            <button
+              key={c.id}
+              type="button"
+              role="tab"
+              aria-selected={slide === i}
+              aria-label={c.label}
+              className={slide === i ? "active" : ""}
+              onClick={() => {
+                const rail = primaryRef.current;
+                const child = rail?.children[i] as HTMLElement | undefined;
+                child?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "start" });
+              }}
+            />
+          ))}
+        </div>
+
+        {/* Centered NEWS REELS section header between thin horizontal rules */}
+        <div className="rn-section-rule">
+          <span>{t("NEWS REELS", "న్యూస్ రీల్స్")}</span>
+        </div>
+
+        {/* Second independent horizontal rail: 160×236px full-color portrait reels */}
+        <div
+          ref={reelsRef}
+          className="rn-reels-rail no-scrollbar"
+          data-hscroll
+          onScroll={(e) => {
+            savedScroll.reels = e.currentTarget.scrollLeft;
+          }}
+        >
+          {reels.length > 0
+            ? reels.map((vid, idx) => (
+                <button key={vid.id} type="button" className="rn-reel-card" onClick={() => onOpenReel(idx)}>
+                  {!lite && vid.thumbnail && (
+                    <img
+                      src={vid.thumbnail}
+                      alt=""
+                      loading="lazy"
+                      onError={(e) => (e.currentTarget.hidden = true)}
+                    />
+                  )}
+                  <div className="rn-reel-scrim" />
+                  <span className="rn-reel-brand">
+                    <span style={{ color: "#FF3939" }}>AT</span>
+                    <span style={{ color: "#FFD000" }}>@</span>
+                  </span>
+                  <span className="rn-reel-play" aria-hidden>
+                    <Play size={14} fill="currentColor" />
+                  </span>
+                  <span className="rn-reel-caption">
+                    <small>{te ? vid.channelTe : vid.channel}</small>
+                    <strong>{vid.title}</strong>
+                  </span>
+                </button>
+              ))
+            : fallbackPhotos.slice(0, 6).map((item) => (
+                <button key={item.id} type="button" className="rn-reel-card" onClick={() => onOpenStory(item)}>
+                  {!lite && item.imageUrl && (
+                    <img
+                      src={item.imageUrl}
+                      alt=""
+                      loading="lazy"
+                      onError={(e) => (e.currentTarget.hidden = true)}
+                    />
+                  )}
+                  <div className="rn-reel-scrim" />
+                  <span className="rn-reel-brand">
+                    <span style={{ color: "#FF3939" }}>AT</span>
+                    <span style={{ color: "#FFD000" }}>@</span>
+                  </span>
+                  <span className="rn-reel-caption">
+                    <small>{time(item, lang)}</small>
+                    <strong>{title(item, lang)}</strong>
+                  </span>
+                </button>
+              ))}
+        </div>
+
+        {/* Below-the-fold: State & National Editions (kept out of first 6 covers per video!) */}
+        <div className="rn-section-rule">
+          <span>{t("STATE & INDIA", "రాష్ట్రాలు & జాతీయం")}</span>
+        </div>
+        <div className="rn-secondary-rail no-scrollbar" data-hscroll>
+          {secondaryEditions.map(({ key, label, img, Icon }) => (
+            <button key={key} type="button" className="rn-sec-card" onClick={() => onOpenEdition(key)}>
+              {img && !lite && <img src={img} alt="" loading="lazy" onError={(e) => (e.currentTarget.hidden = true)} />}
+              <div className="rn-cover-scrim" />
+              <Icon size={18} className="rn-sec-icon" />
+              <strong>{label}</strong>
+              <small>
+                {t("Open", "చూడండి")} <ArrowRight size={12} />
+              </small>
+            </button>
+          ))}
+        </div>
+
+        {/* Direct route to 7-day Markapur archive */}
+        <button type="button" className="rn-archive-banner" onClick={onOpenArchive}>
+          <span>
+            <strong>{t(`${place} 7-Day Archive`, `${place} 7 రోజుల ఆర్కైవ్`)}</strong>
+            <small>{t("Browse district news & press links by date", "తేదీ వారీగా జిల్లా వార్తలు & పత్రికా శీర్షికలు")}</small>
+          </span>
+          <ChevronRight size={18} />
+        </button>
+
+        {/* Live photo-rich Telugu State News desk */}
+        <div className="rn-home-live">
+          <LiveStateNews te={te} lite={lite} limit={6} />
+        </div>
+
+        {/* Recent headlines list */}
+        {latestItems.length > 0 && (
+          <div className="rn-home-recent">
+            <div className="rn-section-rule">
+              <span>{t("LATEST STORIES", "తాజా వార్తలు")}</span>
+            </div>
+            {latestItems.slice(0, 5).map((item) => (
+              <button key={item.id} type="button" className="rn-recent-row" onClick={() => onOpenStory(item)}>
+                {!lite && item.imageUrl && item.sensitivityFlag === "normal" && (
+                  <img src={item.imageUrl} alt="" loading="lazy" onError={(e) => (e.currentTarget.hidden = true)} />
+                )}
+                <span>
+                  <small>{time(item, lang)}</small>
+                  <strong>{title(item, lang)}</strong>
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

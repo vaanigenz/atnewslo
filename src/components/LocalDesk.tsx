@@ -72,6 +72,7 @@ export function LocalDesk({
   news,
   videos,
   retry,
+  initialTab = 0,
 }: {
   lang: Lang;
   mandal: string;
@@ -81,8 +82,12 @@ export function LocalDesk({
   news: () => void;
   videos: () => void;
   retry: () => void;
+  initialTab?: number;
 }) {
-  const [tab, select] = useState(0);
+  const [tab, select] = useState(initialTab);
+  useEffect(() => {
+    select(initialTab);
+  }, [initialTab]);
   const [category, filter] = useState("All");
   const [loading, pending] = useState(true);
   const [offline, fail] = useState(false);
