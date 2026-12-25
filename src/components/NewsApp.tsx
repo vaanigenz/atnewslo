@@ -94,6 +94,7 @@ export function NewsApp() {
   const [liveRss, setLiveRss] = useState<LiveNewsArticle[]>([]);
   const [liveUpdatedAt, setLiveUpdatedAt] = useState(0);
   const [reelIndex, setReelIndex] = useState(0);
+  const [reelSoundOn, setReelSoundOn] = useState(false);
   const [deskTab, setDeskTab] = useState(0);
 
   // Saved positions keyed by feedKey so returning from Home/Categories/Post restores exact article
@@ -625,6 +626,23 @@ export function NewsApp() {
       ?.imageUrl ||
     mergedLatest.find((x) => x.imageUrl && x.sensitivityFlag === "normal" && x.imageUrl !== topNewsImg)?.imageUrl;
 
+  // Unlock audio permission synchronously inside the user's tap when entering Reels
+  function openReels(idx = 0) {
+    try {
+      const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (AC) {
+        const ctx = new AC();
+        if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+        void ctx.close().catch(() => {});
+      }
+    } catch {
+      // Ignore browsers without AudioContext
+    }
+    setReelIndex(idx);
+    setReelSoundOn(true);
+    go("reels");
+  }
+
   const homeCovers: HomeCoverItem[] = [
     {
       id: "news",
@@ -654,10 +672,7 @@ export function NewsApp() {
       countLabel: liveVideos.length ? `${liveVideos.length} ${t("clips", "వీడియోలు")}` : t("of 6", "6 లో"),
       cta: t("Watch videos...", "వీడియోలు చూడండి..."),
       img: topReelImg,
-      onClick: () => {
-        setReelIndex(0);
-        go("reels");
-      },
+      onClick: () => openReels(0),
     },
     {
       id: "calendar",
@@ -752,10 +767,7 @@ export function NewsApp() {
             onOpenAccount={() => show("account")}
             onOpenPost={() => go("post")}
             onOpenStory={openStory}
-            onOpenReel={(idx) => {
-              setReelIndex(idx);
-              go("reels");
-            }}
+            onOpenReel={(idx) => openReels(idx)}
             onOpenEdition={(ed) => go(ed)}
             onOpenArchive={() => show("archive")}
           />
@@ -766,6 +778,7 @@ export function NewsApp() {
           <ReelsPlayer
             videos={liveVideos}
             initialIndex={reelIndex}
+            initialUnmuted={reelSoundOn}
             lang={lang}
             loading={videosLoading}
             onBack={() => go("home")}
@@ -809,10 +822,7 @@ export function NewsApp() {
               retry={update}
               pick={() => show("location")}
               news={() => go("local")}
-              videos={() => {
-                setReelIndex(0);
-                go("reels");
-              }}
+              videos={() => openReels(0)}
               initialTab={deskTab}
             />
           </div>
@@ -1093,13 +1103,7 @@ export function NewsApp() {
               </span>
               <span>{t("Categories", "కేటగిరీలు")}</span>
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setReelIndex(0);
-                go("reels");
-              }}
-            >
+            <button type="button" onClick={() => openReels(0)}>
               <Clapperboard size={20} />
               <span>{t("Reels", "రీల్స్")}</span>
             </button>
@@ -1127,10 +1131,7 @@ export function NewsApp() {
         onOpenCategory={(cat) => go("all", { category: cat, unread: false, viral: false })}
         onOpenVerify={() => show("verify")}
         onOpenSaved={() => go("saved")}
-        onOpenReels={() => {
-          setReelIndex(0);
-          go("reels");
-        }}
+        onOpenReels={() => openReels(0)}
         onToggleLang={() => language(te ? "en" : "te")}
       />
 

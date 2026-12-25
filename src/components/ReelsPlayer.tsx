@@ -30,6 +30,7 @@ function sendYtCommand(iframe: HTMLIFrameElement | null, func: string) {
 export function ReelsPlayer({
   videos,
   initialIndex = 0,
+  initialUnmuted = false,
   lang,
   loading = false,
   onBack,
@@ -39,6 +40,7 @@ export function ReelsPlayer({
 }: {
   videos: VideoFeedItem[];
   initialIndex?: number;
+  initialUnmuted?: boolean;
   lang: Lang;
   loading?: boolean;
   onBack: () => void;
@@ -49,13 +51,18 @@ export function ReelsPlayer({
   const te = lang === "te";
   const t = (en: string, tel: string) => (te ? tel : en);
   const [idx, setIdx] = useState(Math.max(0, Math.min(videos.length - 1, initialIndex)));
-  // Start muted so iOS Safari & Android Chrome allow instant autoplay with zero tap required
-  const [muted, setMuted] = useState(true);
+  // Request sound ON when user opened Reels via a tap; initial iframe URL still boots muted=1 so
+  // autoplay never freezes on iOS Safari, then postMessage immediately sends unMute + playVideo!
+  const [muted, setMuted] = useState(!initialUnmuted);
   const [paused, setPaused] = useState(false);
   const [docHidden, setDocHidden] = useState(false);
   const [copied, setCopied] = useState(false);
   const activeIframeRef = useRef<HTMLIFrameElement | null>(null);
   const activeVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    setMuted(!initialUnmuted);
+  }, [initialUnmuted]);
 
   useEffect(() => {
     setIdx(Math.max(0, Math.min(Math.max(0, videos.length - 1), initialIndex)));
@@ -149,7 +156,7 @@ export function ReelsPlayer({
           const pct = videos.length > 0 ? ((i + 1) / videos.length) * 100 : 0;
           const ytSrc =
             item.playType === "youtube"
-              ? `${item.embedUrl}${item.embedUrl.includes("?") ? "&" : "?"}autoplay=1&mute=1&controls=0&playsinline=1&rel=0`
+              ? `${item.embedUrl}${item.embedUrl.includes("?") ? "&" : "?"}autoplay=1&mute=1&controls=0`
               : "";
 
           return (
@@ -194,8 +201,15 @@ export function ReelsPlayer({
                   allowFullScreen
                   className="rn-reel-iframe"
                   onLoad={(e) => {
-                    sendYtCommand(e.currentTarget, muted ? "mute" : "unMute");
-                    if (!paused) sendYtCommand(e.currentTarget, "playVideo");
+                    const frame = e.currentTarget;
+                    const sync = () => {
+                      sendYtCommand(frame, muted ? "mute" : "unMute");
+                      if (!paused) sendYtCommand(frame, "playVideo");
+                    };
+                    sync();
+                    // YouTube JS API attaches ~100–250ms after iframe load; pulse once more cleanly
+                    window.setTimeout(sync, 180);
+                    window.setTimeout(sync, 520);
                   }}
                 />
               ) : null}
@@ -213,8 +227,15 @@ export function ReelsPlayer({
               {/* Top-left Mute pill (1 tap turns sound ON/OFF with zero reload) */}
               <button
                 type="button"
-                className="rn-reel-mute-pill"
-                onClick={() => setMuted((m) => !m)}
+                className={"rn-reel-mute-pill" + (muted ? " is-muted" : "")}
+                onClick={() => {
+                  const next = !muted;
+                  setMuted(next);
+                  if (activeIframeRef.current) {
+                    sendYtCommand(activeIframeRef.current, next ? "mute" : "unMute");
+                    if (!paused) sendYtCommand(activeIframeRef.current, "playVideo");
+                  }
+                }}
                 aria-label={muted ? t("Unmute", "సౌండ్ ఆన్") : t("Mute", "మ్యూట్")}
               >
                 {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
