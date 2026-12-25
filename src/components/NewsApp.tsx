@@ -69,7 +69,7 @@ export function NewsApp() {
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [unreadSnapshot, setUnreadSnapshot] = useState<Set<string> | null>(null);
   const [viralOnly, setViralOnly] = useState(false);
-  const [controls, setControls] = useState(false);
+  const [controls, setControls] = useState(true); // Show navigation on launch (matches 00:06.8); tap background for distraction-free mode
   const [query, type] = useState("");
   const [term, submit] = useState("");
   const [slug, open] = useState("");

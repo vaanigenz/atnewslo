@@ -284,10 +284,15 @@ export function FlipDeck<T extends { id: string }>({
       )
         return;
       const target = e.target as Element | null;
-      if (target?.closest("[data-scrollable]")) return;
+      const scroller = target?.closest("[data-scrollable]") as HTMLElement | null;
+      if (scroller && scroller.scrollHeight > scroller.clientHeight + 2) {
+        const atTop = scroller.scrollTop <= 1;
+        const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2;
+        if ((e.deltaY < 0 && !atTop) || (e.deltaY > 0 && !atBottom)) return;
+      }
       const d = Math.sign(e.deltaY);
       if (hasPage(d)) {
-        wheelUntil = Date.now() + 420;
+        wheelUntil = Date.now() + 380;
         dir = d;
         settle(true);
       }

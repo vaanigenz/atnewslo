@@ -41,7 +41,7 @@ export function ReelsPlayer({
   const [muted, setMuted] = useState(true);
   const [paused, setPaused] = useState(false);
   const [docHidden, setDocHidden] = useState(false);
-  const [mediaLoaded, setMediaLoaded] = useState(false);
+  const [embedActive, setEmbedActive] = useState(false);
   const [copied, setCopied] = useState(false);
   const [startY, setStartY] = useState<number | null>(null);
   const videoRef = React.useRef<HTMLVideoElement>(null);
@@ -49,11 +49,11 @@ export function ReelsPlayer({
   useEffect(() => {
     setIdx(Math.max(0, Math.min(videos.length - 1, initialIndex)));
     setPaused(false);
-    setMediaLoaded(false);
+    setEmbedActive(false);
   }, [initialIndex, videos.length]);
 
   useEffect(() => {
-    setMediaLoaded(false);
+    setEmbedActive(false);
   }, [idx]);
 
   useEffect(() => {
@@ -126,22 +126,15 @@ export function ReelsPlayer({
       aria-label={t("News Reels Player", "న్యూస్ రీల్స్ ప్లేయర్")}
     >
       <div className="rn-reel-stage">
-        {/* Thumbnail poster backdrop so screen is NEVER flat black while video/iframe loads */}
+        {/* Crisp full-bleed thumbnail poster + facade so Reels NEVER render a black screen */}
         {vid.thumbnail && (
           <img
             src={vid.thumbnail}
-            alt=""
+            alt={vid.title}
             className="rn-reel-poster-bg"
-            aria-hidden
           />
         )}
-
-        {!mediaLoaded && (
-          <div className="rn-reel-loading-overlay">
-            <RefreshCw size={26} className="animate-spin" />
-            <span>{t("Loading video...", "వీడియో లోడ్ అవుతోంది...")}</span>
-          </div>
-        )}
+        <div className="rn-reel-facade-scrim" aria-hidden />
 
         {vid.playType === "direct_mp4" ? (
           <video
@@ -153,20 +146,30 @@ export function ReelsPlayer({
             muted={muted}
             loop
             autoPlay={!docHidden && !paused}
-            onLoadedData={() => setMediaLoaded(true)}
             onClick={() => setPaused((p) => !p)}
             className="rn-reel-video"
           />
-        ) : (
+        ) : embedActive && !docHidden ? (
           <iframe
             key={vid.id}
-            src={docHidden ? "about:blank" : `${vid.embedUrl}&autoplay=1&mute=${muted ? 1 : 0}`}
+            src={`${vid.embedUrl}&autoplay=1&mute=${muted ? 1 : 0}`}
             title={vid.title}
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
             allowFullScreen
-            onLoad={() => setMediaLoaded(true)}
             className="rn-reel-iframe"
           />
+        ) : (
+          <button
+            type="button"
+            className="rn-reel-play-center"
+            onClick={() => setEmbedActive(true)}
+            aria-label={t("Play video", "వీడియో ప్లే చేయండి")}
+          >
+            <span className="rn-reel-play-circle">
+              <Play size={30} fill="currentColor" style={{ marginLeft: 3 }} />
+            </span>
+            <span>{t("Tap to play", "ప్లే చేయడానికి నొక్కండి")}</span>
+          </button>
         )}
 
         {/* Top right brand badge */}
