@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { getAuthenticatedUser, requireEditorOrAdmin } from "@/lib/security";
-import { DEFAULT_DISTRICT_ID, isAuthorizedEditorRole, isValidMandalId } from "@/lib/editorial-guards";
+import { DEFAULT_DISTRICT_ID, isAuthorizedEditorRole } from "@/lib/editorial-guards";
 
 const ConfigSchema = z.object({
   kind: z.literal("config"),
@@ -69,14 +69,12 @@ export async function GET(req: NextRequest) {
   }
 
   const rawDistrict = (req.nextUrl.searchParams.get("districtId") || DEFAULT_DISTRICT_ID).trim();
-  if (!isValidMandalId(rawDistrict) || rawDistrict === "all") {
+  if (!/^[a-z0-9-]{2,48}$/.test(rawDistrict) || rawDistrict === "all") {
     return NextResponse.json({ ok: false, error: "Invalid districtId" }, { status: 400 });
   }
   const districtId = rawDistrict;
 
-  const authHeader = req.headers.get("authorization") || "";
-  const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-  const authUser = token ? await getAuthenticatedUser(req) : null;
+  const authUser = await getAuthenticatedUser(req);
   const isPrivileged = Boolean(isAuthorizedEditorRole(authUser?.role));
 
   const [cfg, jobs, events, banners, polls, mandi] = await Promise.all([

@@ -1,45 +1,43 @@
-# ATNewslo — Setup & Go-Live Guide (Plain English)
+# AT@NewsLo
 
-**Project Folder:** `D:\GenZvani\app`
-**Target:** Markapur District (21 Mandals, 2 Divisions, 4 Constituencies) → Andhra Pradesh & Telangana
+[Live reader](https://atnewslo.vercel.app/) · [Android builds](https://github.com/vaanigenz/atnewslo/actions/workflows/build-mobile.yml)
 
-## 1. Run on Your Windows Laptop (2 Minutes)
-Open PowerShell inside `D:\GenZvani\app`:
+## Run on a phone
+
+Open the live reader in a mobile browser. Use Install or Add to Home Screen for a standalone shortcut. On iPhone, use Safari’s Share menu. Fresh news requires a connection.
+
+For Android testing, download the artifact from a successful Android build, extract the ZIP and open the APK on the phone. The debug APK loads the same HTTPS site and live feeds. It is for testing and has no persistent release signing identity. A later debug build from another runner can have a different signer. Uninstalling an old build erases its local preferences and bookmarks.
+
+The Capacitor wrapper lives under `mobile-shell` and uses its own lockfile. To generate an Android project locally with Node 22, JDK 21, Android SDK 35 and Android Studio, run these commands from the project root.
+
 ```powershell
-npm.cmd install
-Copy-Item .env.example .env.local
+Set-Location .\mobile-shell
+npm.cmd ci
+npm.cmd run android
+npx.cmd cap open android
+```
+
+Run the add step once on a clean checkout. For an existing native folder use `npm.cmd run sync` instead. Select a connected device in Android Studio and press Run. For a local debug APK, run `.\gradlew.bat assembleDebug` inside `mobile-shell\android`. Native build directories are generated and ignored by Git. A web-only release updates the reader at the hosted address. Rebuild the APK for wrapper, URL or launcher changes.
+
+The optional iOS workflow checks a simulator build on macOS. An iPhone install through TestFlight or the App Store requires a separately signed release.
+
+## Web development
+
+Use an isolated database for development. Preserve any existing local environment file. On a new checkout, fill the example values privately before starting.
+
+```powershell
+Set-Location D:\GenZvani\app
+npm.cmd ci
+if (-not (Test-Path .env.local)) { Copy-Item .env.example .env.local }
+npm.cmd run check
+npm.cmd run build
 npm.cmd run dev
 ```
-Open **http://localhost:3000** in Chrome!
-* **Consumer App (PWA):** `/`
-* **Login UI:** `/login`
-* **Citizen Reporter Portal (Voice-to-Text + GPS + Press Card):** `/reporter`
-* **3-Level Editorial CMS & AI Draft Desk:** `/admin`
-* **Legal / Compliance Pages:** `/privacy`, `/terms`, `/editorial-policy`, `/grievance`, `/delete-account`
 
-## 2. Connect Your Supabase Database (Project: `nmnybpwgwkhdtoolmuxc`)
-1. Open your Supabase Dashboard → **SQL Editor** → **New Query**.
-2. Open `D:\GenZvani\app\supabase\migrations\001_schema_and_seed.sql`, copy everything, paste into SQL Editor, and click **Run**.
-3. Go to **Project Settings → API** and copy your `anon public` key and `service_role` key privately into **`.env.local`** *(never share keys in chat!)*.
+Open [localhost](http://localhost:3000). The reader, `/login`, `/reporter` and `/admin` share a backend. Keep server-only credentials out of the wrapper and public variables.
 
-## 3. Add Cloudflare R2 & Gemini API Keys (Privately in `.env.local`)
-1. **Google AI Studio (`aistudio.google.com`):** Create API key → paste into `GEMINI_API_KEY`.
-2. **Cloudflare R2 (`dash.cloudflare.com`):** Create bucket `genzvaani-media` → generate R2 API token → paste into `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`. Enable public `.r2.dev` URL → paste into `NEXT_PUBLIC_R2_PUBLIC_URL`.
-3. Generate any long random password for `CRON_SECRET`.
+## Operations
 
-## 4. Push to GitHub (`vaanigenz`) & Deploy Live (₹0 Free!)
-```powershell
-git init
-git add .
-git commit -m "Initial ATNewslo v1 launch"
-git branch -M main
-git remote add origin https://github.com/vaanigenz/atnewslo.git
-git push -u origin main
-```
-*(Because `.env.local` is in `.gitignore`, your secret keys will NOT upload to GitHub.)*
-Then connect `vaanigenz/atnewslo` to **Cloudflare Pages** (or Vercel) and paste your `.env.local` variables into the dashboard **Environment Variables**.
+Apply migrations in order on a fresh database. Early scripts include historical examples, so apply the cleanup migration before connecting readers. Never rerun seed scripts on the live database. Assign newsroom roles only to trusted accounts. Manual stories require two checks and a final publish step.
 
-## 5. Free-Tier 20K MAU Survival Checklist
-* Schedule a free daily ping (e.g., cron-job.org) to `GET https://your-domain/api/cron/ingest-news` with header `Authorization: Bearer <CRON_SECRET>` so **Supabase Free** never pauses after 7 idle days.
-* Keep `/api/weather` & future `/api/cricket` cached at Cloudflare edge (`s-maxage`).
-* Keep **L2 + L3 human approval mandatory** on every Politics, Crime, Health, or Sensitive story!
+The scheduled GitHub workflow uses `ATNEWSLO_APP_URL` and `CRON_SECRET` to request imports and retry Telugu translations twice an hour. Execution can be delayed. Set the corresponding secret and `GEMINI_API_KEY` on the server. Telugu mode requires Telugu headlines and summaries. Markapur press links point to independent publishers. `REVIEW_ALL_IMPORTS=true` holds all imports for review. Keep the optional browser alert keys separate from the database keys.

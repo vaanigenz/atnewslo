@@ -3,7 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { requireEditorOrAdmin } from "@/lib/security";
-import { DEFAULT_DISTRICT_ID, isValidMandalId } from "@/lib/editorial-guards";
+import { isValidMandalId } from "@/lib/markapur-data";
+import { DEFAULT_DISTRICT_ID } from "@/lib/editorial-guards";
 
 const PushSchema = z.object({
   storyCode: z
@@ -38,7 +39,7 @@ export async function POST(req: NextRequest) {
     const payload = PushSchema.parse(await req.json());
     if (!isValidMandalId(payload.mandalId)) {
       return NextResponse.json(
-        { ok: false, error: "Invalid mandalId. Use 'all' or lowercase letters, numbers, and hyphens only." },
+        { ok: false, error: "Invalid mandalId. Select a district mandal or 'all'." },
         { status: 400 },
       );
     }

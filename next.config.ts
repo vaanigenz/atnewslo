@@ -10,12 +10,6 @@ const nextConfig: NextConfig = {
       {key:"Content-Security-Policy",value:"base-uri 'self'; frame-ancestors 'none'; object-src 'none'; form-action 'self'"},
       {key:"Permissions-Policy",value:"camera=(), geolocation=(self), microphone=(self)"}
     ]}];
-  },
-  images: {
-    unoptimized: true,
-    remotePatterns: [
-      { protocol: "https", hostname: "**" }
-    ]
   }
 };
 

@@ -11,9 +11,10 @@ const {
 const {
   canTransitionStatus,
   isAuthorizedEditorRole,
-  isValidMandalId,
   headlineSimilarity
 } = require("../../../.test-dist/editorial-guards.js");
+
+const { isValidMandalId } = require("../../../.test-dist/markapur-data.js");
 
 const SAMPLE_HINDU_FEED = {
   url: "https://www.thehindu.com/news/national/andhra-pradesh/feeder/default.rss",
@@ -74,12 +75,10 @@ test("decodeHtmlEntities handles named, decimal, and hex entities", () => {
   assert.equal(decodeHtmlEntities("AT&amp;NewsLo &quot;Live&quot; &#39;ok&#39; &#x2013; AP"), `AT&NewsLo "Live" 'ok' – AP`);
 });
 
-test("Sensitivity Guard blocks publishing non-normal stories without l2_verified", () => {
-  assert.equal(canTransitionStatus("submitted", "published", "politics_election").allowed, false);
-  assert.equal(canTransitionStatus("l1_verified", "published", "crime_legal").allowed, false);
-  assert.equal(canTransitionStatus("l1_verified", "published", "pocso_restricted").allowed, false);
-  assert.equal(canTransitionStatus("l2_verified", "published", "politics_election").allowed, true);
-  assert.equal(canTransitionStatus("l1_verified", "published", "normal").allowed, true);
+test("All review paths require L2 before publishing", () => {
+  for (const from of ["draft", "submitted", "l1_verified", "rejected", "taken_down", "constructor"])
+    assert.equal(canTransitionStatus(from, "published"), false);
+  assert.equal(canTransitionStatus("l2_verified", "published"), true);
 });
 
 test("isValidMandalId blocks PostgREST filter injection strings", () => {
@@ -90,6 +89,7 @@ test("isValidMandalId blocks PostgREST filter injection strings", () => {
   assert.equal(isValidMandalId("all,mandal_id.neq.x"), false);
   assert.equal(isValidMandalId("markapuram;drop table"), false);
   assert.equal(isValidMandalId("Markapuram"), false);
+  assert.equal(isValidMandalId("not-a-mandal"), false);
   assert.equal(isValidMandalId(""), false);
 });
 
@@ -117,11 +117,10 @@ test("isAuthorizedEditorRole permits only editorial/admin roles", () => {
   assert.equal(isAuthorizedEditorRole(undefined), false);
 });
 
-test("canTransitionStatus blocks sensitive_blur and health_medical bypasses", () => {
-  assert.equal(canTransitionStatus("submitted", "published", "sensitive_blur").allowed, false);
-  assert.equal(canTransitionStatus("l1_verified", "published", "health_medical").allowed, false);
-  assert.equal(canTransitionStatus("l2_verified", "published", "sensitive_blur").allowed, true);
-  assert.equal(canTransitionStatus("submitted", "rejected", "crime_legal").allowed, true);
+test("Manual review permits sequential checks and rejection", () => {
+  assert.ok(canTransitionStatus("submitted", "l1_verified"));
+  assert.ok(canTransitionStatus("l1_verified", "l2_verified"));
+  assert.ok(canTransitionStatus("l2_verified", "rejected"));
 });
 
 test("Regional feeds retain their state and national feeds remain separate",()=>{
@@ -133,10 +132,10 @@ test("Regional feeds retain their state and national feeds remain separate",()=>
  }
 });
 test("Editorial stages cannot jump, reopen a withdrawn story or skip L1",()=>{
- assert.equal(canTransitionStatus("submitted","l2_verified","normal").allowed,false);
- assert.equal(canTransitionStatus("submitted","published","normal").allowed,false);
- assert.equal(canTransitionStatus("taken_down","published","normal").allowed,false);
- assert.equal(canTransitionStatus("published","taken_down","normal").allowed,true);
+ assert.equal(canTransitionStatus("submitted","l2_verified"),false);
+ assert.equal(canTransitionStatus("submitted","published"),false);
+ assert.equal(canTransitionStatus("taken_down","published"),false);
+ assert.equal(canTransitionStatus("published","taken_down"),true);
 });
 
 test("External district links are recent, attributed, relevant and unique",()=>{

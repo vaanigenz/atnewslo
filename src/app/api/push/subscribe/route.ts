@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { vapid, subscription } from "@/lib/browser-alerts";
-import { MARKAPUR_MANDALS } from "@/lib/markapur-data";
+import { isValidMandalId } from "@/lib/markapur-data";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/security";
 
@@ -13,7 +13,7 @@ export async function POST(req: NextRequest) {
   const parsed = z
     .object({
       subscription,
-      mandal: z.string().refine((v) => v === "all" || MARKAPUR_MANDALS.some((m) => m.id === v)),
+      mandal: z.string().refine(isValidMandalId),
       enabled: z.boolean(),
     })
     .safeParse(await req.json().catch(() => null));

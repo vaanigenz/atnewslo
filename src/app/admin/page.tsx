@@ -17,6 +17,7 @@ import {
   Trash2,
   XCircle,
 } from "lucide-react";
+import { canTransitionStatus } from "@/lib/editorial-guards";
 import { MARKAPUR_MANDALS } from "@/lib/markapur-data";
 import { BrandLogo } from "@/components/Brand";
 
@@ -252,11 +253,7 @@ export default function AdminCmsPage() {
     const note = toStatus === "rejected" ? window.prompt("What should the reporter correct?") : "";
     if (toStatus === "rejected" && !note?.trim()) return;
     const target = drafts.find((d) => d.id === id);
-    if (!target) return;
-    if (toStatus === "published" && target.status !== "l2_verified" && target.sensitivityFlag !== "normal") {
-      setBannerMsg("Blocked by Sensitivity Guard: Complete L2 Senior Fact-Check first.");
-      return;
-    }
+    if (!target || !canTransitionStatus(target.status, toStatus)) return;
     try {
       const auth = await getAuthHeaders();
       const res = await fetch("/api/articles", {
@@ -656,26 +653,23 @@ export default function AdminCmsPage() {
                   </div>
                   <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
                     <button
-                      disabled={!["draft", "submitted"].includes(d.status)}
-                      style={{ opacity: !["draft", "submitted"].includes(d.status) ? 0.35 : 1 }}
+                      disabled={!canTransitionStatus(d.status, "l1_verified")}
                       onClick={() => advanceLevel(d.id, "l1_verified")}
-                      className="px-3 py-1.5 rounded-lg bg-slate-800 text-white text-xs font-semibold"
+                      className="disabled:opacity-35 px-3 py-1.5 rounded-lg bg-slate-800 text-white text-xs font-semibold"
                     >
                       L1 Verify
                     </button>
                     <button
-                      disabled={d.status !== "l1_verified"}
-                      style={{ opacity: d.status !== "l1_verified" ? 0.35 : 1 }}
+                      disabled={!canTransitionStatus(d.status, "l2_verified")}
                       onClick={() => advanceLevel(d.id, "l2_verified")}
-                      className="px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-semibold"
+                      className="disabled:opacity-35 px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-semibold"
                     >
                       L2 Fact-Check
                     </button>
                     <button
-                      disabled={d.status !== "l2_verified"}
-                      style={{ opacity: d.status !== "l2_verified" ? 0.35 : 1 }}
+                      disabled={!canTransitionStatus(d.status, "published")}
                       onClick={() => advanceLevel(d.id, "published")}
-                      className="px-3 py-1.5 rounded-lg bg-[#15803D] text-white text-xs font-semibold inline-flex items-center gap-1"
+                      className="disabled:opacity-35 px-3 py-1.5 rounded-lg bg-[#15803D] text-white text-xs font-semibold inline-flex items-center gap-1"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" /> L3 Publish
                     </button>

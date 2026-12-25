@@ -100,14 +100,34 @@ export function NewsApp() {
     night(stored("night", false));
     enlarge(stored("large", false));
     limitData(stored("lite", false));
-    const ids = stored<string[]>("at_bookmarks", []);
-    if (Array.isArray(ids)) bookmark(ids.filter((id) => /^[0-9a-f-]{36}$/i.test(id)));
-    const shared = new URLSearchParams(window.location.search).get("story");
-    if (shared) {
-      link(shared);
-      setPage("story");
+    const storedMarks = () => {
+      const ids = stored<unknown>("at_bookmarks", []);
+      return Array.isArray(ids)
+        ? ids.filter((id) => typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id))
+        : [];
+    };
+    bookmark(storedMarks());
+    function restorePage() {
+      const params = new URLSearchParams(window.location.search);
+      const shared = params.get("story");
+      const edition = params.get("edition");
+      const next = shared
+        ? "story"
+        : edition && edition !== "story" && Object.hasOwn(labels, edition)
+          ? (edition as Edition)
+          : "home";
+      if (next === "saved") selectSaved(storedMarks());
+      link(shared || "");
+      filter("");
+      show(null);
+      setPage(next);
+      turn(0);
+      notify("");
     }
+    restorePage();
     init(true);
+    window.addEventListener("popstate", restorePage);
+    return () => window.removeEventListener("popstate", restorePage);
   }, []);
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -264,8 +284,17 @@ export function NewsApp() {
   useEffect(() => {
     if (index >= rows.length && rows.length) turn(0);
   }, [index, rows.length]);
-  function go(p: Page) {
-    if (p !== "story" && window.location.search.includes("story=")) history.replaceState(null, "", "/");
+  function go(p: Page, storySlug = "") {
+    // Keep one reader entry over Home so the Android Back button returns to the front page.
+    if (p === "home" && history.state?.fromFront) {
+      history.back();
+      return;
+    }
+    const url =
+      p === "home" ? "/" : p === "story" ? "/?story=" + encodeURIComponent(storySlug) : "/?edition=" + p;
+    if (home && p !== "home") history.pushState({ fromFront: true }, "", url);
+    else history.replaceState({ fromFront: history.state?.fromFront === true }, "", url);
+    link(storySlug);
     if (p === "saved") selectSaved(marks);
     filter("");
     show(null);
@@ -274,9 +303,7 @@ export function NewsApp() {
     notify("");
   }
   function openStory(story: Article) {
-    link(story.slug);
-    go("story");
-    history.replaceState(null, "", "/?story=" + encodeURIComponent(story.slug));
+    go("story", story.slug);
   }
   function update() {
     turn(0);

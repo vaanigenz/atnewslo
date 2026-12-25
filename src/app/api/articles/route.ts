@@ -10,14 +10,14 @@ import {
 } from "@/lib/security";
 import {
   canTransitionStatus,
+  headlineSimilarity,
   DEFAULT_DISTRICT_ID,
   DEFAULT_STATE_ID,
   isAuthorizedEditorRole,
 } from "@/lib/editorial-guards";
 import { teluguReady, teluguLetters, englishLetters, isTelugu } from "@/lib/telugu";
-import { mapDbRowToArticle } from "@/lib/articles-repo";
-import { MARKAPUR_MANDALS } from "@/lib/markapur-data";
-import { headlineSimilarity } from "@/lib/editorial-guards";
+import { mapDbRowToArticle, makeShortCode } from "@/lib/articles-repo";
+import { MARKAPUR_MANDALS, isValidMandalId } from "@/lib/markapur-data";
 
 const CreateSchema = z.object({
   place: z.string().uuid().optional(),
@@ -68,25 +68,14 @@ const ReviewSchema = z.object({
   breaking: z.boolean().optional(),
   toStatus: z.enum(["l1_verified", "l2_verified", "published", "rejected", "taken_down"]),
   note: z.string().max(400).optional(),
-  actorName: z.string().max(80).optional(),
 });
-
-function makeShortCode(): string {
-  const chars = "abcdefghijkmnpqrstuvwxyz23456789";
-  let out = "";
-  for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)];
-  return out;
-}
 
 const filters = z.object({
   lang: z.enum(["te", "en"]).optional(),
   place: z.string().uuid().optional(),
   status: z.enum(["published", "queue", "mine", "all"]).default("published"),
   edition: z.enum(["all", "local", "ap", "ts", "india", "video", "breaking"]).default("all"),
-  mandal: z
-    .string()
-    .refine((v) => v === "all" || MARKAPUR_MANDALS.some((m) => m.id === v))
-    .default("all"),
+  mandal: z.string().refine(isValidMandalId).default("all"),
   shortCode: z
     .string()
     .trim()
@@ -296,18 +285,16 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  const denied = await requireEditorOrAdmin(req);
-  if (denied) return denied;
+  const authUser = await getAuthenticatedUser(req);
+  if (!authUser) return NextResponse.json({ ok: false }, { status: 401 });
+  if (!isAuthorizedEditorRole(authUser.role)) return NextResponse.json({ ok: false }, { status: 403 });
   try {
     const body = ReviewSchema.parse(await req.json());
-    const authUser = await getAuthenticatedUser(req);
-    if (!authUser || !isAuthorizedEditorRole(authUser.role))
-      return NextResponse.json({ ok: false }, { status: 403 });
     const admin = getSupabaseAdmin();
     if (!admin) return unavailable();
     const { data: existing, error: fetchErr } = await admin
       .from("articles")
-      .select("id,status,sensitivity_flag,updated_at")
+      .select("id,status,updated_at")
       .eq("id", body.id)
       .single();
     if (fetchErr || !existing)
@@ -318,12 +305,8 @@ export async function PATCH(req: NextRequest) {
         { ok: false, error: "This story changed. Refresh and review it again." },
         { status: 409 },
       );
-    if (body.toStatus === "published" && existing.status !== "l2_verified")
-      return NextResponse.json({ ok: false, error: "Complete L2 before publishing." }, { status: 409 });
-    const guard = canTransitionStatus(existing.status, body.toStatus, existing.sensitivity_flag);
-    if (!guard.allowed) {
-      return NextResponse.json({ ok: false, error: guard.reason }, { status: 409 });
-    }
+    if (!canTransitionStatus(existing.status, body.toStatus))
+      return NextResponse.json({ ok: false, error: "Invalid review step. Refresh the queue." }, { status: 409 });
 
     const now = new Date().toISOString();
     const patch: Record<string, string | null> = { status: body.toStatus, updated_at: now };
@@ -331,16 +314,16 @@ export async function PATCH(req: NextRequest) {
       patch.rejection_reason = body.note?.trim() || "Contact the editor for details.";
     if (body.toStatus === "l1_verified") {
       patch.l1_verified_at = now;
-      if (authUser?.userId) patch.l1_reviewer_id = authUser.userId;
+      patch.l1_reviewer_id = authUser.userId;
     }
     if (body.toStatus === "l2_verified") {
       patch.l2_verified_at = now;
-      if (authUser?.userId) patch.l2_reviewer_id = authUser.userId;
+      patch.l2_reviewer_id = authUser.userId;
     }
     if (body.toStatus === "published") {
       patch.l3_published_at = now;
       patch.published_at = now;
-      if (authUser?.userId) patch.l3_reviewer_id = authUser.userId;
+      patch.l3_reviewer_id = authUser.userId;
     }
 
     const { error: updErr } = await admin
@@ -358,10 +341,10 @@ export async function PATCH(req: NextRequest) {
       .single();
     if (updErr) return NextResponse.json({ ok: false, error: "Refresh and retry." }, { status: 400 });
 
-    const actorLabel = authUser?.fullName || authUser?.email || body.actorName || "Editorial CMS";
+    const actorLabel = authUser.fullName || authUser.email || "Editorial CMS";
     await admin.from("editorial_audit_logs").insert({
       article_id: body.id,
-      actor_id: authUser?.userId || null,
+      actor_id: authUser.userId,
       action: body.toStatus,
       from_status: existing.status,
       to_status: body.toStatus,

@@ -20,7 +20,6 @@
   /* Motion Tokens (emil-design-eng) */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
-  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 
   /* Fonts */
   --font-inter: "Inter", system-ui, -apple-system, sans-serif;
@@ -88,13 +87,6 @@ button, a, [role="button"] {
   transform: scale(0.97);
 }
 
-.tap-pop {
-  transition: transform 180ms var(--ease-out), color 150ms ease;
-}
-.tap-pop:active {
-  transform: scale(0.88);
-}
-
 /* Focus ring for keyboard users ONLY (clean inset radius, never harsh box on mouse tap) */
 button:focus, a:focus {
   outline: none;
@@ -110,21 +102,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 /* Gate hover effects strictly to real pointers */
 @media (hover: hover) and (pointer: fine) {
-  .hover-surface:hover {
-    background-color: rgba(15, 23, 42, 0.045);
-  }
-  .dark .hover-surface:hover {
-    background-color: rgba(241, 245, 249, 0.06);
-  }
   .hover-tint:hover {
     background-color: rgba(6, 35, 86, 0.05);
   }
   .dark .hover-tint:hover {
     background-color: rgba(255, 255, 255, 0.07);
   }
-  .animate-marquee:hover {
-    animation-play-state: paused;
-  }
+
 }
 
 /* Prevent iOS Safari input auto-zoom */
@@ -135,7 +119,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 
 /* Safe area insets */
-.pt-safe { padding-top: env(safe-area-inset-top, 0px); }
 .pb-safe { padding-bottom: env(safe-area-inset-bottom, 0px); }
 
 /* Inner scroll containment (hide ugly desktop grey scrollbars inside mobile shell) */
@@ -150,61 +133,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   -ms-overflow-style: none;
 }
 
-/* Horizontal snap carousel */
-.h-snap {
-  display: flex;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-  touch-action: pan-x pan-y;
-}
-.h-snap::-webkit-scrollbar { display: none; }
-.h-snap > * { scroll-snap-align: start; }
-
-/* Ticker */
-@keyframes marquee {
-  0% { transform: translateX(0%); }
-  100% { transform: translateX(-50%); }
-}
-.animate-marquee {
-  display: flex;
-  width: max-content;
-  animation: marquee 32s linear infinite;
-}
-
-/* Choreographed one-shot entrances (GPU transform + opacity only) */
-@keyframes drawer-in-left {
-  from { transform: translateX(-100%); }
-  to { transform: translateX(0); }
-}
 @keyframes sheet-in-up {
   from { transform: translateY(18px) scale(0.98); opacity: 0; }
   to { transform: translateY(0) scale(1); opacity: 1; }
 }
-@keyframes card-rise {
-  from { transform: translateY(10px); opacity: 0; }
-  to { transform: translateY(0); opacity: 1; }
-}
-.animate-drawer-left {
-  animation: drawer-in-left 260ms var(--ease-drawer) both;
-}
 .animate-sheet-up {
   animation: sheet-in-up 220ms var(--ease-out) both;
 }
-.animate-rise {
-  animation: card-rise 280ms var(--ease-out) both;
-}
-.animate-rise-delay {
-  animation: card-rise 280ms var(--ease-out) 60ms both;
-}
-
-/* Crisp hairline progress bar */
-.bar-fill {
-  transform-origin: left center;
-  transition: transform 320ms var(--ease-out);
-}
-
 /* Skeleton shimmer */
 @keyframes shimmer {
   0% { background-position: -200% 0; }
@@ -218,20 +153,15 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 /* Reduced motion: drop positional movement, keep clean opacity */
 @media (prefers-reduced-motion: reduce) {
-  .animate-marquee,
   .skeleton {
     animation: none;
   }
-  .animate-drawer-left,
-  .animate-sheet-up,
-  .animate-rise,
-  .animate-rise-delay {
+  .animate-sheet-up {
     animation: none;
     opacity: 1;
     transform: none;
   }
-  .pressable:active,
-  .tap-pop:active {
+  .pressable:active {
     transform: none;
     opacity: 0.8;
   }

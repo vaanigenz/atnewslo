@@ -4,7 +4,6 @@ import React, { useRef, useState } from "react";
 import { Download, Share2, X, CheckCircle2 } from "lucide-react";
 import type { Article, Lang } from "@/lib/types";
 import { teluguName, newsTopics } from "@/lib/telugu";
-import { t } from "@/lib/i18n";
 
 function loadImageWithCors(url: string): Promise<HTMLImageElement | null> {
   if (!url) return Promise.resolve(null);
@@ -233,7 +232,7 @@ export function ShareCardModal({
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-3">
       <div className="w-full max-w-md bg-[#FAF9F6] text-[#111827] rounded-2xl max-h-[92dvh] overflow-y-auto shadow-2xl border border-slate-200">
         <div className="bg-[#062356] text-white px-4 py-3 flex items-center justify-between">
-          <span className="font-display font-bold text-sm">{t(lang, "shareCardTitle")}</span>
+          <span className="font-display font-bold text-sm">{te ? "వార్త పంచుకోండి" : "Share story"}</span>
           <button
             onClick={onClose}
             className="p-1 rounded-lg hover:bg-white/10"
@@ -304,7 +303,7 @@ export function ShareCardModal({
               onClick={shareWhatsApp}
               className="flex items-center justify-center gap-2 bg-[#15803D] text-white font-semibold text-sm py-2.5 rounded-xl hover:opacity-90"
             >
-              <Share2 className="w-4 h-4" /> {t(lang, "whatsapp")}
+              <Share2 className="w-4 h-4" /> {te ? "వాట్సాప్" : "WhatsApp"}
             </button>
             <button
               onClick={() => downloadCardPng()}
@@ -312,7 +311,7 @@ export function ShareCardModal({
               className="flex items-center justify-center gap-2 bg-[#062356] text-[#FFD000] font-semibold text-sm py-2.5 rounded-xl hover:opacity-90 disabled:opacity-60"
             >
               <Download className="w-4 h-4" />{" "}
-              {rendering ? (te ? "సిద్ధమవుతోంది…" : "Rendering...") : t(lang, "saveHdPng")}
+              {rendering ? (te ? "సిద్ధమవుతోంది…" : "Rendering...") : te ? "చిత్రాన్ని సేవ్ చేయండి" : "Save image"}
             </button>
           </div>
           <button
@@ -321,10 +320,10 @@ export function ShareCardModal({
           >
             {copied ? (
               <>
-                <CheckCircle2 className="w-4 h-4 text-[#15803D]" /> {t(lang, "copiedLink")}
+                <CheckCircle2 className="w-4 h-4 text-[#15803D]" /> {te ? "లింక్ కాపీ అయింది!" : "Copied link!"}
               </>
             ) : (
-              t(lang, "copyShareText")
+              te ? "లింక్ కాపీ చేయండి" : "Copy link"
             )}
           </button>
         </div>

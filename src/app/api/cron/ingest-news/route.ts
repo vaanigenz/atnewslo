@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { makeShortCode } from "@/lib/articles-repo";
 import { isTelugu } from "@/lib/telugu";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { generateBilingualNewsDraft } from "@/lib/gemini";
@@ -12,13 +13,6 @@ import {
   type ParsedRssItem,
 } from "@/lib/rss-parser";
 
-function makeShortCode(): string {
-  const chars = "abcdefghijkmnpqrstuvwxyz23456789";
-  let out = "";
-  for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)];
-  return out;
-}
-
 function makeSlug(title: string): string {
   const base = title
     .toLowerCase()
@@ -31,7 +25,7 @@ function makeSlug(title: string): string {
 export const maxDuration = 60;
 
 /**
- * Automated hourly cron & manual CMS ingest endpoint.
+ * Scheduled cron & manual CMS ingest endpoint.
  *
  * Editorial Policy on auto-publish vs manual review:
  *  - Trusted `official_govt` / `partner_rss` items that are NON-local (`state`, `national`, `international`)

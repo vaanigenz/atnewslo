@@ -13,7 +13,6 @@ import {
   Send,
   Sparkles,
   ArrowLeft,
-  ShieldCheck,
 } from "lucide-react";
 import { BrandLogo } from "@/components/Brand";
 import { MARKAPUR_MANDALS } from "@/lib/markapur-data";
