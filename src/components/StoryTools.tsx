@@ -1,4 +1,5 @@
 "use client";
+import { teluguName } from "@/lib/telugu";
 import { useEffect, useState } from "react";
 import {
   ArrowUpRight,
@@ -94,6 +95,7 @@ export function Story({ a, active, lang, bookmark, toggle, open, large }: StoryP
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [counts, setCounts] = useState({ like: a.likes, dislike: a.dislikes || 0 });
+  const byline = a.sourceType === "local_reporter" ? a.authorName : a.sourceName;
   const key = "reaction." + a.id;
   useEffect(() => {
     setReaction(stored(key, ""));
@@ -133,7 +135,7 @@ export function Story({ a, active, lang, bookmark, toggle, open, large }: StoryP
         <span className="summary">{summary(a, lang)}</span>
       </button>
       <div className="source">
-        <span>{a.sourceType === "local_reporter" ? a.authorName : a.sourceName}</span>
+        <span>{te ? teluguName(byline) : byline}</span>
         <button onClick={() => open("read")}>
           {te ? "పూర్తి వార్త" : "Read full story"} <ArrowUpRight size={15} />
         </button>
@@ -198,7 +200,7 @@ export function Dialog({
       <div>
         <div className="sheet-head">
           <strong>{label}</strong>
-          <button aria-label="Close" onClick={close}>
+          <button aria-label={/[ఀ-౿]/.test(label) ? "మూసివేయండి" : "Close"} onClick={close}>
             <X />
           </button>
         </div>
@@ -259,7 +261,7 @@ export function Feedback({ a, lang, report }: { a: Article; lang: Lang; report: 
       >
         <textarea
           required
-          aria-label={report ? "Reason" : "Comment"}
+          aria-label={te ? (report ? "కారణం" : "వ్యాఖ్య") : report ? "Reason" : "Comment"}
           minLength={report ? 3 : 1}
           maxLength={report ? 200 : 600}
           value={body}
@@ -282,7 +284,7 @@ export function Feedback({ a, lang, report }: { a: Article; lang: Lang; report: 
                 retry((n) => n + 1);
               }}
             >
-              Retry
+              {te ? "మళ్ళీ ప్రయత్నించండి" : "Retry"}
             </button>
           )}
         </p>
@@ -290,7 +292,8 @@ export function Feedback({ a, lang, report }: { a: Article; lang: Lang; report: 
       {list.map((c) => (
         <div className="listing" key={c.id}>
           <small>
-            {c.author_name} · {new Date(c.created_at).toLocaleDateString()}
+            {te && c.author_name === "Reader" ? "పాఠకుడు" : c.author_name} ·{" "}
+            {new Date(c.created_at).toLocaleDateString(te ? "te-IN" : "en-IN")}
           </small>
           <p>{c.body}</p>
         </div>

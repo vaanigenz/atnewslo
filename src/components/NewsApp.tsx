@@ -44,6 +44,7 @@ import {
 } from "./reader-data";
 import { MARKAPUR_MANDALS } from "@/lib/markapur-data";
 import { getSupabaseBrowser } from "@/lib/supabase";
+import { districtHeadline, teluguName, newsTopics } from "@/lib/telugu";
 import type { DistrictLink } from "@/lib/rss-parser";
 import type { Article, Lang, PincodeEntry } from "@/lib/types";
 
@@ -137,12 +138,12 @@ export function NewsApp() {
       ? "&mandal=" + encodeURIComponent(mandal) + (village?.placeId ? "&place=" + village.placeId : "")
       : "");
   const preview = (e: string) => (ready && home ? keyFor(e) : "");
-  const local = useFeed(preview("local"), refresh, home);
-  const ap = useFeed(preview("ap"), refresh, home);
-  const ts = useFeed(preview("ts"), refresh, home);
-  const india = useFeed(preview("india"), refresh, home);
+  const local = useFeed(preview("local"), refresh, home, lang);
+  const ap = useFeed(preview("ap"), refresh, home, lang);
+  const ts = useFeed(preview("ts"), refresh, home, lang);
+  const india = useFeed(preview("india"), refresh, home, lang);
   const front = { local, ap, ts, india };
-  const breaking = useFeed(preview("breaking"), refresh, home);
+  const breaking = useFeed(preview("breaking"), refresh, home, lang);
   const [press, setPress] = useState<DistrictLink[]>([]);
   const [checking, checkingPress] = useState(true);
   const [pressError, failPress] = useState(false);
@@ -171,7 +172,12 @@ export function NewsApp() {
   }, [ready, home, page, refresh]);
   const links = press
     .filter((x) => !village && (mandal === "all" || x.mandal === mandal))
-    .sort((a, b) => Number(/[ఀ-౿]/.test(b.headline) === te) - Number(/[ఀ-౿]/.test(a.headline) === te));
+    .flatMap((x) => {
+      if (!te) return [x];
+      const headline = districtHeadline(x.headline);
+      return headline ? [{ ...x, headline, outlet: teluguName(x.outlet) }] : [];
+    })
+    .sort((a, b) => (te ? 0 : Number(/[ఀ-౿]/.test(a.headline)) - Number(/[ఀ-౿]/.test(b.headline))));
   const pressTitle = t("Markapur in the press", "ఇతర పత్రికల్లో మార్కాపురం");
   function pressList(limit: number) {
     return (
@@ -225,7 +231,7 @@ export function NewsApp() {
               ? "q=" + encodeURIComponent(term)
               : ""
             : keyFor(page) + (category && category !== "press" ? "&category=" + category : "");
-  const feed = useFeed(feedKey, refresh, false);
+  const feed = useFeed(feedKey, refresh, false, lang);
   const pressView =
     page === "local" &&
     (category === "press" || (!category && !feed.items.length && !feed.loading && links.length > 0));
@@ -307,7 +313,7 @@ export function NewsApp() {
       : page === "saved"
         ? t("No saved stories available", "సేవ్ చేసిన వార్తలు లేవు")
         : page === "story"
-          ? t("Story unavailable or withdrawn", "ఈ వార్త అందుబాటులో లేదు")
+          ? t("Story unavailable or withdrawn", "ఈ వార్త ప్రస్తుతం తెలుగులో అందుబాటులో లేదు")
           : t("No updates in this section yet", "ఇంకా కొత్త వార్తలు లేవు");
   return (
     <main className={"reader " + (te ? "font-te" : "")} lang={lang}>
@@ -322,7 +328,7 @@ export function NewsApp() {
           </>
         ) : (
           <>
-            <button aria-label="Home" onClick={() => go("home")}>
+            <button aria-label={t("Home", "హోమ్")} onClick={() => go("home")}>
               <ArrowLeft />
             </button>
             <strong className="flex-1">{label(page)}</strong>
@@ -332,16 +338,20 @@ export function NewsApp() {
                 <ChevronDown size={15} />
               </button>
             )}
-            <button aria-label="Refresh" onClick={update}>
+            <button aria-label={t("Refresh", "రిఫ్రెష్ చేయండి")} onClick={update}>
               <RefreshCw size={18} className={pending ? "animate-spin" : ""} />
             </button>
           </>
         )}
-        <button aria-label="Search" onClick={() => go("search")}>
+        <button aria-label={t("Search", "వెతకండి")} onClick={() => go("search")}>
           <Search />
         </button>
         {home && (
-          <button aria-label="Breaking news" className="relative" onClick={() => go("breaking")}>
+          <button
+            aria-label={t("Breaking news", "ముఖ్య వార్తలు")}
+            className="relative"
+            onClick={() => go("breaking")}
+          >
             <Bell />
             {!!breaking.items.length && <i />}
           </button>
@@ -350,7 +360,8 @@ export function NewsApp() {
       {stale.error && stale.items.length > 0 && (
         <div className="offline">
           <WifiOff size={16} />
-          {t("Last updated", "చివరి అప్‌డేట్")} {new Date(stale.updated).toLocaleTimeString()} {retry}
+          {t("Last updated", "చివరి అప్‌డేట్")}{" "}
+          {new Date(stale.updated).toLocaleTimeString(te ? "te-IN" : "en-IN", { hour12: !te })} {retry}
         </div>
       )}
       {home ? (
@@ -361,7 +372,7 @@ export function NewsApp() {
               {place}
               <ChevronDown size={15} />
             </button>
-            <button aria-label="Refresh" onClick={update}>
+            <button aria-label={t("Refresh", "రిఫ్రెష్ చేయండి")} onClick={update}>
               {ready &&
                 new Date().toLocaleDateString(te ? "te-IN" : "en-IN", {
                   day: "numeric",
@@ -507,7 +518,7 @@ export function NewsApp() {
               autoFocus
               maxLength={80}
               value={query}
-              aria-label="Search stories"
+              aria-label={t("Search stories", "వార్తలు వెతకండి")}
               placeholder={t("Search news and places", "వార్తలు వెతకండి")}
               onChange={(e) => search(e.target.value)}
             />
@@ -527,22 +538,7 @@ export function NewsApp() {
                     {t("In the press", "పత్రికల్లో")}
                   </button>
                 )}
-              {[
-                "",
-                "Civic",
-                "Politics",
-                "Crime",
-                "Weather",
-                "Agri",
-                "Jobs",
-                "Education",
-                "Health",
-                "Festivals",
-                "Sports",
-                "Business",
-                "Tech",
-                "Entertainment",
-              ].map((c, i) => (
+              {["", ...Object.keys(newsTopics)].map((c) => (
                 <button
                   key={c}
                   aria-pressed={category === c}
@@ -551,24 +547,7 @@ export function NewsApp() {
                     filter(c);
                   }}
                 >
-                  {te
-                    ? [
-                        "అన్నీ",
-                        "స్థానికం",
-                        "రాజకీయం",
-                        "నేరం",
-                        "వాతావరణం",
-                        "వ్యవసాయం",
-                        "ఉద్యోగాలు",
-                        "విద్య",
-                        "ఆరోగ్యం",
-                        "పండుగలు",
-                        "క్రీడలు",
-                        "వ్యాపారం",
-                        "టెక్",
-                        "సినిమా",
-                      ][i]
-                    : c || "All"}
+                  {te ? newsTopics[c] || "అన్నీ" : c || "All"}
                 </button>
               ))}
             </div>
@@ -599,7 +578,11 @@ export function NewsApp() {
                 )}
               />
               <div className="pager">
-                <button aria-label="Previous story" disabled={!index} onClick={() => turn(index - 1)}>
+                <button
+                  aria-label={t("Previous story", "మునుపటి వార్త")}
+                  disabled={!index}
+                  onClick={() => turn(index - 1)}
+                >
                   <ChevronUp />
                 </button>
                 <span aria-live="polite">
@@ -614,7 +597,7 @@ export function NewsApp() {
                       : t("Swipe up", "పైకి స్వైప్ చేయండి")}
                 </small>
                 <button
-                  aria-label="Next story"
+                  aria-label={t("Next story", "తదుపరి వార్త")}
                   disabled={index === rows.length - 1}
                   onClick={() => turn(index + 1)}
                 >
@@ -682,7 +665,7 @@ export function NewsApp() {
       {panel === "settings" && (
         <Dialog label={t("Settings", "సెట్టింగ్‌లు")} close={close}>
           <button className="row" onClick={() => language(te ? "en" : "te")}>
-            {te ? "English" : "తెలుగు"}
+            {te ? "ఇంగ్లీష్" : "తెలుగు"}
           </button>
           {(
             [
@@ -704,7 +687,11 @@ export function NewsApp() {
               {v && <Check />}
             </button>
           ))}
-          <BrowserAlerts mandal={mandal} place={location?.nameEn || place} te={te} />
+          <BrowserAlerts
+            mandal={mandal}
+            place={te ? location?.nameTe || place : location?.nameEn || place}
+            te={te}
+          />
           <button className="row" onClick={() => show("verify")}>
             {t("Verify a story code", "వార్త కోడ్ తనిఖీ")}
           </button>
@@ -742,7 +729,9 @@ export function NewsApp() {
               e.preventDefault();
               notify("");
               try {
-                const r = await request("/api/articles?shortCode=" + encodeURIComponent(code.trim()));
+                const r = await request(
+                  "/api/articles?shortCode=" + encodeURIComponent(code.trim()) + "&lang=" + lang,
+                );
                 if (r.article) openStory(r.article);
                 else notify(t("No published match", "వార్త కనబడలేదు"));
               } catch {
@@ -752,7 +741,7 @@ export function NewsApp() {
           >
             <input
               className="search"
-              placeholder="Code"
+              placeholder={t("Code", "కోడ్")}
               required
               pattern="[a-zA-Z0-9]{3,16}"
               value={code}
@@ -774,8 +763,8 @@ export function NewsApp() {
         />
       )}
       {(a || hero) && panel === "photo" && (
-        <div className="lightbox" role="dialog" aria-label="Full photo" onClick={close}>
-          <button aria-label="Close">
+        <div className="lightbox" role="dialog" aria-label={t("Full photo", "పూర్తి చిత్రం")} onClick={close}>
+          <button aria-label={t("Close", "మూసివేయండి")}>
             <X />
           </button>
           <img src={(a || hero).imageUrl} alt={title(a || hero, lang)} />
@@ -787,15 +776,16 @@ export function NewsApp() {
             <h1>{title(a, lang)}</h1>
             <p>{summary(a, lang)}</p>
             <small>
-              {a.authorName} · {time(a, lang)} {a.shortCode && " · #" + a.shortCode}
+              {te ? teluguName(a.authorName) : a.authorName} · {time(a, lang)}{" "}
+              {a.shortCode && " · #" + a.shortCode}
             </small>
             {a.sourceUrl ? (
               <a className="row" href={a.sourceUrl} target="_blank" rel="noopener noreferrer">
-                {a.sourceName}
+                {te ? teluguName(a.sourceName) : a.sourceName}
                 <ArrowUpRight />
               </a>
             ) : (
-              <p>{a.sourceName}</p>
+              <p>{te ? teluguName(a.sourceName) : a.sourceName}</p>
             )}
           </div>
         </Dialog>

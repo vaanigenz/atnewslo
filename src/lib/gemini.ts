@@ -1,4 +1,5 @@
 import { GoogleGenAI, Type } from "@google/genai";
+import { flashModel } from "./translate-news";
 import { z } from "zod";
 
 export const NewsDraftSchema = z.object({
@@ -76,13 +77,14 @@ export async function generateBilingualNewsDraft(rawText: string, sourceName: st
   }
 
   const ai = new GoogleGenAI({ apiKey });
-  const model = process.env.GEMINI_MODEL || "gemini-2.5-flash-lite";
+  const model = flashModel();
 
   const prompt = [
     "You are the AT@NewsLo neutral Telugu + English newsroom editor.",
     "STRICT RULES:",
     "1. Summarize ONLY facts explicitly present in the SOURCE text. Zero hallucination or invention.",
     "2. Write crisp journalistic <=60-word summaries in BOTH English and natural idiomatic Telugu.",
+    "Use only Telugu script for all words, names and acronyms in title_te and summary_te. Numbers may use digits.",
     "3. Match Markapur District mandal_id if mentioned (markapuram, giddalur, bestavaripeta, racherla, komarolu, cumbum, ardhaveedu, yerragondapalem, pullalacheruvu, tripuranthakam, dornala, pedda-araveedu, tarlupadu, podili, konakanamitla, kanigiri, cs-puram, hanumanthunipadu, pamuru, pedacherlopalli, veligandla) else null.",
     "4. Flag sensitivity strictly: ANY crime, politics, election, court, health/medical, communal, or minor/POCSO item MUST set requires_human_l2_l3 = true.",
     "5. Output ONLY valid JSON matching the schema.",
@@ -95,6 +97,7 @@ export async function generateBilingualNewsDraft(rawText: string, sourceName: st
     model,
     contents: prompt,
     config: {
+      httpOptions: {timeout: 12500},
       responseMimeType: "application/json",
       responseSchema: RESPONSE_SCHEMA
     }

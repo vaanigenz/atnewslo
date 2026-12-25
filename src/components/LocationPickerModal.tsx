@@ -47,10 +47,10 @@ export function LocationPickerModal({
 
   const tryGps = () => {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
-      setGpsStatus("GPS is not supported on this device. Search by pincode instead.");
+      setGpsStatus(lang==="te"?"మీ పరికరంలో స్థాన సేవలు అందుబాటులో లేవు. పిన్‌కోడ్‌తో వెతకండి.":"GPS is not supported on this device. Search by pincode instead.");
       return;
     }
-    setGpsStatus("Detecting your nearest mandal...");
+    setGpsStatus(lang==="te"?"సమీప మండలాన్ని గుర్తిస్తున్నాం…":"Detecting your nearest mandal...");
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         // Pick closest mandal by lat/lng
@@ -75,7 +75,7 @@ export function LocationPickerModal({
         });
       },
       () => {
-        setGpsStatus("Failed to get your location. Please enter your village name or 6-digit pincode.");
+        setGpsStatus(lang==="te"?"మీ స్థానాన్ని గుర్తించలేకపోయాం. గ్రామం పేరు లేదా పిన్‌కోడ్ నమోదు చేయండి.":"Failed to get your location. Please enter your village name or 6-digit pincode.");
       },
       { timeout: 6000 }
     );
@@ -89,9 +89,9 @@ export function LocationPickerModal({
             <h3 className="font-display font-extrabold text-base">
               {lang === "te" ? "మీ ప్రాంతాన్ని ఎంచుకోండి" : "Select Your Location"}
             </h3>
-            <p className="text-[11px] text-slate-500">Markapur District · 21 Mandals</p>
+            <p className="text-[11px] text-slate-500">{lang==="te"?"మార్కాపురం జిల్లా · 21 మండలాలు":"Markapur District · 21 Mandals"}</p>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-full hover-tint pressable" aria-label="Close">
+          <button onClick={onClose} className="p-1.5 rounded-full hover-tint pressable" aria-label={lang==="te"?"మూసివేయండి":"Close"}>
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -114,7 +114,7 @@ export function LocationPickerModal({
             className="w-full py-2.5 px-3 rounded-xl bg-[#062356] text-[#FFD000] text-xs font-extrabold inline-flex items-center justify-center gap-2 pressable"
           >
             <LocateFixed className="w-4 h-4" />
-            {lang === "te" ? "GPS లొకేషన్ ఉపయోగించండి" : "Allow GPS Location"}
+            {lang === "te" ? "ప్రస్తుత స్థానాన్ని ఉపయోగించండి" : "Allow GPS Location"}
           </button>
 
           {gpsStatus && (
@@ -133,7 +133,7 @@ export function LocationPickerModal({
                 : "border-slate-200 dark:border-slate-800 hover-tint"
             }`}
           >
-            <span>All 21 Markapur Mandals</span>
+            <span>{lang==="te"?"మార్కాపురంలోని అన్ని 21 మండలాలు":"All 21 Markapur Mandals"}</span>
             {currentMandalId === "all" && <CheckCircle2 className="w-4 h-4" />}
           </button>
 
@@ -154,7 +154,7 @@ export function LocationPickerModal({
                     <div className="text-xs font-bold truncate">
                       {lang === "te" ? p.villageTe : p.villageEn}, {lang === "te" ? p.mandalTe : p.mandalEn}
                     </div>
-                    <div className="text-[10px] text-slate-500">{p.districtEn} District</div>
+                    <div className="text-[10px] text-slate-500">{lang==="te"?"మార్కాపురం జిల్లా":p.districtEn+" District"}</div>
                   </div>
                   <span className="font-mono text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[#062356] dark:text-[#FFD000] shrink-0 ml-2">
                     {p.pincode}
@@ -167,7 +167,7 @@ export function LocationPickerModal({
           {/* Full Mandal Grid */}
           <div className="space-y-1.5">
             <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-              Mandals ({mandalMatches.length})
+              {lang==="te"?"మండలాలు":"Mandals"} ({mandalMatches.length})
             </div>
             <div className="grid grid-cols-2 gap-1.5">
               {mandalMatches.map((m) => (
@@ -210,10 +210,10 @@ export function LocationPickerModal({
             <div>
               <h4 className="font-display font-extrabold text-base">{lang==="te"?"మీ ప్రాంతాన్ని నిర్ధారించండి":"Confirm your location"}</h4>
               <p className="text-sm font-bold text-[#062356] dark:text-[#FFD000] mt-1">
-                {lang==="te"?pendingConfirm.villageTe:pendingConfirm.villageEn}, {lang==="te"?pendingConfirm.mandalTe:pendingConfirm.mandalEn} (M)
+                {lang==="te"?pendingConfirm.villageTe:pendingConfirm.villageEn}{pendingConfirm.mandalTe!==pendingConfirm.villageTe && (lang==="te"?", "+pendingConfirm.mandalTe+" మండలం":", "+pendingConfirm.mandalEn+" (M)")}
               </p>
               <p className="text-xs text-slate-500">
-                {pendingConfirm.districtEn} District · {pendingConfirm.pincode}
+                {lang==="te"?"మార్కాపురం జిల్లా":pendingConfirm.districtEn+" District"}{ /^\d{6}$/.test(pendingConfirm.pincode) && " · "+pendingConfirm.pincode}
               </p>
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -222,7 +222,7 @@ export function LocationPickerModal({
                 onClick={() => setPendingConfirm(null)}
                 className="py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold pressable"
               >
-                Change
+                {lang==="te"?"మార్చండి":"Change"}
               </button>
               <button
                 type="button"
@@ -233,7 +233,7 @@ export function LocationPickerModal({
                 }}
                 className="py-2.5 rounded-xl bg-[#062356] text-[#FFD000] text-xs font-extrabold pressable"
               >
-                Confirm
+                {lang==="te"?"నిర్ధారించండి":"Confirm"}
               </button>
             </div>
           </div>

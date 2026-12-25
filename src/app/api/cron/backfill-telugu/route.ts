@@ -1,17 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
-import { generateBilingualNewsDraft } from "@/lib/gemini";
+import { translateNews } from "@/lib/translate-news";
+import { isTelugu, missingTelugu } from "@/lib/telugu";
 import { checkRateLimit, getClientIp, rateLimitResponse, requireEditorOrAdmin } from "@/lib/security";
 
 export const maxDuration = 60;
 
-const TELUGU_CHAR_RE = /[\u0C00-\u0C7F]/;
-
-/**
- * Backfills natural Telugu title_te & summary_te for existing articles that still hold
- * English text in Telugu columns (e.g. stories ingested before GEMINI_API_KEY was set).
- * Call with Bearer CRON_SECRET or an editor/admin session token.
- */
+// Retry missing translations on every import. Only untouched automated wire
+// stories may be repaired after publication. Reviewed local text stays locked.
 export async function GET(req: NextRequest) {
   const auth = req.headers.get("authorization");
   const secretOk = Boolean(process.env.CRON_SECRET && auth === `Bearer ${process.env.CRON_SECRET}`);
@@ -34,56 +30,76 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "Supabase service key not configured." }, { status: 503 });
   }
 
-  const { data: rows, error } = await admin
-    .from("articles")
-    .select("id,title_en,title_te,summary_en,summary_te,source_name,updated_at")
-    .in("status", ["draft", "submitted"])
-    .order("created_at", { ascending: false })
-    .limit(60);
-
-  if (error) {
-    return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
-  }
-
-  const needsTelugu = (rows || []).filter(
-    (r) => !TELUGU_CHAR_RE.test(r.title_te || "") || r.title_te === r.title_en,
-  );
-
-  const startedAt = Date.now();
-  const MAX_PER_CALL = 10;
-  let updated = 0;
-  let failed = 0;
-
-  for (const row of needsTelugu.slice(0, MAX_PER_CALL)) {
-    if (Date.now() - startedAt > 45_000) break;
+  const query = () =>
+    admin
+      .from("articles")
+      .select("id,title_en,title_te,summary_en,summary_te,status,updated_at")
+      .or(missingTelugu)
+      .order("created_at", { ascending: false });
+  const [wire, queue] = await Promise.all([
+    query()
+      .eq("status", "published")
+      .in("source_type", ["official_govt", "partner_rss"])
+      .eq("author_name", "AT@NewsLo Wire")
+      .neq("scope", "local")
+      .eq("sensitivity_flag", "normal")
+      .is("l1_reviewer_id", null)
+      .is("l2_reviewer_id", null)
+      .limit(60),
+    query().in("status", ["draft", "submitted"]).limit(10),
+  ]);
+  if (wire.error || queue.error)
+    return NextResponse.json({ ok: false, error: "Cannot load translations." }, { status: 503 });
+  const rows = [...wire.data, ...queue.data];
+  const deadline = Date.now() + 48000;
+  let updated = 0,
+    failed = 0,
+    attempted = 0;
+  for (let start = 0; start < rows.length && Date.now() + 4500 < deadline; start += 10) {
+    const batch = rows.slice(start, start + 10);
+    attempted += batch.length;
     try {
-      const draft = await generateBilingualNewsDraft(
-        `${row.title_en}\n${row.summary_en}`,
-        row.source_name || "AT@NewsLo Wire",
+      const results = await translateNews(
+        batch.map((r) => ({ title: r.title_en, summary: r.summary_en })),
+        Math.min(22000, deadline - Date.now()),
       );
-      const { error: updErr } = await admin
-        .from("articles")
-        .update({
-          title_te: draft.title_te,
-          summary_te: draft.summary_te,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", row.id)
-        .eq("updated_at", row.updated_at)
-        .in("status", ["draft", "submitted"]);
-      if (updErr) failed++;
-      else updated++;
+      await Promise.all(
+        batch.map(async (row, i) => {
+          const value = results[i];
+          if (!value) {
+            failed++;
+            return;
+          }
+          const { data, error } = await admin
+            .from("articles")
+            .update({
+              title_te: isTelugu(row.title_te) ? row.title_te : value.title,
+              summary_te: isTelugu(row.summary_te) ? row.summary_te : value.summary,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", row.id)
+            .eq("status", row.status)
+            .eq("updated_at", row.updated_at)
+            .select("id")
+            .maybeSingle();
+          if (error) failed++;
+          else if (data) updated++;
+        }),
+      );
     } catch {
-      failed++;
+      failed += batch.length;
+      break;
     }
   }
-
-  return NextResponse.json({
-    ok: true,
-    checked: (rows || []).length,
-    remainingBeforeRun: needsTelugu.length,
-    updated,
-    failed,
-    remainingEstimate: Math.max(0, needsTelugu.length - updated),
-  });
+  return NextResponse.json(
+    {
+      ok: failed === 0,
+      checked: rows.length,
+      attempted,
+      updated,
+      failed,
+      remainingEstimate: rows.length - updated,
+    },
+    { status: failed ? 503 : 200, headers: { "Cache-Control": "no-store" } },
+  );
 }

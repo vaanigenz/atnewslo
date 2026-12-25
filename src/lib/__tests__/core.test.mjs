@@ -154,3 +154,22 @@ test("Importer reads source dates and detects sensitive subjects without a model
  assert.equal(item.publishedAt,"2026-12-24T12:00:00.000Z");
  for(const headline of ["Police investigate fraud","ఆరోగ్య సమస్యలు","ఎన్నికలు","POCSO court"]) assert.notEqual(reviewFlag(headline),"normal");
 });
+
+test("Telugu editions require both fields, including when English is saved in the Telugu column",()=>{
+  const {isTelugu,teluguReady}=require("../../../.test-dist/telugu.js");
+  const headline="విశాఖలో క్రిస్మస్ వంటల సందడి";
+  const body="ఓ కుటుంబంలో పండుగ సంప్రదాయాలు";
+  assert.equal(teluguReady(headline,body),true);
+  for (const invalid of ["",null,"Christmas traditions","English with ఒక్కటి","2026 · 25%","మార్కాపురం District"]) {
+    assert.equal(teluguReady(invalid,body),false);
+    assert.equal(teluguReady(headline,invalid),false);
+  }
+  assert.equal(isTelugu("టీవీ9 · రూ. 1,500"),true);
+});
+test("District headlines and publisher labels use Telugu script",()=>{
+  const {districtHeadline,teluguName}=require("../../../.test-dist/telugu.js");
+  assert.equal(districtHeadline("Markapuram: జిల్లా విశేషాలు"),"జిల్లా విశేషాలు");
+  assert.equal(districtHeadline("Markapuram district news"),undefined);
+  assert.equal(teluguName("The Hindu (Visakhapatnam)"),"ది హిందూ (విశాఖపట్నం)");
+  assert.equal(teluguName("HMTV"),"హెచ్‌ఎంటీవీ");
+});

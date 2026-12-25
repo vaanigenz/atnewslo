@@ -82,7 +82,7 @@ export const UI_COPY = {
     send: "పంపండి",
     shareCardTitle: "వాటర్‌మార్క్ కార్డ్ షేర్ చేయండి",
     whatsapp: "వాట్సాప్",
-    saveHdPng: "HD PNG సేవ్ చేయండి",
+    saveHdPng: "చిత్రాన్ని సేవ్ చేయండి",
     copyShareText: "లింక్ కాపీ చేయండి",
     copiedLink: "లింక్ కాపీ అయింది!",
     swipeHint: "తదుపరి వార్తకు పైకి స్వైప్ చేయండి",

@@ -14,6 +14,7 @@ import {
   DEFAULT_STATE_ID,
   isAuthorizedEditorRole,
 } from "@/lib/editorial-guards";
+import { teluguReady, teluguLetters, englishLetters, isTelugu } from "@/lib/telugu";
 import { mapDbRowToArticle } from "@/lib/articles-repo";
 import { MARKAPUR_MANDALS } from "@/lib/markapur-data";
 import { headlineSimilarity } from "@/lib/editorial-guards";
@@ -78,6 +79,7 @@ function makeShortCode(): string {
 }
 
 const filters = z.object({
+  lang: z.enum(["te", "en"]).optional(),
   place: z.string().uuid().optional(),
   status: z.enum(["published", "queue", "mine", "all"]).default("published"),
   edition: z.enum(["all", "local", "ap", "ts", "india", "video", "breaking"]).default("all"),
@@ -130,6 +132,11 @@ export async function GET(req: NextRequest) {
       .order(published ? "published_at" : "created_at", { ascending: false })
       .order("id", { ascending: false });
     if (published) query = query.eq("status", "published").lte("published_at", new Date().toISOString());
+    // Filter before .range() so untranslated wire items cannot crowd out Telugu stories.
+    if (published && f.lang === "te") {
+      for (const field of ["title_te", "summary_te"])
+        query = query.filter(field, "match", teluguLetters).not(field, "match", englishLetters);
+    }
     if (author) query = query.eq("author_id", author);
     if (f.status === "queue")
       query = query.in("status", ["submitted", "draft", "l1_verified", "l2_verified"]);
@@ -162,13 +169,15 @@ export async function GET(req: NextRequest) {
     }
     const { data, error } = await query.range(f.offset, f.offset + f.limit - 1);
     if (error) return unavailable();
-    const items = (data || []).map((row) => ({
-      ...mapDbRowToArticle(row),
-      ...(published && row.sensitivity_flag === "pocso_restricted"
-        ? { imageUrl: "", videoUrl: undefined }
-        : {}),
-      ...(!published ? { revision: row.updated_at, reviewNote: row.rejection_reason } : {}),
-    }));
+    const items = (data || [])
+      .filter((row) => !published || f.lang !== "te" || teluguReady(row.title_te, row.summary_te))
+      .map((row) => ({
+        ...mapDbRowToArticle(row),
+        ...(published && row.sensitivity_flag === "pocso_restricted"
+          ? { imageUrl: "", videoUrl: undefined }
+          : {}),
+        ...(!published ? { revision: row.updated_at, reviewNote: row.rejection_reason } : {}),
+      }));
     return NextResponse.json(
       { ok: true, source: "supabase", items, article: f.shortCode ? items[0] || null : undefined },
       { headers: { "Cache-Control": "private, no-store" } },
@@ -257,9 +266,9 @@ export async function POST(req: NextRequest) {
         mandal_id: body.scope === "local" ? body.mandalId || null : null,
         category: body.category,
         title_en: body.titleEn,
-        title_te: body.titleTe || body.titleEn,
+        title_te: body.titleTe || (isTelugu(body.titleEn) ? body.titleEn : ""),
         summary_en: body.summaryEn,
-        summary_te: body.summaryTe || body.summaryEn,
+        summary_te: body.summaryTe || (isTelugu(body.summaryEn) ? body.summaryEn : ""),
         source_type: "local_reporter",
         source_name: body.sourceName,
         video_url: body.videoUrl || null,
@@ -419,14 +428,12 @@ export async function PUT(req: NextRequest) {
     .select("id")
     .single();
   if (error) return NextResponse.json({ ok: false }, { status: 409 });
-  await db
-    .from("editorial_audit_logs")
-    .insert({
-      article_id: p.id,
-      actor_id: user.userId,
-      action: "revised",
-      from_status: old.status,
-      to_status: "submitted",
-    });
+  await db.from("editorial_audit_logs").insert({
+    article_id: p.id,
+    actor_id: user.userId,
+    action: "revised",
+    from_status: old.status,
+    to_status: "submitted",
+  });
   return NextResponse.json({ ok: true });
 }

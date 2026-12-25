@@ -3,6 +3,7 @@
 import React, { useRef, useState } from "react";
 import { Download, Share2, X, CheckCircle2 } from "lucide-react";
 import type { Article, Lang } from "@/lib/types";
+import { teluguName, newsTopics } from "@/lib/telugu";
 import { t } from "@/lib/i18n";
 
 function loadImageWithCors(url: string): Promise<HTMLImageElement | null> {
@@ -42,6 +43,10 @@ export function ShareCardModal({
   const title = lang === "te" ? article.titleTe : article.titleEn;
   const summary = lang === "te" ? article.summaryTe : article.summaryEn;
   const mandal = lang === "te" ? article.mandalNameTe : article.mandalNameEn;
+  const te = lang === "te";
+  const topic = te ? newsTopics[article.category] || "వార్తలు" : article.category;
+  const source = te ? teluguName(article.sourceName) : article.sourceName;
+  const author = te ? teluguName(article.authorName) : article.authorName;
   const shortCode = article.shortCode || "";
   const shareUrl =
     typeof window !== "undefined"
@@ -116,10 +121,10 @@ export function ShareCardModal({
         ctx.fillRect(0, photoTop, 1080, photoH);
         ctx.fillStyle = "#FFD000";
         ctx.font = "700 28px sans-serif";
-        ctx.fillText(article.category.toUpperCase(), 56, photoTop + 210);
+        ctx.fillText(topic.toUpperCase(), 56, photoTop + 210);
         ctx.fillStyle = "rgba(255,255,255,0.65)";
         ctx.font = "600 22px sans-serif";
-        ctx.fillText(`${mandal} · ${article.sourceName}`, 56, photoTop + 254);
+        ctx.fillText(`${mandal} · ${source}`, 56, photoTop + 254);
       }
 
       // Verified location pill overlaid bottom-left of photo
@@ -176,10 +181,14 @@ export function ShareCardModal({
       ctx.fillRect(0, 964, 1080, 116);
       ctx.fillStyle = "#FFFFFF";
       ctx.font = "700 26px sans-serif";
-      ctx.fillText(`${article.authorName} · ${article.sourceName}`, 56, 1014);
+      ctx.fillText(`${author} · ${source}`, 56, 1014);
       ctx.fillStyle = "#FFD000";
       ctx.font = "700 22px sans-serif";
-      ctx.fillText(`AT@NewsLo · No Spin. Real Truth. · Verify: #${shortCode}`, 56, 1052);
+      ctx.fillText(
+        te ? `ఏటీ న్యూస్‌లో · వార్త కోడ్ #${shortCode}` : `AT@NewsLo · No Spin. Real Truth. · Verify: #${shortCode}`,
+        56,
+        1052,
+      );
 
       if (native && navigator.share) {
         const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
@@ -225,7 +234,11 @@ export function ShareCardModal({
       <div className="w-full max-w-md bg-[#FAF9F6] text-[#111827] rounded-2xl max-h-[92dvh] overflow-y-auto shadow-2xl border border-slate-200">
         <div className="bg-[#062356] text-white px-4 py-3 flex items-center justify-between">
           <span className="font-display font-bold text-sm">{t(lang, "shareCardTitle")}</span>
-          <button onClick={onClose} className="p-1 rounded-lg hover:bg-white/10" aria-label="Close">
+          <button
+            onClick={onClose}
+            className="p-1 rounded-lg hover:bg-white/10"
+            aria-label={te ? "మూసివేయండి" : "Close"}
+          >
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -250,9 +263,9 @@ export function ShareCardModal({
               </div>
             ) : (
               <div className="h-24 bg-[#062356] px-4 flex flex-col justify-center">
-                <span className="text-[10px] font-bold text-[#FFD000] uppercase">{article.category}</span>
+                <span className="text-[10px] font-bold text-[#FFD000] uppercase">{topic}</span>
                 <span className="text-xs text-slate-200">
-                  {mandal} · {article.sourceName}
+                  {mandal} · {source}
                 </span>
               </div>
             )}
@@ -261,8 +274,10 @@ export function ShareCardModal({
               <p className="text-xs text-slate-600 line-clamp-2">{summary}</p>
             </div>
             <div className="bg-[#062356] px-4 py-2 text-[10px] text-slate-200 flex justify-between">
-              <span>{article.authorName}</span>
-              <span className="text-[#FFD000] font-semibold">NO SPIN. REAL TRUTH.</span>
+              <span>{author}</span>
+              <span className="text-[#FFD000] font-semibold">
+                {te ? "ఉన్నది ఉన్నట్లు" : "NO SPIN. REAL TRUTH."}
+              </span>
             </div>
           </div>
 
@@ -296,7 +311,8 @@ export function ShareCardModal({
               disabled={rendering}
               className="flex items-center justify-center gap-2 bg-[#062356] text-[#FFD000] font-semibold text-sm py-2.5 rounded-xl hover:opacity-90 disabled:opacity-60"
             >
-              <Download className="w-4 h-4" /> {rendering ? "Rendering..." : t(lang, "saveHdPng")}
+              <Download className="w-4 h-4" />{" "}
+              {rendering ? (te ? "సిద్ధమవుతోంది…" : "Rendering...") : t(lang, "saveHdPng")}
             </button>
           </div>
           <button

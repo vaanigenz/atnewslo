@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
 import { ArrowUpRight, BriefcaseBusiness, CalendarDays, Phone, CloudSun } from "lucide-react";
+import { isTelugu } from "@/lib/telugu";
+import { MARKAPUR_MANDALS } from "@/lib/markapur-data";
 import type { Lang } from "@/lib/types";
 import { request, stored, save } from "./reader-data";
 
@@ -70,14 +72,26 @@ export function LocalDesk({ lang, mandal, refresh }: { lang: Lang; mandal: strin
   }, [mandal, refresh, te]);
   const near = (e: Entry) => mandal === "all" || !e.mandal_id || e.mandal_id === mandal;
   const jobs =
-    data?.jobs.filter((j) => !j.last_date || Date.parse(j.last_date + "T23:59:59+05:30") > Date.now()) || [];
-  const events = data?.events.filter((e) => near(e) && Date.parse(e.event_date) > Date.now()) || [];
+    data?.jobs.filter(
+      (j) =>
+        (!te || isTelugu(j.title_te)) &&
+        (!j.last_date || Date.parse(j.last_date + "T23:59:59+05:30") > Date.now()),
+    ) || [];
+  const events =
+    data?.events.filter(
+      (e) => (!te || isTelugu(e.title_te)) && near(e) && Date.parse(e.event_date) > Date.now(),
+    ) || [];
   const prices = data?.mandiPrices.filter((p) => Date.now() - Date.parse(p.updated_at) < 86400000) || [];
-  const banner = data?.banners.find(near);
+  const banner = data?.banners.find(
+    (b) => near(b) && (!te || (isTelugu(b.title_te) && (!b.subtitle_te || isTelugu(b.subtitle_te)))),
+  );
   const cfg = data?.config;
-  const cricket = score || (te ? cfg?.live_cricket_te : cfg?.live_cricket_en);
+  const ticker = score || (te ? cfg?.live_cricket_te : cfg?.live_cricket_en);
+  const cricket = te && !isTelugu(ticker) ? "" : ticker;
   const stream = cfg?.is_stream_live && https(cfg.live_stream_url);
-  const poll = data?.polls[0];
+  const poll = data?.polls.find(
+    (p) => !te || (isTelugu(p.question_te) && p.options.every((o) => isTelugu(o.label_te))),
+  );
   useEffect(() => {
     if (!banner) return;
     const node = document.getElementById("deskSponsor");
@@ -102,9 +116,13 @@ export function LocalDesk({ lang, mandal, refresh }: { lang: Lang; mandal: strin
       {weather && (
         <div className="row">
           <CloudSun size={20} />
-          {weather.mandal} · {Math.round(weather.temperature_c)}°C{" "}
+          {te
+            ? MARKAPUR_MANDALS.find((m) => m.nameEn === weather.mandal)?.nameTe || "మార్కాపురం"
+            : weather.mandal}{" "}
+          · {Math.round(weather.temperature_c)}
+          {te ? "° సె." : "°C"}{" "}
           <a href="https://open-meteo.com/" className="ml-auto text-xs">
-            Open-Meteo
+            {te ? "ఓపెన్ మెటియో" : "Open-Meteo"}
           </a>
         </div>
       )}
@@ -112,11 +130,12 @@ export function LocalDesk({ lang, mandal, refresh }: { lang: Lang; mandal: strin
         <div className="row" key={p.id}>
           {te ? p.crop_te : p.crop_en} · {p.price_label}
           <small>
-            {new Date(p.updated_at).toLocaleTimeString("en-IN", {
+            {new Date(p.updated_at).toLocaleTimeString(te ? "te-IN" : "en-IN", {
+              hour12: !te,
               timeZone: "Asia/Kolkata",
               timeStyle: "short",
             })}{" "}
-            IST
+            {te ? "భారత కాలమానం" : "IST"}
           </small>
         </div>
       ))}
@@ -154,11 +173,12 @@ export function LocalDesk({ lang, mandal, refresh }: { lang: Lang; mandal: strin
               <p>
                 {e.venue} ·{" "}
                 {new Date(e.event_date).toLocaleString(te ? "te-IN" : "en-IN", {
+                  hour12: !te,
                   dateStyle: "medium",
                   timeStyle: "short",
                   timeZone: "Asia/Kolkata",
                 })}{" "}
-                IST
+                {te ? "భారత కాలమానం" : "IST"}
               </p>
             </div>
           ))}
@@ -167,7 +187,7 @@ export function LocalDesk({ lang, mandal, refresh }: { lang: Lang; mandal: strin
       {cricket && <p className="row">{cricket}</p>}
       {stream && (
         <a className="row" href={stream} target="_blank" rel="noopener noreferrer">
-          {cfg.live_stream_title}
+          {te && !isTelugu(cfg.live_stream_title) ? "ప్రత్యక్ష ప్రసారం" : cfg.live_stream_title}
           <ArrowUpRight />
         </a>
       )}

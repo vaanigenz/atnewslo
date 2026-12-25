@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isTelugu } from "@/lib/telugu";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { generateBilingualNewsDraft } from "@/lib/gemini";
 import { checkRateLimit, getClientIp, rateLimitResponse, requireEditorOrAdmin } from "@/lib/security";
@@ -121,7 +122,7 @@ export async function GET(req: NextRequest) {
   let attempts = 0;
   const MAX_PER_RUN = 60;
   const MAX_GEMINI_PER_RUN = 12;
-  const GEMINI_BUDGET_MS = 45_000;
+  const GEMINI_BUDGET_MS = 25_000;
   const startedAt = Date.now();
 
   for (const item of fetched) {
@@ -203,9 +204,10 @@ export async function GET(req: NextRequest) {
       mandal_id: scope === "local" ? mandalId : null,
       category,
       title_en: titleEn,
-      title_te: titleTe,
+      // A missing translation is retried separately. Never label the English original as Telugu.
+      title_te: isTelugu(titleTe) ? titleTe : "",
       summary_en: summaryEn,
-      summary_te: summaryTe,
+      summary_te: isTelugu(summaryTe) ? summaryTe : "",
       source_type: item.sourceType,
       source_name: item.sourceName,
       source_url: item.link || null,

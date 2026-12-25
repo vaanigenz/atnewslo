@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from "react";
+import { isTelugu, teluguReady } from "@/lib/telugu";
 import type { Article, Lang } from "@/lib/types";
 
 export const regions = ["local", "ap", "ts", "india"] as const;
@@ -17,13 +18,13 @@ export const labels: Record<Edition, [string, string]> = {
   story: ["Story", "వార్త"],
 };
 export function title(a: Article, l: Lang) {
-  return l === "te" ? a.titleTe || a.titleEn : a.titleEn;
+  return l === "te" ? (isTelugu(a.titleTe) ? a.titleTe : "తెలుగు అనువాదం సిద్ధమవుతోంది") : a.titleEn;
 }
 export function summary(a: Article, l: Lang) {
-  return l === "te" ? a.summaryTe || a.summaryEn : a.summaryEn;
+  return l === "te" ? (isTelugu(a.summaryTe) ? a.summaryTe : "") : a.summaryEn;
 }
 export function time(a: Article, l: Lang) {
-  if (!a.publishedISO) return a.publishedAt;
+  if (!a.publishedISO) return l === "te" ? "" : a.publishedAt;
   const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(a.publishedISO)) / 60000));
   if (minutes < 1) return l === "te" ? "ఇప్పుడే" : "Just now";
   if (minutes < 60) return minutes + (l === "te" ? " ని. క్రితం" : "m ago");
@@ -74,8 +75,11 @@ type Feed = {
 };
 const blank: Feed = { key: "", items: [], error: false, loading: true, more: false, offset: 0, updated: 0 };
 
-export function useFeed(key: string, refresh: number, poll: boolean) {
-  const batch = poll ? (key === "edition=breaking" ? 2 : 8) : 24;
+export function useFeed(rawKey: string, refresh: number, poll: boolean, lang: Lang) {
+  const key = rawKey ? rawKey + "&lang=" + lang : "";
+  const forReader = (items: Article[]) =>
+    lang === "te" ? items.filter((a) => teluguReady(a.titleTe, a.summaryTe)) : items;
+  const batch = poll ? (rawKey === "edition=breaking" ? 2 : 8) : 24;
   const [feed, set] = useState<Feed>(blank);
   const [next, more] = useState(0);
   const latest = useRef(feed);
@@ -93,17 +97,17 @@ export function useFeed(key: string, refresh: number, poll: boolean) {
       const old = latest.current.key === key ? latest.current : blank;
       const offset = add ? old.offset : 0;
       if (!background) set({ ...old, key, loading: true, error: false });
-      const cacheKey = "reader.v3." + key;
+      const cacheKey = "reader.v4." + key;
       const cacheable = key.startsWith("edition=") && !key.includes("q=");
       try {
-        const saved = key.startsWith("ids=") ? key.slice(4).split(",") : null;
+        const saved = rawKey.startsWith("ids=") ? rawKey.slice(4).split(",") : null;
         const part = saved ? saved.slice(offset, offset + batch) : null;
         const params = part
-          ? "ids=" + part.join(",") + "&limit=" + batch
+          ? "ids=" + part.join(",") + "&limit=" + batch + "&lang=" + lang
           : key + "&limit=" + batch + "&offset=" + offset;
         const data = await request("/api/articles?" + params, undefined, controller.signal);
         if (controller.signal.aborted) return;
-        const rows: Article[] = data.items;
+        const rows = forReader(data.items);
         if (part) rows.sort((a, b) => part.indexOf(a.id) - part.indexOf(b.id));
         const items = Array.from(
           new Map([...(add ? old.items : []), ...rows].map((a) => [a.id, a])).values(),
@@ -115,8 +119,8 @@ export function useFeed(key: string, refresh: number, poll: boolean) {
           key,
           items,
           loading: false,
-          more: saved ? offset + batch < saved.length : rows.length === batch,
-          offset: offset + (part?.length || rows.length),
+          more: saved ? offset + batch < saved.length : data.items.length === batch,
+          offset: offset + (part?.length || data.items.length),
           error: false,
           updated,
         });
@@ -127,7 +131,7 @@ export function useFeed(key: string, refresh: number, poll: boolean) {
         set({
           ...old,
           key,
-          items: old.items.length ? old.items : fallback?.items || [],
+          items: old.items.length ? old.items : forReader(fallback?.items || []),
           updated: old.updated || fallback?.updated || 0,
           loading: false,
           error: true,
@@ -149,6 +153,6 @@ export function useFeed(key: string, refresh: number, poll: boolean) {
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("online", check);
     };
-  }, [key, refresh, next, poll, batch]);
+  }, [key, rawKey, lang, refresh, next, poll, batch]);
   return { ...(key === feed.key ? feed : blank), loadMore: () => more((v) => v + 1) };
 }
