@@ -33,7 +33,6 @@ import { LocationPickerModal } from "./LocationPickerModal";
 import { ShareCardModal } from "./ShareCardCanvas";
 import { FlipDeck } from "./FlipDeck";
 import { BrowserAlerts } from "./BrowserAlerts";
-import { DistrictWeek } from "./DistrictWeek";
 import { LocalDesk } from "./LocalDesk";
 import { LiveStateNews } from "./LiveStateNews";
 import { Story, Dialog, Feedback, type Action } from "./StoryTools";
@@ -254,7 +253,6 @@ export function NewsApp() {
   const activeVideo =
     activeVideoIdx !== null && liveVideos[activeVideoIdx] ? liveVideos[activeVideoIdx] : null;
   const [checking, checkingPress] = useState(true);
-  const [checkedAt, checked] = useState(0);
   const [pressError, failPress] = useState(false);
   useEffect(() => {
     if (!ready || !home) return;
@@ -280,7 +278,6 @@ export function NewsApp() {
         const response = await request("/api/district-links", undefined, controller.signal);
         if (!controller.signal.aborted) {
           setPress(response.items);
-          checked(response.checkedAt ?? Date.now());
           failPress(Boolean(response.partial));
         }
       } catch {
@@ -366,9 +363,59 @@ export function NewsApp() {
               ? "q=" + encodeURIComponent(term)
               : ""
             : keyFor(page) + (category && category !== "press" ? "&category=" + category : "");
+  const pressSlides: Article[] = links
+    .filter((item) => Boolean(item.imageUrl && /^https:\/\//i.test(item.imageUrl)))
+    .map((item) => {
+      const m = MARKAPUR_MANDALS.find((x) => x.id === item.mandal);
+      const outletTe = teluguName(item.outlet);
+      return {
+        id: "press-" + item.url,
+        slug: "press:" + item.url,
+        scope: "local",
+        districtId: "markapur",
+        mandalId: item.mandal,
+        mandalNameEn: m?.nameEn || "Markapur",
+        mandalNameTe: m?.nameTe || "మార్కాపురం",
+        category: "Civic",
+        titleEn: item.headline,
+        titleTe: item.headline,
+        summaryEn: `Local report published by ${item.outlet}. Open to read the full article at the source.`,
+        summaryTe: `${outletTe} ద్వారా ప్రచురితమైన స్థానిక వార్త. పూర్తి కథనాన్ని పత్రికలో చదవండి.`,
+        sourceType: "partner_rss",
+        sourceName: item.outlet,
+        sourceUrl: item.url,
+        imageUrl: item.imageUrl!,
+        authorId: "",
+        authorName: item.outlet,
+        authorRole: "partner",
+        authorVerified: false,
+        sensitivityFlag: "normal",
+        status: "published",
+        views: 0,
+        likes: 0,
+        shares: 0,
+        publishedAt: item.published,
+        publishedISO: item.published,
+      };
+    });
   const feed = useFeed(feedKey, refresh, false, lang);
-  const pressView = page === "local" && (category === "press" || !category);
-  const rows = feedKey && !pressView ? feed.items : [];
+  const localCombined =
+    page === "local"
+      ? (() => {
+          const base = category === "press" ? [] : feed.items;
+          const seenUrls = new Set(base.map((x) => x.sourceUrl).filter(Boolean));
+          const merged = [
+            ...base,
+            ...(!category || category === "press"
+              ? pressSlides.filter((x) => !seenUrls.has(x.sourceUrl))
+              : []),
+          ];
+          return merged.sort(
+            (x, y) => Date.parse(y.publishedISO || "") - Date.parse(x.publishedISO || ""),
+          );
+        })()
+      : feed.items;
+  const rows = feedKey ? localCombined : [];
   const [newer, setNewer] = useState(0);
   const previous = anchor.current;
   const found =
@@ -528,6 +575,12 @@ export function NewsApp() {
                     </button>
                     <button aria-pressed={page === "local"} onClick={() => go("local")}>
                       {label("local")}
+                      {!!rows.length && page === "local" && (
+                        <b>
+                          {rows.length}
+                          {feed.more ? "+" : ""}
+                        </b>
+                      )}
                     </button>
                   </div>
                   <button aria-label={t("Topics and filters", "విభాగాలు")} onClick={() => show("topics")}>
@@ -1001,22 +1054,6 @@ export function NewsApp() {
                 </button>
               ))}
             </section>
-          ) : pressView ? (
-            <DistrictWeek
-              key={mandal + "-" + (village?.placeId || "") + "-" + category}
-              lang={lang}
-              place={place}
-              lite={lite}
-              items={category === "press" ? [] : feed.items}
-              links={links}
-              busy={checking || pending}
-              checkedAt={checkedAt}
-              error={pressError || feed.error}
-              retry={update}
-              pick={() => show("location")}
-              open={openStory}
-              loadMore={category !== "press" && feed.more ? feed.loadMore : undefined}
-            />
           ) : a ? (
             <>
               <FlipDeck

@@ -82,10 +82,20 @@ export function Photo({
       onClick={open}
       aria-label={te ? "పూర్తి చిత్రం" : "View full photo"}
     >
-      {!small && <img className="photo-fill" src={a.imageUrl} draggable={false} alt="" aria-hidden />}
+      {!small && (
+        <img
+          className="photo-fill"
+          src={a.imageUrl}
+          referrerPolicy={a.slug.startsWith("press:") ? "no-referrer" : undefined}
+          draggable={false}
+          alt=""
+          aria-hidden
+        />
+      )}
       <img
         src={a.imageUrl}
         alt={title(a, lang)}
+        referrerPolicy={a.slug.startsWith("press:") ? "no-referrer" : undefined}
         draggable={false}
         fetchPriority={active ? "high" : "low"}
         onError={() => setBad(true)}
@@ -116,6 +126,7 @@ export function Story({ a, active, lang, bookmark, toggle, open, large }: StoryP
   const [cardMode, setCardMode] = useState(false);
   const canFull = Boolean(a.imageUrl && !a.videoUrl && a.sensitivityFlag === "normal");
   const isFull = canFull && !cardMode;
+  const isExternal = a.slug.startsWith("press:") && Boolean(a.sourceUrl);
   const byline = a.sourceType === "local_reporter" ? a.authorName : a.sourceName;
   const key = "reaction." + a.id;
   useEffect(() => {
@@ -162,22 +173,45 @@ export function Story({ a, active, lang, bookmark, toggle, open, large }: StoryP
           AT@NewsLo <b>{a.shortCode}</b>
         </div>
       )}
-      <button className="copy" onClick={() => open("read")}>
-        <span className="kicker">
-          {a.isBreaking && <b>{te ? "బ్రేకింగ్" : "Breaking"}</b>}
-          {te ? a.mandalNameTe : a.mandalNameEn} · {time(a, lang)}
-        </span>
-        <strong>{title(a, lang)}</strong>
-        <span className="summary">{summary(a, lang)}</span>
-      </button>
+      {isExternal ? (
+        <a
+          className="copy"
+          href={a.sourceUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{ textDecoration: "none" }}
+        >
+          <span className="kicker">
+            {te ? a.mandalNameTe : a.mandalNameEn} · {time(a, lang)}
+          </span>
+          <strong>{title(a, lang)}</strong>
+          <span className="summary">{summary(a, lang)}</span>
+        </a>
+      ) : (
+        <button className="copy" onClick={() => open("read")}>
+          <span className="kicker">
+            {a.isBreaking && <b>{te ? "బ్రేకింగ్" : "Breaking"}</b>}
+            {te ? a.mandalNameTe : a.mandalNameEn} · {time(a, lang)}
+          </span>
+          <strong>{title(a, lang)}</strong>
+          <span className="summary">{summary(a, lang)}</span>
+        </button>
+      )}
       <div className="source">
         <span>{te ? teluguName(byline) : byline}</span>
-        <button onClick={() => open("read")}>
-          {te ? "పూర్తి వార్త" : "Read full story"} <ArrowUpRight size={15} />
-        </button>
+        {isExternal ? (
+          <a href={a.sourceUrl} target="_blank" rel="noopener noreferrer">
+            {te ? "పత్రికలో చదవండి" : "Read in press"} <ArrowUpRight size={15} />
+          </a>
+        ) : (
+          <button onClick={() => open("read")}>
+            {te ? "పూర్తి వార్త" : "Read full story"} <ArrowUpRight size={15} />
+          </button>
+        )}
       </div>
       {error && <small role="alert">{te ? "మళ్ళీ ప్రయత్నించండి" : "Couldn’t save. Try again."}</small>}
-      <div className="actions" data-control>
+      {!isExternal && (
+        <div className="actions" data-control>
         <button
           aria-label={te ? "ఇష్టం" : "Like"}
           aria-pressed={reaction === "like"}
@@ -208,7 +242,8 @@ export function Story({ a, active, lang, bookmark, toggle, open, large }: StoryP
         <button className="send" aria-label={te ? "పంచుకోండి" : "Share"} onClick={() => open("share")}>
           <Share2 />
         </button>
-      </div>
+        </div>
+      )}
     </article>
   );
 }
