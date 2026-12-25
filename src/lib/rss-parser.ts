@@ -160,12 +160,18 @@ function getRawTag(block: string, tag: string): string {
 
 /** Upgrades known news CDN thumbnail URLs to higher-resolution variants safely. */
 export function upgradeImageResolution(url: string): string {
-  return url
+  const upgraded = url
     // The Hindu: LANDSCAPE_615 / SQUARE_320 -> LANDSCAPE_1200
     .replace(/alternates\/(?:LANDSCAPE|SQUARE)_(?:140|240|320|435|460|500|615|660|730|960)\//i, "alternates/LANDSCAPE_1200/")
-    // NDTV: ?downsize=200:* / ?im=Resize=(320) -> 1200
+    // NDTV: ?downsize=200:* -> 1200
     .replace(/([?&]downsize=)(?:1\d{2}|2\d{2}|3\d{2}|4\d{2}|5\d{2}|6\d{2}):/i, "$11200:")
     .replace(/([?&]w=)(?:1\d{2}|2\d{2}|3\d{2}|4\d{2}|5\d{2})(?=&|$)/i, "$11200");
+
+  // NDTV bare 625x300 / 240x180 URLs (no query string) -> request 1280x720 HD crop
+  if (/c\.ndtvimg\.com/i.test(upgraded) && !upgraded.includes("?")) {
+    return `${upgraded}?im=FeatureCrop,algorithm=dnn,width=1280,height=720`;
+  }
+  return upgraded;
 }
 
 export function extractImageUrl(block: string): string | null {

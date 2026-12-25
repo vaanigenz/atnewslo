@@ -194,13 +194,37 @@ export default function AdminCmsPage() {
       const res = await fetch("/api/cron/ingest-news?manual=1", { headers: auth });
       const data = await res.json();
       if (data?.ok) {
-        setBannerMsg(`Ingest done: fetched ${data.fetched}, inserted ${data.inserted} (${data.withPhoto || 0} with photo), skipped ${data.skipped}.`);
-        loadQueue();
+        setBannerMsg(
+          `Ingest done: fetched ${data.fetched}, inserted ${data.inserted} (${data.autoPublished || 0} auto-published, ${data.queuedForReview || 0} for review, ${data.withPhoto || 0} with photo), skipped ${data.skipped}.`
+        );
+        void loadQueue();
       } else {
         setBannerMsg(data?.error || "Ingest failed.");
       }
     } catch {
       setBannerMsg("Network error running RSS ingest.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runTeluguBackfill = async () => {
+    setBusy(true);
+    setBannerMsg("Translating English-only stories into natural Telugu with Gemini AI...");
+    try {
+      const auth = await getAuthHeaders();
+      const res = await fetch("/api/cron/backfill-telugu", { headers: auth });
+      const data = await res.json();
+      if (data?.ok) {
+        setBannerMsg(
+          `Telugu AI done: updated ${data.updated}, failed ${data.failed}, remaining ${data.remainingEstimate} (tap again if remaining > 0).`
+        );
+        void loadQueue();
+      } else {
+        setBannerMsg(data?.error || "Telugu translation failed.");
+      }
+    } catch {
+      setBannerMsg("Network error running Telugu backfill.");
     } finally {
       setBusy(false);
     }
@@ -394,17 +418,26 @@ export default function AdminCmsPage() {
         {/* 1. 3-LEVEL QUEUE + MANUAL RSS INGEST */}
         {section === "queue" && (
           <div className="space-y-3">
-            <div className="flex justify-between items-center bg-white border border-slate-200 rounded-xl p-3">
+            <div className="flex flex-wrap justify-between items-center gap-2 bg-white border border-slate-200 rounded-xl p-3">
               <div className="text-xs text-slate-600">
-                Pull fresh photo-rich The Hindu AP, News18 Telugu AP, NDTV &amp; PIB items into the L1 review queue.
+                Pull fresh photo-rich The Hindu AP/TS, News18 Telugu AP, NDTV &amp; PIB items. Non-local normal items auto-publish.
               </div>
-              <button
-                onClick={runLiveIngest}
-                disabled={busy}
-                className="px-3 py-2 rounded-lg bg-[#062356] text-[#FFD000] text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${busy ? "animate-spin" : ""}`} /> Run Live Ingest
-              </button>
+              <div className="flex flex-wrap gap-2 shrink-0">
+                <button
+                  onClick={() => void runTeluguBackfill()}
+                  disabled={busy}
+                  className="px-3 py-2 rounded-lg border border-[#062356] text-[#062356] text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <Sparkles className="w-3.5 h-3.5" /> Translate Telugu (AI)
+                </button>
+                <button
+                  onClick={runLiveIngest}
+                  disabled={busy}
+                  className="px-3 py-2 rounded-lg bg-[#062356] text-[#FFD000] text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${busy ? "animate-spin" : ""}`} /> Run Live Ingest
+                </button>
+              </div>
             </div>
 
             {drafts.map((d) => (
