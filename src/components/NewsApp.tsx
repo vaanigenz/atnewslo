@@ -839,18 +839,27 @@ export function NewsApp({ initialArticles }: { initialArticles?: Article[] }) {
 
     return (
       <article className="w-full h-full bg-[var(--surface)] flex flex-col overflow-hidden">
-        {/* TOP 42%: Clean Bright Edge-to-Edge Photo (matches Way2News clarity, NO dark wash over faces) */}
+        {/* TOP 42%: FULL uncropped image (`object-contain`) over blurred backdrop so 100% fits */}
         <div
           onClick={() => a.imageUrl && !(isSensitive && !isRevealed) && setZoomArticle(a)}
           className={`relative h-[42%] w-full bg-[#062356] shrink-0 overflow-hidden ${a.imageUrl && !(isSensitive && !isRevealed) ? "cursor-zoom-in" : ""}`}
         >
           {a.imageUrl ? (
-            <img
-              src={dataSaver ? a.imageUrl.replace("w=1200", "w=480") : a.imageUrl}
-              alt={title}
-              draggable={false}
-              className={`w-full h-full object-cover object-top ${isSensitive && !isRevealed ? "blur-2xl scale-105" : ""}`}
-            />
+            <>
+              <img
+                src={dataSaver ? a.imageUrl.replace("w=1200", "w=480") : a.imageUrl}
+                alt=""
+                aria-hidden="true"
+                draggable={false}
+                className="absolute inset-0 w-full h-full object-cover blur-xl scale-110 opacity-75 pointer-events-none"
+              />
+              <img
+                src={dataSaver ? a.imageUrl.replace("w=1200", "w=480") : a.imageUrl}
+                alt={title}
+                draggable={false}
+                className={`relative z-[1] w-full h-full object-contain ${isSensitive && !isRevealed ? "blur-2xl scale-105" : ""}`}
+              />
+            </>
           ) : (
             <div className="w-full h-full bg-[#062356] flex flex-col items-center justify-center p-6 text-center text-white">
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#FFD000]">{a.category}</span>

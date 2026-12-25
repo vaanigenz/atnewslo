@@ -53,28 +53,39 @@ export function BrandLogo({
   showTagline?: boolean;
   compact?: boolean;
 }) {
-  const atColor = inverted ? "#FFFFFF" : "#062356";
-  const newsColor = inverted ? "#FFFFFF" : "#0F172A";
   const iconSize = compact ? 28 : showTagline ? 40 : 32;
-  const textClass = compact ? "text-[17px]" : showTagline ? "text-[24px]" : "text-[19px]";
+  const heightPx = compact ? 28 : showTagline ? 42 : 34;
+
+  // On light surfaces use our bespoke horizontal wordmark PNG; on dark surfaces keep crisp vector lockup
+  if (!inverted) {
+    return (
+      <div className="inline-flex flex-col select-none">
+        <img
+          src="/brand/wordmark.png"
+          alt="AT@NewsLo"
+          style={{ height: heightPx, width: "auto" }}
+          className="object-contain select-none"
+        />
+        {showTagline && (
+          <span className="text-[10.5px] font-medium mt-1 text-slate-500">
+            Andhra &amp; Telangana · No spin, real truth
+          </span>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="inline-flex items-center gap-2.5 select-none">
-      <BrandMark size={iconSize} inverted={inverted} />
+      <BrandMark size={iconSize} inverted />
       <div className="inline-flex flex-col leading-none">
-        <div className={`inline-flex items-baseline font-display tracking-[-0.03em] ${textClass}`}>
-          <span className="font-extrabold" style={{ color: atColor }}>
-            AT
-          </span>
-          <span className="font-extrabold mx-[0.5px]" style={{ color: inverted ? "#FFD000" : "#A67300" }}>
-            @
-          </span>
-          <span className="font-semibold" style={{ color: newsColor }}>
-            NewsLo
-          </span>
+        <div className={`inline-flex items-baseline font-display tracking-[-0.03em] ${compact ? "text-[17px]" : showTagline ? "text-[24px]" : "text-[19px]"}`}>
+          <span className="font-extrabold text-white">AT</span>
+          <span className="font-extrabold mx-[0.5px] text-[#FFD000]">@</span>
+          <span className="font-semibold text-white">NewsLo</span>
         </div>
         {showTagline && (
-          <span className={`text-[10.5px] font-medium mt-1 ${inverted ? "text-slate-300" : "text-slate-500"}`}>
+          <span className="text-[10.5px] font-medium mt-1 text-slate-300">
             Andhra &amp; Telangana · No spin, real truth
           </span>
         )}

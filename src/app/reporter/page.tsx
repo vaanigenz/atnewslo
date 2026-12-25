@@ -172,8 +172,12 @@ export default function ReporterPortalPage() {
         body: JSON.stringify({ rawText, sourceName: "Reporter Studio" })
       });
       const data = await res.json();
+      if (res.status === 401 || res.status === 403) {
+        setMsg("Please sign in at /login (Reporter / Editor tab) first to use AI Draft.");
+        return;
+      }
       if (!res.ok || !data?.draft) {
-        setMsg(data?.error || "AI draft unavailable right now (sign in if strict auth is enabled).");
+        setMsg(data?.error || "AI draft unavailable right now. Check GEMINI_API_KEY in Vercel.");
         return;
       }
       if (data.draft.title_en) setHeadline(data.draft.title_en);
