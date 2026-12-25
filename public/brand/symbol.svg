@@ -1,24 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256"
-     role="img" aria-labelledby="title">
-  <title id="title">GenzVani logo — Press Pulse (Full Color Master)</title>
-  <!-- Obsidian Ink folded news-card silhouette with 3 slanted 75-degree voice bars -->
-  <path fill="#0B1220" fill-rule="evenodd"
-        d="M 68 28
-           H 172
-           L 228 84
-           V 188
-           A 40 40 0 0 1 188 228
-           H 68
-           A 40 40 0 0 1 28 188
-           V 68
-           A 40 40 0 0 1 68 28 Z
-           M 128.9 82 H 152.9 L 127.1 178 H 103.1 Z
-           M 86.5 102 H 108.5 L 93.5 158 H 71.5 Z
-           M 162.5 102 H 184.5 L 169.5 158 H 147.5 Z"/>
-  <!-- Electric Signal Orange folded press corner accent -->
-  <path fill="#FF5A1F"
-        d="M 172 28 L 228 84 H 188 A 16 16 0 0 1 172 68 Z"/>
-  <!-- Center voice bar accent (Signal Orange) -->
-  <path fill="#FF5A1F"
-        d="M 128.9 82 H 152.9 L 127.1 178 H 103.1 Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="at-sym-title">
+  <title id="at-sym-title">AT@NewsLo Brand Symbol</title>
+  <defs>
+    <mask id="at-sym-cutout">
+      <rect width="256" height="256" fill="#fff"/>
+      <circle cx="146" cy="106" r="27" fill="#000"/>
+    </mask>
+  </defs>
+  <path
+    fill="#062356"
+    fill-rule="evenodd"
+    mask="url(#at-sym-cutout)"
+    d="M114 58 H142 L196 198 H164 L152 165 H104 L92 198 H60 Z M112 141 H144 L128 96 Z"
+  />
+  <circle cx="146" cy="106" r="14" fill="#FFD000"/>
+  <path
+    d="M150 65 A42 42 0 0 1 187 102"
+    fill="none"
+    stroke="#FFD000"
+    stroke-width="17"
+    stroke-linecap="butt"
+  />
 </svg>

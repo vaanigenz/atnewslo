@@ -1,28 +1,46 @@
-import React from "react";
+import React, { useId } from "react";
 
 /**
- * Crisp AT@NewsLo logo matching the user's reference:
- * Navy (#062356) clearly separated italic AT wordmark + Gold (#FFD000) @ + Charcoal/White NewsLo.
- * Uses optical typography + crisp swoosh bar instead of colliding hand-drawn bezier legs.
+ * Concept B broadcast-grade AT@NewsLo emblem:
+ * Bold geometric A + circular cutout cradling the #FFD000 broadcast pin dot & signal arc.
+ * Razor-sharp vector SVG at every size (16px favicon, header mark, 1024px app icon).
  */
 export function BrandMark({ size = 32, inverted = false }: { size?: number; inverted?: boolean }) {
-  const bg = inverted ? "#FFFFFF" : "#062356";
-  const fg = inverted ? "#062356" : "#FFFFFF";
+  const maskId = `at-mark-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const tileBg = inverted ? "#FFFFFF" : "#062356";
+  const glyphFg = inverted ? "#062356" : "#FFFFFF";
+
   return (
-    <span
-      className="inline-flex items-center justify-center rounded-lg font-display font-extrabold italic select-none shrink-0"
-      style={{
-        width: size,
-        height: size,
-        backgroundColor: bg,
-        color: fg,
-        fontSize: Math.round(size * 0.42),
-        letterSpacing: "-0.06em"
-      }}
-      aria-label="AT@NewsLo mark"
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 256 256"
+      className="shrink-0 select-none"
+      role="img"
+      aria-label="AT@NewsLo"
     >
-      AT<span style={{ color: "#FFD000", fontStyle: "normal", marginLeft: "0.5px" }}>@</span>
-    </span>
+      <rect width="256" height="256" rx="56" fill={tileBg} />
+      <defs>
+        <mask id={maskId}>
+          <rect width="256" height="256" fill="#fff" />
+          <circle cx="146" cy="106" r="27" fill="#000" />
+        </mask>
+      </defs>
+      <path
+        fill={glyphFg}
+        fillRule="evenodd"
+        mask={`url(#${maskId})`}
+        d="M114 58 H142 L196 198 H164 L152 165 H104 L92 198 H60 Z M112 141 H144 L128 96 Z"
+      />
+      <circle cx="146" cy="106" r="14" fill="#FFD000" />
+      <path
+        d="M150 65 A42 42 0 0 1 187 102"
+        fill="none"
+        stroke="#FFD000"
+        strokeWidth="17"
+        strokeLinecap="butt"
+      />
+    </svg>
   );
 }
 
@@ -37,64 +55,50 @@ export function BrandLogo({
 }) {
   const atColor = inverted ? "#FFFFFF" : "#062356";
   const newsColor = inverted ? "#FFFFFF" : "#0F172A";
-  const atSize = compact ? "text-[19px]" : showTagline ? "text-[29px]" : "text-[22px]";
-  const symbolSize = compact ? "text-[18px]" : showTagline ? "text-[27px]" : "text-[21px]";
-  const wordSize = compact ? "text-[17px]" : showTagline ? "text-[25px]" : "text-[20px]";
+  const iconSize = compact ? 28 : showTagline ? 40 : 32;
+  const textClass = compact ? "text-[17px]" : showTagline ? "text-[24px]" : "text-[19px]";
 
   return (
-    <div className="inline-flex flex-col select-none">
-      <div className="inline-flex items-baseline leading-none">
-        <span className="relative inline-flex items-baseline">
-          <span
-            className={`font-display font-extrabold italic tracking-[-0.06em] ${atSize}`}
-            style={{ color: atColor, paddingRight: "1px" }}
-          >
+    <div className="inline-flex items-center gap-2.5 select-none">
+      <BrandMark size={iconSize} inverted={inverted} />
+      <div className="inline-flex flex-col leading-none">
+        <div className={`inline-flex items-baseline font-display tracking-[-0.03em] ${textClass}`}>
+          <span className="font-extrabold" style={{ color: atColor }}>
             AT
           </span>
-          {/* Subtle brand motion bar beneath AT matching reference sweep */}
-          <span
-            className="block absolute left-0 right-[2px] -bottom-[1.5px] rounded-full"
-            style={{ height: compact ? "2px" : "2.5px", backgroundColor: "#FFD000" }}
-            aria-hidden="true"
-          />
-        </span>
-        <span
-          className={`font-display font-bold leading-none ${symbolSize}`}
-          style={{ color: "#FFD000", marginLeft: "1px", marginRight: "1px" }}
-        >
-          @
-        </span>
-        <span
-          className={`font-display font-semibold tracking-[-0.03em] leading-none ${wordSize}`}
-          style={{ color: newsColor }}
-        >
-          NewsLo
-        </span>
+          <span className="font-extrabold mx-[0.5px]" style={{ color: inverted ? "#FFD000" : "#A67300" }}>
+            @
+          </span>
+          <span className="font-semibold" style={{ color: newsColor }}>
+            NewsLo
+          </span>
+        </div>
+        {showTagline && (
+          <span className={`text-[10.5px] font-medium mt-1 ${inverted ? "text-slate-300" : "text-slate-500"}`}>
+            Andhra &amp; Telangana · No spin, real truth
+          </span>
+        )}
       </div>
-      {showTagline && (
-        <span className={`text-[10px] font-medium mt-1.5 ${inverted ? "text-slate-300" : "text-slate-500"}`}>
-          Andhra &amp; Telangana · No spin, real truth
-        </span>
-      )}
     </div>
   );
 }
 
-/** Signature seam verification stamp — crisp at every size */
+/** Signature seam verification stamp — pairs Concept B emblem with atn.co/<shortCode> */
 export function WatermarkBadge({ size = "sm", shortCode }: { size?: "sm" | "xs"; shortCode?: string }) {
   return (
     <span className="inline-flex items-stretch rounded-md overflow-hidden border border-white/25 shadow-sm">
       <span
-        className={`inline-flex items-center bg-[#062356] ${
+        className={`inline-flex items-center gap-1.5 bg-[#062356] ${
           size === "xs" ? "px-1.5 py-0.5" : "px-2 py-1"
         }`}
       >
-        <span className="font-display font-bold italic text-white text-[10px] tracking-[-0.04em] leading-none">AT</span>
-        <span className="font-display font-bold text-[#FFD000] text-[10px] leading-none mx-[0.5px]">@</span>
-        <span className="font-display font-semibold text-white text-[10px] tracking-[-0.02em] leading-none">NewsLo</span>
+        <BrandMark size={size === "xs" ? 13 : 15} />
+        <span className="font-display font-bold text-white text-[10px] tracking-[-0.02em] leading-none">
+          AT<span className="text-[#FFD000]">@</span>NewsLo
+        </span>
       </span>
       {shortCode && (
-        <span className="inline-flex items-center px-1.5 py-1 bg-[#FFD000] text-[#062356] font-mono text-[10px] font-semibold leading-none tabular">
+        <span className="inline-flex items-center px-1.5 py-1 bg-[#FFD000] text-[#062356] font-mono text-[10px] font-bold leading-none tabular">
           atn.co/{shortCode}
         </span>
       )}
