@@ -4,8 +4,19 @@ import type { Article, Lang } from "@/lib/types";
 
 export const regions = ["local", "ap", "ts", "india"] as const;
 export type Region = (typeof regions)[number];
-export type Edition = Region | "all" | "breaking" | "video" | "saved" | "search" | "story";
+export type Edition =
+  | Region
+  | "all"
+  | "breaking"
+  | "video"
+  | "saved"
+  | "search"
+  | "story"
+  | "desk"
+  | "settings";
 export const labels: Record<Edition, [string, string]> = {
+  desk: ["Local", "స్థానికం"],
+  settings: ["Me", "మీరు"],
   local: ["Markapur", "మార్కాపురం"],
   ap: ["Andhra Pradesh", "ఆంధ్రప్రదేశ్"],
   ts: ["Telangana", "తెలంగాణ"],

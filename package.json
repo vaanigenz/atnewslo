@@ -16,6 +16,7 @@
     "@aws-sdk/s3-request-presigner": "^3.700.0",
     "@google/genai": "^1.0.0",
     "@supabase/supabase-js": "^2.49.1",
+    "astronomy-engine": "2.1.19",
     "lucide-react": "^0.475.0",
     "next": "^15.2.0",
     "react": "^19.0.0",
@@ -28,8 +29,8 @@
     "@types/node": "^22.13.4",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
+    "@types/web-push": "^3.6.4",
     "tailwindcss": "^4.0.9",
-    "typescript": "^5.7.3",
-    "@types/web-push": "^3.6.4"
+    "typescript": "^5.7.3"
   }
 }

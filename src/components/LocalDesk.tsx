@@ -1,14 +1,37 @@
 "use client";
 import { useEffect, useState } from "react";
-import { ArrowUpRight, BriefcaseBusiness, CalendarDays, Phone, CloudSun } from "lucide-react";
+import {
+  ArrowUpRight,
+  BriefcaseBusiness,
+  Search,
+  ShieldAlert,
+  Phone,
+  CloudSun,
+  MessageCircle,
+  MapPin,
+  RefreshCw,
+  ChevronRight,
+} from "lucide-react";
+import dynamic from "next/dynamic";
 import { isTelugu } from "@/lib/telugu";
 import { MARKAPUR_MANDALS } from "@/lib/markapur-data";
 import type { Lang } from "@/lib/types";
 import { request, stored, save } from "./reader-data";
 
+const Calendar = dynamic(() => import("./LocalCalendar"), { ssr: false });
+const categories = {
+  All: "అన్నీ",
+  Govt: "ప్రభుత్వం",
+  Sales: "సేల్స్",
+  Automobile: "ఆటోమొబైల్",
+  Medical: "వైద్యం",
+  Pharmacy: "ఫార్మసీ",
+};
 type Entry = { id: string; title_en: string; title_te: string; mandal_id?: string };
 type Data = {
   jobs: (Entry & {
+    category: keyof typeof categories;
+    created_at: string;
     org_name: string;
     salary: string;
     qualification: string;
@@ -40,7 +63,29 @@ function https(url?: string) {
     return;
   }
 }
-export function LocalDesk({ lang, mandal, refresh }: { lang: Lang; mandal: string; refresh: number }) {
+export function LocalDesk({
+  lang,
+  mandal,
+  refresh,
+  place,
+  pick,
+  news,
+  videos,
+  retry,
+}: {
+  lang: Lang;
+  mandal: string;
+  refresh: number;
+  place: string;
+  pick: () => void;
+  news: () => void;
+  videos: () => void;
+  retry: () => void;
+}) {
+  const [tab, select] = useState(0);
+  const [category, filter] = useState("All");
+  const [loading, pending] = useState(true);
+  const [offline, fail] = useState(false);
   const te = lang === "te";
   const [data, set] = useState<Data>();
   const [weather, weatherSet] = useState<{ mandal: string; temperature_c: number }>();
@@ -50,41 +95,88 @@ export function LocalDesk({ lang, mandal, refresh }: { lang: Lang; mandal: strin
   const [sending, send] = useState(false);
   useEffect(() => {
     const c = new AbortController();
+    fail(false);
+    pending(true);
     vote(stored("deskVotes", {}));
     const load = () => {
       if (document.hidden) return;
       request("/api/modules", undefined, c.signal)
-        .then(set)
-        .catch(() => set(undefined));
-      request("/api/cricket", undefined, c.signal)
-        .then((d) => setScore(d.live ? (te ? d.tickerTe : d.tickerEn) : ""))
-        .catch(() => setScore(""));
-      request("/api/weather?mandal=" + (mandal === "all" ? "markapuram" : mandal), undefined, c.signal)
-        .then(weatherSet)
-        .catch(() => weatherSet(undefined));
+        .then((d) => {
+          if (!c.signal.aborted) {
+            set(d);
+            fail(false);
+          }
+        })
+        .catch(() => {
+          if (!c.signal.aborted) {
+            set(undefined);
+            fail(true);
+          }
+        })
+        .finally(() => {
+          if (!c.signal.aborted) pending(false);
+        });
     };
     load();
+    document.addEventListener("visibilitychange", load);
     const timer = setInterval(load, 300000);
     return () => {
+      document.removeEventListener("visibilitychange", load);
       clearInterval(timer);
       c.abort();
     };
-  }, [mandal, refresh, te]);
+  }, [refresh]);
+  useEffect(() => {
+    if (tab !== 2) return;
+    const c = new AbortController();
+    weatherSet(undefined);
+    setScore("");
+    const load = () => {
+      if (document.hidden) return;
+      request("/api/cricket", undefined, c.signal)
+        .then((d) => setScore(d.live ? (te ? d.tickerTe : d.tickerEn) : ""))
+        .catch(() => {
+          if (!c.signal.aborted) setScore("");
+        });
+      request("/api/weather?mandal=" + (mandal === "all" ? "markapuram" : mandal), undefined, c.signal)
+        .then(weatherSet)
+        .catch(() => {
+          if (!c.signal.aborted) weatherSet(undefined);
+        });
+    };
+    load();
+    document.addEventListener("visibilitychange", load);
+    const timer = setInterval(load, 300000);
+    return () => {
+      document.removeEventListener("visibilitychange", load);
+      clearInterval(timer);
+      c.abort();
+    };
+  }, [mandal, refresh, te, tab]);
   const near = (e: Entry) => mandal === "all" || !e.mandal_id || e.mandal_id === mandal;
   const [keyword, setKeyword] = useState("");
   const jobs =
     data?.jobs.filter(
       (j) =>
         near(j) &&
-        !/\b(sample|demo)\b/i.test(j.org_name) &&
+        !/\b(sample|demo)\b/i.test([j.org_name, j.title_en, j.title_te].join(" ")) &&
         (!te || isTelugu(j.title_te)) &&
         (!j.last_date || Date.parse(j.last_date + "T23:59:59+05:30") > Date.now()),
     ) || [];
-  const matches = jobs.filter((j) =>
-    [j.title_en, j.title_te, j.org_name, j.location]
-      .join(" ")
-      .toLowerCase()
-      .includes(keyword.trim().toLowerCase()),
+  const matches = jobs.filter(
+    (j) =>
+      (category === "All" || j.category === category) &&
+      [
+        j.title_en,
+        j.title_te,
+        j.org_name,
+        j.location,
+        j.qualification,
+        MARKAPUR_MANDALS.find((m) => m.nameEn.toLowerCase() === j.location.toLowerCase())?.nameTe,
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(keyword.trim().toLowerCase()),
   );
   const events =
     data?.events.filter(
@@ -116,171 +208,284 @@ export function LocalDesk({ lang, mandal, refresh }: { lang: Lang; mandal: strin
     );
     obs.observe(node);
     return () => obs.disconnect();
-  }, [banner?.id]);
-  if (!weather && !jobs.length && !events.length && !prices.length && !cricket && !stream && !poll && !banner)
-    return null;
+  }, [banner?.id, tab]);
+  const tabs = te
+    ? ["ఉద్యోగాలు", "పంచాంగం & రాశి", "లైవ్ & వేడుకలు"]
+    : ["Jobs", "Calendar & Rasi", "Live & Events"];
   return (
     <section className="desk">
-      <h2>{te ? "స్థానిక సమాచారం" : "Around Markapur"}</h2>
-      {weather && (
-        <div className="row">
-          <CloudSun size={20} />
-          {te
-            ? MARKAPUR_MANDALS.find((m) => m.nameEn === weather.mandal)?.nameTe || "మార్కాపురం"
-            : weather.mandal}{" "}
-          · {Math.round(weather.temperature_c)}
-          {te ? "° సె." : "°C"}{" "}
-          <a href="https://open-meteo.com/" className="ml-auto text-xs">
-            {te ? "ఓపెన్ మెటియో" : "Open-Meteo"}
-          </a>
-        </div>
-      )}
-      {prices.map((p) => (
-        <div className="row" key={p.id}>
-          {te ? p.crop_te : p.crop_en} · {p.price_label}
-          <small>
-            {new Date(p.updated_at).toLocaleTimeString(te ? "te-IN" : "en-IN", {
-              hour12: !te,
-              timeZone: "Asia/Kolkata",
-              timeStyle: "short",
-            })}{" "}
-            {te ? "భారత కాలమానం" : "IST"}
-          </small>
-        </div>
-      ))}
-      {jobs.length > 0 && (
-        <details>
-          <summary>
-            <BriefcaseBusiness />
-            {te ? "ఉద్యోగాలు" : "Local jobs"} ({jobs.length})
-          </summary>
-          <p className="p-3 bg-amber-50 text-amber-950 rounded-xl">
-            {te
-              ? "ఉద్యోగం కోసం డబ్బు చెల్లించవద్దు. యజమానిని నేరుగా సంప్రదించండి."
-              : "Never pay for a job. Verify directly with the employer."}
-          </p>
-          <input
-            type="search"
-            className="search"
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-            placeholder={te ? "ఉద్యోగం, సంస్థ లేదా ప్రాంతం" : "Search jobs, employers or places"}
-            aria-label={te ? "ఉద్యోగాల శోధన" : "Search jobs"}
-          />
-          {!matches.length && <p>{te ? "ఫలితాలు లేవు" : "No matches"}</p>}
-          {matches.map((j) => (
-            <div key={j.id} className="listing">
-              <strong>{te ? j.title_te : j.title_en}</strong>
-              <p>
-                {j.org_name} · {j.location}
-              </p>
-              <p>
-                {j.qualification} · {j.salary}
-              </p>
-              <a href={"tel:" + j.phone.replace(/[^+0-9]/g, "")}>
-                <Phone size={14} /> {te ? "కాల్ చేయండి" : "Call now"}
+      <div className="desk-tabs">
+        {tabs.map((text, i) => (
+          <button key={i} aria-pressed={i === tab} onClick={() => select(i)}>
+            {text}
+          </button>
+        ))}
+      </div>
+      <div className="desk-content no-scrollbar" key={tab}>
+        {tab === 0 && (
+          <>
+            <label className="job-search">
+              <Search size={19} />
+              <input
+                type="search"
+                value={keyword}
+                onChange={(e) => setKeyword(e.target.value)}
+                maxLength={90}
+                placeholder={te ? "ఉద్యోగం, సంస్థ లేదా మండలం వెతకండి" : "Role, company or mandal"}
+                aria-label={te ? "ఉద్యోగాల శోధన" : "Search jobs"}
+              />
+            </label>
+            <div className="job-filter no-scrollbar">
+              {Object.entries(categories).map(([key, tel]) => (
+                <button key={key} aria-pressed={category === key} onClick={() => filter(key)}>
+                  {te ? tel : key}
+                </button>
+              ))}
+            </div>
+            <p className="job-warning">
+              <ShieldAlert size={19} />
+              {te
+                ? "ఉద్యోగం కోసం డబ్బు చెల్లించవద్దు. వెళ్లే ముందు యజమానిని నేరుగా సంప్రదించండి."
+                : "Never pay money for jobs. Verify directly with the employer before visiting."}
+            </p>
+            {!matches.length && !offline && (
+              <div className="no-jobs" role="status">
+                <BriefcaseBusiness size={26} />
+                <strong>
+                  {loading
+                    ? te
+                      ? "ఉద్యోగాలు వెతుకుతున్నాం…"
+                      : "Checking active listings…"
+                    : jobs.length
+                      ? te
+                        ? "ఫలితాలు లేవు"
+                        : "No matching jobs"
+                      : te
+                        ? "ప్రస్తుతం కొత్త ఉద్యోగ ప్రకటనలు లేవు"
+                        : "No active job listings right now"}
+                </strong>
+                {loading ? (
+                  <RefreshCw size={17} className="animate-spin" />
+                ) : jobs.length > 0 ? (
+                  <button
+                    onClick={() => {
+                      filter("All");
+                      setKeyword("");
+                    }}
+                  >
+                    {te ? "అన్ని ఉద్యోగాలు" : "Clear filters"}
+                  </button>
+                ) : (
+                  <button onClick={retry}>
+                    <RefreshCw size={15} /> {te ? "మళ్లీ తనిఖీ చేయండి" : "Check again"}
+                  </button>
+                )}
+              </div>
+            )}
+            {matches.map((j) => {
+              const digits = (j.phone || "").replace(/\D/g, "");
+              const mobile = /^(91)?[6-9]\d{9}$/.test(digits);
+              const phone = mobile
+                ? "+91" + digits.slice(-10)
+                : /^\+?[\d ()-]+$/.test(j.phone) && digits.length >= 8 && digits.length <= 15
+                  ? j.phone.replace(/[^+0-9]/g, "")
+                  : "";
+              return (
+                <article className="job" key={j.id}>
+                  <div className="job-main">
+                    <b>{j.org_name.slice(0, 2).toUpperCase()}</b>
+                    <div>
+                      <small>
+                        {te ? categories[j.category] || "ఉద్యోగాలు" : j.category} ·{" "}
+                        {new Date(j.created_at).toLocaleDateString(te ? "te-IN" : "en-IN", {
+                          day: "numeric",
+                          month: "short",
+                          timeZone: "Asia/Kolkata",
+                        })}
+                      </small>
+                      <h3>{te ? j.title_te : j.title_en}</h3>
+                      <p>
+                        {j.org_name} · {j.location}
+                      </p>
+                      {j.qualification && <p>{j.qualification}</p>}
+                      <strong>{j.salary}</strong>
+                    </div>
+                  </div>
+                  {phone && (
+                    <div className="job-links">
+                      <a href={"tel:" + phone}>
+                        <Phone size={18} /> {te ? "కాల్ చేయండి" : "Call now"}
+                      </a>
+                      {mobile && (
+                        <a
+                          aria-label={te ? "వాట్సాప్" : "WhatsApp"}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          href={"https://wa.me/" + phone.slice(1)}
+                        >
+                          <MessageCircle size={21} />
+                        </a>
+                      )}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+            <h2>{te ? "అధికారిక ఉద్యోగ వెబ్‌సైట్లు" : "Official job portals"}</h2>
+            <div className="pref-list">
+              <a className="row" href="https://www.ncs.gov.in/" target="_blank" rel="noopener noreferrer">
+                {te ? "జాతీయ కెరీర్ సేవ" : "National Career Service"}
+                <ArrowUpRight size={17} />
               </a>
-              {/^(91)?[6-9]\d{9}$/.test(j.phone.replace(/\D/g, "")) && (
-                <a
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  href={"https://wa.me/91" + j.phone.replace(/\D/g, "").slice(-10)}
-                >
-                  {te ? "వాట్సాప్" : "WhatsApp"}
-                </a>
+              <a className="row" href="https://psc.ap.gov.in/" target="_blank" rel="noopener noreferrer">
+                {te ? "ఆంధ్రప్రదేశ్ పబ్లిక్ సర్వీస్ కమిషన్" : "Andhra Pradesh Public Service Commission"}
+                <ArrowUpRight size={17} />
+              </a>
+            </div>
+          </>
+        )}
+        {tab === 1 && <Calendar te={te} mandal={mandal} />}
+        {offline && tab !== 1 && (
+          <button className="row" onClick={retry}>
+            {te ? "సమాచారం అందలేదు. మళ్లీ ప్రయత్నించండి" : "Listings unavailable. Retry"}
+            <RefreshCw size={16} />
+          </button>
+        )}
+        {tab === 2 && (
+          <>
+            <div className="pref-list">
+              <button className="row" onClick={news}>
+                {te ? "మార్కాపురం వార్తలు" : "Markapur news"}
+                <ChevronRight size={17} />
+              </button>
+              <button className="row" onClick={videos}>
+                {te ? "వీడియోలు" : "Videos"}
+                <ChevronRight size={17} />
+              </button>
+              {weather && (
+                <div className="row">
+                  <CloudSun size={20} />
+                  {te
+                    ? MARKAPUR_MANDALS.find((m) => m.nameEn === weather.mandal)?.nameTe || "మార్కాపురం"
+                    : weather.mandal}{" "}
+                  · {Math.round(weather.temperature_c)}
+                  {te ? "° సె." : "°C"}{" "}
+                  <a href="https://open-meteo.com/" className="ml-auto text-xs">
+                    {te ? "ఓపెన్ మెటియో" : "Open-Meteo"}
+                  </a>
+                </div>
               )}
+              {prices.map((p) => (
+                <div className="row" key={p.id}>
+                  {te ? p.crop_te : p.crop_en} · {p.price_label}
+                  <small>
+                    {new Date(p.updated_at).toLocaleTimeString(te ? "te-IN" : "en-IN", {
+                      hour12: !te,
+                      timeZone: "Asia/Kolkata",
+                      timeStyle: "short",
+                    })}{" "}
+                    {te ? "భారత కాలమానం" : "IST"}
+                  </small>
+                </div>
+              ))}
             </div>
-          ))}
-        </details>
-      )}
-      {events.length > 0 && (
-        <details>
-          <summary>
-            <CalendarDays />
-            {te ? "కార్యక్రమాలు" : "Upcoming events"} ({events.length})
-          </summary>
-          {events.map((e) => (
-            <div className="listing" key={e.id}>
-              <strong>{te ? e.title_te : e.title_en}</strong>
-              <p>
-                {e.venue} ·{" "}
-                {new Date(e.event_date).toLocaleString(te ? "te-IN" : "en-IN", {
-                  hour12: !te,
-                  dateStyle: "medium",
-                  timeStyle: "short",
-                  timeZone: "Asia/Kolkata",
-                })}{" "}
-                {te ? "భారత కాలమానం" : "IST"}
+            <h2>{te ? "రాబోయే కార్యక్రమాలు" : "Upcoming events"}</h2>
+            {loading && <p role="status">{te ? "సమాచారం పొందుతున్నాం…" : "Checking events…"}</p>}
+            {!loading && !events.length && data && (
+              <p className="listing">
+                {te ? "ప్రస్తుతానికి కార్యక్రమాల సమాచారం లేదు" : "No upcoming events listed"}
               </p>
-            </div>
-          ))}
-        </details>
-      )}
-      {cricket && <p className="row">{cricket}</p>}
-      {stream && (
-        <a className="row" href={stream} target="_blank" rel="noopener noreferrer">
-          {te && !isTelugu(cfg.live_stream_title) ? "ప్రత్యక్ష ప్రసారం" : cfg.live_stream_title}
-          <ArrowUpRight />
-        </a>
-      )}
-      {poll && (
-        <div className="listing">
-          <strong>{te ? poll.question_te : poll.question_en}</strong>
-          {poll.options.map((o) => (
-            <button
-              className="row w-full"
-              key={o.id}
-              disabled={sending || !!voted[poll.id]}
-              onClick={async () => {
-                send(true);
-                failed(false);
-                try {
-                  const r = await request("/api/polls/vote", { pollId: poll.id, optionId: o.id });
-                  const next = { ...voted, [poll.id]: o.id };
-                  vote(next);
-                  save("deskVotes", next);
-                  if (data && Array.isArray(r.options))
-                    set({ ...data, polls: [{ ...poll, options: r.options }] });
-                } catch {
-                  failed(true);
-                } finally {
-                  send(false);
-                }
-              }}
-            >
-              {voted[poll.id] === o.id ? "✓ " : ""}
-              {te ? o.label_te : o.label_en}
-              {voted[poll.id] && <span>{o.votes}</span>}
-            </button>
-          ))}
-          {error && <p role="alert">{te ? "మళ్ళీ ప్రయత్నించండి" : "Vote failed. Try again."}</p>}
-        </div>
-      )}
-      {banner && (
-        <aside className="listing" id="deskSponsor">
-          <small>
-            {te ? "ప్రకటన" : "Sponsored"} · {banner.sponsor_name}
-          </small>
-          <p>
-            <b>{te ? banner.title_te : banner.title_en}</b>
-          </p>
-          {te ? banner.subtitle_te : banner.subtitle_en}
-          {https(banner.cta_url) && (
-            <a
-              className="row"
-              href={banner.cta_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() =>
-                void request("/api/banners/metric", { bannerId: banner.id, kind: "click" }).catch(() => {})
-              }
-            >
-              {te ? "వివరాలు" : "Details"}
-              <ArrowUpRight />
-            </a>
-          )}
-        </aside>
-      )}
+            )}
+            {events.map((e) => (
+              <div className="listing" key={e.id}>
+                <strong>{te ? e.title_te : e.title_en}</strong>
+                <p>
+                  {e.venue} ·{" "}
+                  {new Date(e.event_date).toLocaleString(te ? "te-IN" : "en-IN", {
+                    hour12: !te,
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                    timeZone: "Asia/Kolkata",
+                  })}{" "}
+                  {te ? "భారత కాలమానం" : "IST"}
+                </p>
+              </div>
+            ))}
+            {cricket && <p className="row">{cricket}</p>}
+            {stream && (
+              <a className="row" href={stream} target="_blank" rel="noopener noreferrer">
+                {te && !isTelugu(cfg.live_stream_title) ? "ప్రత్యక్ష ప్రసారం" : cfg.live_stream_title}
+                <ArrowUpRight />
+              </a>
+            )}
+            {poll && (
+              <div className="listing">
+                <strong>{te ? poll.question_te : poll.question_en}</strong>
+                {poll.options.map((o) => (
+                  <button
+                    className="row w-full"
+                    key={o.id}
+                    disabled={sending || !!voted[poll.id]}
+                    onClick={async () => {
+                      send(true);
+                      failed(false);
+                      try {
+                        const r = await request("/api/polls/vote", { pollId: poll.id, optionId: o.id });
+                        const next = { ...voted, [poll.id]: o.id };
+                        vote(next);
+                        save("deskVotes", next);
+                        if (data && Array.isArray(r.options))
+                          set({ ...data, polls: [{ ...poll, options: r.options }] });
+                      } catch {
+                        failed(true);
+                      } finally {
+                        send(false);
+                      }
+                    }}
+                  >
+                    {voted[poll.id] === o.id ? "✓ " : ""}
+                    {te ? o.label_te : o.label_en}
+                    {voted[poll.id] && <span>{o.votes}</span>}
+                  </button>
+                ))}
+                {error && <p role="alert">{te ? "మళ్ళీ ప్రయత్నించండి" : "Vote failed. Try again."}</p>}
+              </div>
+            )}
+            {banner && (
+              <aside className="listing" id="deskSponsor">
+                <small>
+                  {te ? "ప్రకటన" : "Sponsored"} · {banner.sponsor_name}
+                </small>
+                <p>
+                  <b>{te ? banner.title_te : banner.title_en}</b>
+                </p>
+                {te ? banner.subtitle_te : banner.subtitle_en}
+                {https(banner.cta_url) && (
+                  <a
+                    className="row"
+                    href={banner.cta_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() =>
+                      void request("/api/banners/metric", { bannerId: banner.id, kind: "click" }).catch(
+                        () => {},
+                      )
+                    }
+                  >
+                    {te ? "వివరాలు" : "Details"}
+                    <ArrowUpRight />
+                  </a>
+                )}
+              </aside>
+            )}
+          </>
+        )}
+        <button className="row" onClick={pick}>
+          <MapPin size={17} />
+          {place}
+          <ChevronRight size={17} />
+        </button>
+      </div>
     </section>
   );
 }

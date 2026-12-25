@@ -7,6 +7,8 @@ import {
   Newspaper,
   House,
   Settings,
+  Menu,
+  ChevronRight,
   UserRound,
   LayoutGrid,
   ListFilter,
@@ -17,7 +19,6 @@ import {
   ChevronUp,
   Bell,
   Clapperboard,
-  Check,
   Compass,
   Landmark,
   Map as MapIcon,
@@ -53,7 +54,7 @@ import type { Article, Lang, PincodeEntry } from "@/lib/types";
 
 const icons = { local: MapPin, ap: MapIcon, ts: Landmark, india: Compass };
 type Page = "home" | Edition;
-type Panel = Action | "desk" | "topics" | "location" | "settings" | "verify" | null;
+type Panel = Action | "menu" | "topics" | "location" | "verify" | null;
 
 export function NewsApp() {
   const [lang, language] = useState<Lang>("te");
@@ -79,6 +80,32 @@ export function NewsApp() {
   const te = lang === "te";
   const t = (en: string, tel: string) => (te ? tel : en);
   const home = page === "home";
+  const fullPage = page === "desk" || page === "settings";
+  const [alerts, setAlerts] = useState(false);
+  const [connected, setConnected] = useState<boolean>();
+  const [signedIn, setSignedIn] = useState(false);
+  useEffect(() => {
+    if (page !== "settings") return;
+    const auth = getSupabaseBrowser()?.auth;
+    const listener = auth?.onAuthStateChange((_, session) => setSignedIn(Boolean(session)));
+    const controller = new AbortController();
+    const check = () =>
+      request("/api/modules", undefined, controller.signal)
+        .then(() => setConnected(true))
+        .catch(() => {
+          if (!controller.signal.aborted) setConnected(false);
+        });
+    setConnected(undefined);
+    void check();
+    window.addEventListener("online", check);
+    window.addEventListener("offline", check);
+    return () => {
+      controller.abort();
+      listener?.data.subscription.unsubscribe();
+      window.removeEventListener("online", check);
+      window.removeEventListener("offline", check);
+    };
+  }, [page, refresh]);
   const label = (key: Edition) => labels[key][te ? 1 : 0];
   const location = MARKAPUR_MANDALS.find((m) => m.id === mandal);
   const place = village
@@ -102,6 +129,7 @@ export function NewsApp() {
       locate(v.mandalId);
       choose(v);
     }
+    setAlerts(stored("inAppAlerts", false));
     night(stored("night", false));
     enlarge(stored("large", false));
     limitData(stored("lite", false));
@@ -168,7 +196,36 @@ export function NewsApp() {
   const ts = useFeed(preview("ts"), refresh, home, lang);
   const india = useFeed(preview("india"), refresh, home, lang);
   const front = { local, ap, ts, india };
-  const breaking = useFeed(preview("breaking"), refresh, home, lang);
+  const breaking = useFeed(ready && (home || alerts) ? keyFor("breaking") : "", refresh, true, lang);
+  const [alertStory, setAlertStory] = useState<Article>();
+  useEffect(() => {
+    if (!alerts) {
+      setAlertStory(undefined);
+      return;
+    }
+    const item = breaking.items[0];
+    if (!item || breaking.error || breaking.loading || !item.publishedISO) return;
+    const now = Date.now();
+    const stamp = Date.parse(item.publishedISO);
+    if (!Number.isFinite(stamp) || stamp > now || now - stamp > 3600000) return;
+    const day = new Date(now + 19800000).toISOString();
+    const hour = Number(day.slice(11, 13));
+    if (hour < 7 || hour >= 22) return;
+    const key = "breaking.alert";
+    const previous = stored(key, { day: "", count: 0, id: "" });
+    const count = previous.day === day.slice(0, 10) ? previous.count : 0;
+    if (previous.id === item.id || count >= 4) return;
+    save(key, { day: day.slice(0, 10), count: count + 1, id: item.id });
+    setAlertStory(item);
+  }, [alerts, breaking.items[0]?.id, breaking.loading, breaking.error, lang]);
+  useEffect(() => {
+    setAlertStory(undefined);
+  }, [lang]);
+  useEffect(() => {
+    if (!alertStory) return;
+    const timer = setTimeout(() => setAlertStory(undefined), 8000);
+    return () => clearTimeout(timer);
+  }, [alertStory]);
   const latest = useFeed(
     ready && (home || (page === "search" && !term)) ? keyFor("all") : "",
     refresh,
@@ -250,7 +307,7 @@ export function NewsApp() {
   const covers = { all: latest, ...front };
   const editions = ["all", ...regions] as const;
   const feedKey =
-    !ready || home
+    !ready || home || fullPage
       ? ""
       : page === "story"
         ? "story=" + encodeURIComponent(slug)
@@ -356,59 +413,83 @@ export function NewsApp() {
           : t("No updates in this section yet", "ఇంకా కొత్త వార్తలు లేవు");
   return (
     <main className={"reader " + (home ? "front " : "") + (te ? "font-te" : "")} lang={lang}>
-      <header
-        className={
-          "mast" + (a && a.imageUrl && !a.videoUrl && page !== "search" && !stale.error ? " floating" : "")
-        }
-      >
-        {home ? (
-          <>
-            <BrandLogo inverted />
-            <div className="flex-1" />
-            <button className="language" onClick={() => language(te ? "en" : "te")}>
-              {te ? "EN" : "తెలుగు"}
-            </button>
-            <button aria-label={label("breaking")} onClick={() => go("breaking")}>
-              <Bell />
-            </button>
-            <a href="/reporter" aria-label={t("Submit news", "వార్త పంపండి")} className="p-2 text-yellow-400">
-              <CirclePlus size={22} />
-            </a>
-          </>
-        ) : (
-          <>
-            <button aria-label={t("Home", "హోమ్")} onClick={() => go("home")}>
-              <House />
-            </button>
-            {(["all", "local", "ap", "ts", "india"] as Page[]).includes(page) ? (
-              <>
-                <div className="switcher">
-                  <button aria-pressed={page !== "local"} onClick={() => go("all")}>
-                    {page === "local" || page === "all" ? t("News", "వార్తలు") : label(page)}
-                    {!!rows.length && page !== "local" && (
-                      <b>
-                        {rows.length}
-                        {feed.more ? "+" : ""}
-                      </b>
-                    )}
+      {fullPage ? (
+        <header className="pagebar">
+          <button aria-label={t("Menu", "మెనూ")} onClick={() => show("menu")}>
+            <Menu />
+          </button>
+          <a href="/reporter" aria-label={t("Submit news", "వార్త పంపండి")}>
+            <CirclePlus />
+          </a>
+          <button
+            className="blue-gear"
+            aria-label={t("Settings", "సెట్టింగ్‌లు")}
+            onClick={() =>
+              page === "settings" ? document.querySelector(".profile-page")?.scrollTo(0, 0) : go("settings")
+            }
+          >
+            <Settings />
+          </button>
+        </header>
+      ) : (
+        <header
+          className={
+            "mast" + (a && a.imageUrl && !a.videoUrl && page !== "search" && !stale.error ? " floating" : "")
+          }
+        >
+          {home ? (
+            <>
+              <BrandLogo inverted />
+              <div className="flex-1" />
+              <button className="language" onClick={() => language(te ? "en" : "te")}>
+                {te ? "EN" : "తెలుగు"}
+              </button>
+              <button aria-label={label("breaking")} onClick={() => go("breaking")}>
+                <Bell />
+              </button>
+              <a
+                href="/reporter"
+                aria-label={t("Submit news", "వార్త పంపండి")}
+                className="p-2 text-yellow-400"
+              >
+                <CirclePlus size={22} />
+              </a>
+            </>
+          ) : (
+            <>
+              <button aria-label={t("Home", "హోమ్")} onClick={() => go("home")}>
+                <House />
+              </button>
+              {(["all", "local", "ap", "ts", "india"] as Page[]).includes(page) ? (
+                <>
+                  <div className="switcher">
+                    <button aria-pressed={page !== "local"} onClick={() => go("all")}>
+                      {page === "local" || page === "all" ? t("News", "వార్తలు") : label(page)}
+                      {!!rows.length && page !== "local" && (
+                        <b>
+                          {rows.length}
+                          {feed.more ? "+" : ""}
+                        </b>
+                      )}
+                    </button>
+                    <button aria-pressed={page === "local"} onClick={() => go("local")}>
+                      {label("local")}
+                    </button>
+                  </div>
+                  <button aria-label={t("Topics and filters", "విభాగాలు")} onClick={() => show("topics")}>
+                    <ListFilter />
                   </button>
-                  <button aria-pressed={page === "local"} onClick={() => go("local")}>
-                    {label("local")}
-                  </button>
-                </div>
-                <button aria-label={t("Topics and filters", "విభాగాలు")} onClick={() => show("topics")}>
-                  <ListFilter />
-                </button>
-              </>
-            ) : (
-              <strong className="flex-1">{label(page)}</strong>
-            )}
-          </>
-        )}
-        <button aria-label={t("Settings", "సెట్టింగ్‌లు")} onClick={() => show("settings")}>
-          <Settings />
-        </button>
-      </header>
+                </>
+              ) : (
+                <strong className="flex-1">{label(page)}</strong>
+              )}
+            </>
+          )}
+          <button aria-label={t("Settings", "సెట్టింగ్‌లు")} onClick={() => go("settings")}>
+            <Settings />
+          </button>
+        </header>
+      )}
       {stale.error && stale.items.length > 0 && (
         <div className="offline">
           <WifiOff size={16} />
@@ -416,7 +497,159 @@ export function NewsApp() {
           {new Date(stale.updated).toLocaleTimeString(te ? "te-IN" : "en-IN", { hour12: !te })} {retry}
         </div>
       )}
-      {home ? (
+      {page === "desk" ? (
+        <LocalDesk
+          lang={lang}
+          mandal={mandal}
+          refresh={refresh}
+          retry={update}
+          place={place}
+          pick={() => show("location")}
+          news={() => go("local")}
+          videos={() => go("video")}
+        />
+      ) : page === "settings" ? (
+        <section className="profile-page no-scrollbar">
+          <div className="profile-title">
+            <h1>{t("Me & settings", "మీరు & సెట్టింగ్స్")}</h1>
+            <button
+              className="connection"
+              data-live={connected}
+              onClick={update}
+              aria-label={t("Refresh connection", "కనెక్షన్ తనిఖీ")}
+            >
+              {connected === undefined
+                ? "…"
+                : connected
+                  ? t("Live DB", "లైవ్ డీబీ")
+                  : t("Retry", "మళ్లీ ప్రయత్నించండి")}
+            </button>
+          </div>
+          <a className="studio" href="/reporter">
+            <span>
+              <small>{t("NEWSROOM", "న్యూస్‌రూమ్")}</small>
+              <strong>{t("Citizen reporter studio", "సిటిజన్ రిపోర్టర్ స్టూడియో")}</strong>
+              <span>{t("Send local news for review", "ధృవీకరణకు స్థానిక వార్తలు పంపండి")}</span>
+            </span>
+            <ChevronRight />
+          </a>
+          <h2>{t("Reading preferences", "చదువుకునే సెట్టింగ్స్")}</h2>
+          <div className="pref-list">
+            {(
+              [
+                [dark, night, "night", t("Dark mode", "డార్క్ మోడ్")],
+                [large, enlarge, "large", t("Large text", "పెద్ద అక్షరాలు")],
+                [alerts, setAlerts, "inAppAlerts", t("Breaking alerts", "ముఖ్య వార్తల అలర్ట్‌లు")],
+              ] as const
+            ).map(([v, fn, k, name]) => (
+              <button
+                className="row"
+                key={k}
+                role="switch"
+                aria-checked={v}
+                onClick={() => {
+                  fn(!v);
+                  if (!save(k, !v)) notify(t("Could not save setting", "సెట్టింగ్ సేవ్ కాలేదు"));
+                }}
+              >
+                <span>
+                  {name}
+                  {k === "inAppAlerts" && (
+                    <small>
+                      {t(
+                        "In app · Up to 4/day · 7 AM–10 PM IST",
+                        "యాప్‌లో · రోజుకు 4 వరకు · ఉదయం 7–రాత్రి 10",
+                      )}
+                    </small>
+                  )}
+                </span>
+                <span className="toggle" />
+              </button>
+            ))}
+            <BrowserAlerts mandal={mandal} place={place} te={te} />
+            <button className="row" onClick={() => language(te ? "en" : "te")}>
+              {t("Language", "భాష")}
+              <b>{te ? "తెలుగు" : "English"}</b>
+            </button>
+          </div>
+          <h2>
+            {t("Saved stories", "సేవ్ చేసిన వార్తలు")} ({marks.length})
+          </h2>
+          <div className="pref-list">
+            <button className="row" onClick={() => go("saved")}>
+              {marks.length
+                ? label("saved")
+                : t(
+                    "Tap the bookmark on a story to keep it here.",
+                    "వార్తను ఇక్కడ ఉంచడానికి బుక్‌మార్క్ గుర్తును నొక్కండి.",
+                  )}
+              <Bookmark size={18} />
+            </button>
+          </div>
+          <h2>{t("Trust & legal", "నమ్మకం, చట్టపరమైన సమాచారం")}</h2>
+          <div className="pref-list">
+            {[
+              ["privacy", "Privacy policy", "గోప్యతా విధానం"],
+              ["terms", "Terms of use", "నిబంధనలు"],
+              ["editorial-policy", "Editorial policy", "సంపాదకీయ విధానం"],
+              ["grievance", "Help & complaints", "సహాయం, ఫిర్యాదులు"],
+              ["delete-account", "Delete account", "ఖాతా తొలగించండి"],
+            ].map(([url, en, tel]) => (
+              <a className="row" key={url} href={"/" + url}>
+                {t(en, tel)}
+                <ChevronRight size={17} />
+              </a>
+            ))}
+            <button className="row" onClick={() => show("verify")}>
+              {t("Verify a story code", "వార్త కోడ్ తనిఖీ")}
+              <ChevronRight size={17} />
+            </button>
+          </div>
+          <h2>{t("More options", "మరిన్ని ఎంపికలు")}</h2>
+          <div className="pref-list">
+            <button className="row" onClick={() => show("location")}>
+              {place}
+              <MapPin size={18} />
+            </button>
+            <button
+              className="row"
+              role="switch"
+              aria-checked={lite}
+              onClick={() => {
+                limitData(!lite);
+                save("lite", !lite);
+              }}
+            >
+              {t("Hide list thumbnails", "చిన్న చిత్రాలు దాచండి")}
+              <span className="toggle" />
+            </button>
+            <button className="row" onClick={() => go("video")}>
+              {label("video")}
+              <Clapperboard size={18} />
+            </button>
+            <a href="/admin" className="row">
+              {t("Newsroom", "న్యూస్‌రూమ్")}
+              <ChevronRight size={17} />
+            </a>
+            {signedIn ? (
+              <button
+                className="row"
+                onClick={async () => {
+                  const r = await getSupabaseBrowser()?.auth.signOut();
+                  if (r?.error) notify(t("Sign out failed", "లాగౌట్ కాలేదు"));
+                }}
+              >
+                {t("Sign out", "లాగౌట్")}
+              </button>
+            ) : (
+              <a className="row" href="/login">
+                {t("Sign in", "లాగిన్")}
+                <ChevronRight size={17} />
+              </a>
+            )}
+          </div>
+        </section>
+      ) : home ? (
         <div className="home no-scrollbar">
           <div className="dateline">
             <button onClick={() => show("location")}>
@@ -764,34 +997,47 @@ export function NewsApp() {
           <button
             key={key}
             aria-current={
-              (
-                panel === "settings" || panel === "desk"
-                  ? panel === key
-                  : page === key || (key === "all" && !home && page !== "search")
-              )
-                ? "page"
-                : undefined
+              page === key || (key === "all" && !home && !fullPage && page !== "search") ? "page" : undefined
             }
-            onClick={() => (key === "settings" || key === "desk" ? show(key) : go(key))}
+            onClick={() => go(key)}
           >
             <Icon />
             {text}
           </button>
         ))}
       </nav>
-      {panel === "desk" && (
-        <Dialog label={t("Local", "స్థానికం")} close={close}>
+      {panel === "menu" && (
+        <Dialog label={t("Menu", "మెనూ")} close={close}>
           <button className="row" onClick={() => show("location")}>
             <MapPin /> {place}
           </button>
-          <button className="row" onClick={() => go("local")}>
-            {label("local")} <ArrowRight />
+          {(["all", "local", "ap", "ts", "india", "video", "saved", "breaking"] as Edition[]).map((e) => (
+            <button key={e} className="row" onClick={() => go(e)}>
+              {label(e)}
+              <ChevronRight size={16} />
+            </button>
+          ))}
+          <button
+            className="row"
+            onClick={() => {
+              update();
+              close();
+            }}
+          >
+            {t("Refresh", "రిఫ్రెష్ చేయండి")} <RefreshCw size={16} />
           </button>
-          <button className="row" onClick={() => go("video")}>
-            {label("video")} <Clapperboard />
-          </button>
-          <LocalDesk lang={lang} mandal={mandal} refresh={refresh} />
         </Dialog>
+      )}
+      {alertStory && !panel && (
+        <button
+          className="notice"
+          onClick={() => {
+            openStory(alertStory);
+            setAlertStory(undefined);
+          }}
+        >
+          {title(alertStory, lang)}
+        </button>
       )}
       {message && (
         <div className="notice" role="status">
@@ -810,74 +1056,6 @@ export function NewsApp() {
             turn(0);
           }}
         />
-      )}
-      {panel === "settings" && (
-        <Dialog label={t("Settings", "సెట్టింగ్‌లు")} close={close}>
-          <a className="studio" href="/reporter">
-            {t("Citizen reporter studio", "సిటిజన్ రిపోర్టర్ స్టూడియో")} <ArrowRight />
-          </a>
-          <button className="row" onClick={() => go("saved")}>
-            <Bookmark /> {label("saved")} ({marks.length})
-          </button>
-          <button className="row" onClick={() => go("video")}>
-            <Clapperboard /> {label("video")}
-          </button>
-          <button className="row" onClick={() => language(te ? "en" : "te")}>
-            {te ? "ఇంగ్లీష్" : "తెలుగు"}
-          </button>
-          {(
-            [
-              [dark, night, "night", t("Dark mode", "డార్క్ మోడ్")],
-              [large, enlarge, "large", t("Large text", "పెద్ద అక్షరాలు")],
-              [lite, limitData, "lite", t("Hide list thumbnails", "చిన్న చిత్రాలు దాచండి")],
-            ] as const
-          ).map(([v, fn, k, name]) => (
-            <button
-              className="row"
-              key={k}
-              aria-pressed={v}
-              onClick={() => {
-                fn(!v);
-                save(k, !v);
-              }}
-            >
-              {name}
-              <span className="toggle">{v && <Check size={15} />}</span>
-            </button>
-          ))}
-          <BrowserAlerts
-            mandal={mandal}
-            place={te ? location?.nameTe || place : location?.nameEn || place}
-            te={te}
-          />
-          <button className="row" onClick={() => show("verify")}>
-            {t("Verify a story code", "వార్త కోడ్ తనిఖీ")}
-          </button>
-          {[
-            ["login", "Sign in", "లాగిన్"],
-            ["reporter", "Submit news", "వార్త పంపండి"],
-            ["admin", "Newsroom", "న్యూస్‌రూమ్"],
-            ["editorial-policy", "Editorial policy", "సంపాదకీయ విధానం"],
-            ["grievance", "Help & complaints", "సహాయం, ఫిర్యాదులు"],
-            ["privacy", "Privacy", "గోప్యత"],
-            ["terms", "Terms", "నిబంధనలు"],
-            ["delete-account", "Delete account", "ఖాతా తొలగించండి"],
-          ].map(([url, en, tel]) => (
-            <a key={url} className="row" href={"/" + url}>
-              {t(en, tel)}
-              <ArrowUpRight size={17} />
-            </a>
-          ))}
-          <button
-            className="row"
-            onClick={async () => {
-              await getSupabaseBrowser()?.auth.signOut();
-              close();
-            }}
-          >
-            {t("Sign out", "లాగౌట్")}
-          </button>
-        </Dialog>
       )}
       {panel === "verify" && (
         <Dialog label={t("Verify story", "వార్త తనిఖీ")} close={close}>
