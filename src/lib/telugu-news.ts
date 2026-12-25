@@ -1,5 +1,12 @@
 import { createHash } from "node:crypto";
-import { cleanRssText, decodeHtmlEntities, normalizeHeadlineKey, upgradeImageResolution } from "./rss-parser";
+import {
+  cleanRssText,
+  decodeHtmlEntities,
+  extractImageUrl,
+  getRawTag,
+  normalizeHeadlineKey,
+  sanitizeImageCandidate,
+} from "./rss-parser";
 import { headlineSimilarity } from "./editorial-guards";
 
 export type NewsStateFilter = "telangana" | "andhra" | "all";
@@ -171,53 +178,8 @@ export function classifyTeluguState(text: string): ArticleState {
   return "both";
 }
 
-function getRawTag(block: string, tag: string): string {
-  const m = block.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, "i"));
-  return m ? m[1] : "";
-}
-
-function sanitizeImageUrl(raw: string): string | null {
-  const decoded = decodeHtmlEntities(raw.trim()).replace(/^http:\/\//i, "https://");
-  if (!/^https:\/\//i.test(decoded)) return null;
-  // Skip tiny tracking pixels / avatar icons
-  if (/1x1|pixel|gravatar|favicon/i.test(decoded)) return null;
-  return upgradeImageResolution(decoded);
-}
-
 export function extractNewsImage(block: string): string | null {
-  // 1. Check <enclosure>, <media:content>, <media:thumbnail>
-  const mediaTags = block.match(/<(?:enclosure|media:content|media:thumbnail)[^>]+>/gi) || [];
-  let bestUrl: string | null = null;
-  let bestWidth = -1;
-  for (const tag of mediaTags) {
-    const typeMatch = tag.match(/type=["']([^"']+)["']/i);
-    if (typeMatch && !/^image\//i.test(typeMatch[1]) && !tag.toLowerCase().includes("media:")) continue;
-    const urlMatch = tag.match(/url=["']([^"']+)["']/i);
-    if (!urlMatch) continue;
-    const candidate = sanitizeImageUrl(urlMatch[1]);
-    if (!candidate) continue;
-    const wMatch = tag.match(/width=["'](\d+)["']/i);
-    const width = wMatch ? Number.parseInt(wMatch[1], 10) : 0;
-    if (width > bestWidth || bestUrl === null) {
-      bestWidth = width;
-      bestUrl = candidate;
-    }
-  }
-  if (bestUrl) return bestUrl;
-
-  // 2. First <img> inside <content:encoded> or <description>
-  const htmlCandidates = [getRawTag(block, "content:encoded"), getRawTag(block, "description")];
-  for (const raw of htmlCandidates) {
-    if (!raw) continue;
-    const decoded = decodeHtmlEntities(raw.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1"));
-    const imgMatch = decoded.match(/<img[^>]+(?:src|data-src)=["']([^"']+)["']/i);
-    if (imgMatch) {
-      const candidate = sanitizeImageUrl(imgMatch[1]);
-      if (candidate) return candidate;
-    }
-  }
-
-  return null;
+  return extractImageUrl(block, true);
 }
 
 export function cleanNewsSummary(raw: string): string {
@@ -417,7 +379,7 @@ export async function fetchWorldNewsFallback(
           id: n.id ? `wn-${n.id}` : makeStableId(url, n.title),
           title: cleanRssText(n.title).slice(0, 220),
           summary: cleanNewsSummary(n.summary || n.text || n.title),
-          image: sanitizeImageUrl(n.image || ""),
+          image: sanitizeImageCandidate(n.image || "", true),
           url,
           source: "World News API",
           publishedAt: Number.isFinite(ts) ? new Date(ts).toISOString() : new Date(now).toISOString(),

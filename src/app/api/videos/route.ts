@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import {
   extractYouTubeId,
+  isEmbedBlockedChannel,
   parseYouTubeFeedXml,
   rankTrendingVideos,
   toYouTubeEmbedUrl,
@@ -11,7 +12,7 @@ import {
   type YouTubeChannelDef
 } from "@/lib/video-feeds";
 
-export const revalidate = 900; // 15-minute edge cache
+export const revalidate = 300; // 5-minute edge cache matching live reader refresh
 
 interface OwnArticleVideoRow {
   id: string;
@@ -92,23 +93,38 @@ export async function GET(req: NextRequest) {
     }
 
     if (!chRes.error && Array.isArray(chRes.data)) {
-      channelSource = "supabase";
-      activeChannels = chRes.data.map((c) => ({
-        channelId: c.channel_id,
-        name: c.name,
-        nameTe: c.name_te,
-        region: c.region === "ts" || c.region === "india" ? c.region : "ap",
-        trustTier: (c.trust_tier as Exclude<VideoTrustTier, "original">) || "broadcaster",
-        isEnabled: true,
-        sortOrder: Number(c.sort_order || 10)
-      }));
+      const allowedFromDb = chRes.data
+        .filter((c) => !isEmbedBlockedChannel(c.channel_id, c.name))
+        .map((c) => ({
+          channelId: c.channel_id,
+          name: c.name,
+          nameTe: c.name_te,
+          region: (c.region === "ts" || c.region === "india" ? c.region : "ap") as "ap" | "ts" | "india",
+          trustTier: (c.trust_tier as Exclude<VideoTrustTier, "original">) || "broadcaster",
+          isEnabled: true,
+          sortOrder: Number(c.sort_order || 10)
+        }));
+      if (allowedFromDb.length > 0) {
+        channelSource = "supabase";
+        activeChannels = allowedFromDb;
+      }
+      // If DB only had embed-blocked channels (e.g. ETV), keep verified embed-friendly defaults
+      const existingIds = new Set(activeChannels.map((c) => c.channelId));
+      for (const def of YOUTUBE_NEWS_CHANNELS) {
+        if (activeChannels.length >= 6) break;
+        if (!existingIds.has(def.channelId)) {
+          activeChannels.push(def);
+          existingIds.add(def.channelId);
+        }
+      }
     }
   }
 
-  const filteredChannels =
+  const filteredChannels = (
     regionParam === "ap" || regionParam === "ts" || regionParam === "india"
       ? activeChannels.filter((c) => c.region === regionParam)
-      : activeChannels;
+      : activeChannels
+  ).filter((c) => !isEmbedBlockedChannel(c.channelId, c.name));
 
   const embedVideos: VideoFeedItem[] = [];
   const errors: string[] = [];
@@ -116,12 +132,12 @@ export async function GET(req: NextRequest) {
   await Promise.all(
     filteredChannels.map(async (channel) => {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 7000);
+      const timer = setTimeout(() => controller.abort(), 6000);
       try {
         const res = await fetch(
           `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(channel.channelId)}`,
           {
-            next: { revalidate: 900 },
+            next: { revalidate: 300 },
             headers: {
               "User-Agent": "ATNewsLo-VideoDesk/1.0 (+https://atnewslo.vercel.app)"
             },
@@ -133,7 +149,7 @@ export async function GET(req: NextRequest) {
           return;
         }
         const xml = await res.text();
-        embedVideos.push(...parseYouTubeFeedXml(xml, channel, 10));
+        embedVideos.push(...parseYouTubeFeedXml(xml, channel, 6));
       } catch {
         errors.push(`${channel.name}: fetch failed`);
       } finally {
@@ -157,6 +173,6 @@ export async function GET(req: NextRequest) {
       errors,
       updatedAt: new Date().toISOString()
     },
-    { headers: { "Cache-Control": "public, s-maxage=900, stale-while-revalidate=600" } }
+    { headers: { "Cache-Control": "public, s-maxage=300, stale-while-revalidate=300" } }
   );
 }

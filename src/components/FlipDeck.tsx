@@ -159,8 +159,8 @@ export function FlipDeck<T extends { id: string }>({
 
       function step(now: number) {
         const t = Math.min(1, (now - start) / duration);
-        // Smooth ease-out cubic
-        const eased = 1 - Math.pow(1 - t, 3);
+        // Smooth physical ease-out settle matching mobile news deck
+        const eased = 1 - Math.pow(1 - t, 3.4);
         dir = targetDir;
         paint(from + (to - from) * eased);
         if (t < 1) {
@@ -320,10 +320,43 @@ export function FlipDeck<T extends { id: string }>({
       }
     }
 
+    // Prevent iOS Safari / Android Chrome from hijacking vertical drag on the card body
+    let touchStartX = 0;
+    let touchStartY = 0;
+    let touchLocked: "" | "x" | "y" = "";
+    function onTouchStart(e: TouchEvent) {
+      if (e.touches.length !== 1 || current.current.paused) return;
+      const target = e.target as Element | null;
+      if (target?.closest(INTERACTIVE)) return;
+      touchStartX = e.touches[0].clientX;
+      touchStartY = e.touches[0].clientY;
+      touchLocked = "";
+    }
+    function onTouchMove(e: TouchEvent) {
+      if (e.touches.length !== 1 || current.current.paused) return;
+      const target = e.target as Element | null;
+      if (target?.closest(INTERACTIVE)) return;
+      const dx = e.touches[0].clientX - touchStartX;
+      const dy = e.touches[0].clientY - touchStartY;
+      if (!touchLocked && Math.hypot(dx, dy) >= 6) {
+        touchLocked = Math.abs(dx) > Math.abs(dy) * 1.15 ? "x" : "y";
+      }
+      if (touchLocked !== "y") return;
+      const scroller = target?.closest("[data-scrollable]") as HTMLElement | null;
+      if (scroller && scroller.scrollHeight > scroller.clientHeight + 2) {
+        const atTop = scroller.scrollTop <= 1;
+        const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2;
+        if ((dy > 0 && !atTop) || (dy < 0 && !atBottom)) return;
+      }
+      if (e.cancelable) e.preventDefault();
+    }
+
     el.addEventListener("pointerdown", onDown);
     el.addEventListener("pointermove", onMove);
     el.addEventListener("pointerup", onUp);
     el.addEventListener("pointercancel", onUp);
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
     el.addEventListener("click", onClickCapture, true);
     el.addEventListener("wheel", onWheel, { passive: true });
     window.addEventListener("keydown", onKey);
@@ -335,6 +368,8 @@ export function FlipDeck<T extends { id: string }>({
       el.removeEventListener("pointermove", onMove);
       el.removeEventListener("pointerup", onUp);
       el.removeEventListener("pointercancel", onUp);
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
       el.removeEventListener("click", onClickCapture, true);
       el.removeEventListener("wheel", onWheel);
       window.removeEventListener("keydown", onKey);

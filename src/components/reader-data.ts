@@ -88,6 +88,9 @@ const blank: Feed = { key: "", items: [], error: false, loading: true, more: fal
 
 // Share only fixed public previews. A single tile unmounting must not abort its siblings.
 const previews = new Map<Lang, { at: number; result: Promise<Record<string, Article[] | null>> }>();
+export function clearFrontCache() {
+  previews.clear();
+}
 function front(lang: Lang) {
   const cached = previews.get(lang);
   if (cached && Date.now() - cached.at < 60000) return cached.result;

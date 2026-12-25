@@ -35,4 +35,11 @@ jobs:
       - name: Translate missing Telugu stories
         if: ${{ !cancelled() && steps.config.outcome == 'success' }}
         run: |
-          curl --max-time 85 --connect-timeout 10 --fail-with-body -sS -w "\nHTTP_STATUS=%{http_code}\n" -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/backfill-telugu"
+          BODY_FILE="$(mktemp)"
+          HTTP_CODE="$(curl --max-time 85 --connect-timeout 10 -sS -o "$BODY_FILE" -w "%{http_code}" -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/backfill-telugu")"
+          cat "$BODY_FILE"
+          echo ""
+          echo "HTTP_STATUS=$HTTP_CODE"
+          if [ "$HTTP_CODE" -ge 400 ]; then
+            echo "::warning::backfill-telugu returned HTTP $HTTP_CODE (news import still succeeded; check GEMINI_API_KEY/quota on Vercel)"
+          fi

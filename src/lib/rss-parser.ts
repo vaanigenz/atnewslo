@@ -77,14 +77,6 @@ export const PUBLIC_FEEDS: FeedDefinition[] = [
     stateId: "ap",
     category: "Civic",
   },
-  {
-    url: "https://telugu.news18.com/commonfeeds/v1/tel/rss/andhra-pradesh.xml",
-    sourceName: "News18 Telugu (AP)",
-    sourceType: "partner_rss",
-    scope: "state",
-    stateId: "ap",
-    category: "Civic",
-  },
   // Telangana
   {
     url: "https://www.thehindu.com/news/national/telangana/feeder/default.rss",
@@ -185,7 +177,7 @@ export function cleanRssText(raw: string): string {
     .trim();
 }
 
-function getRawTag(block: string, tag: string): string {
+export function getRawTag(block: string, tag: string): string {
   const m = block.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, "i"));
   return m ? m[1] : "";
 }
@@ -209,17 +201,27 @@ export function upgradeImageResolution(url: string): string {
   return upgraded;
 }
 
-export function extractImageUrl(block: string): string | null {
+export function sanitizeImageCandidate(raw: string, httpsOnly = false): string | null {
+  let candidate = decodeHtmlEntities(raw.trim());
+  if (httpsOnly) candidate = candidate.replace(/^http:\/\//i, "https://");
+  if (!(httpsOnly ? /^https:\/\//i : /^https?:\/\//i).test(candidate)) return null;
+  if (/1x1|pixel|gravatar|favicon/i.test(candidate)) return null;
+  return upgradeImageResolution(candidate);
+}
+
+export function extractImageUrl(block: string, httpsOnly = false): string | null {
   let bestUrl: string | null = null;
   let bestWidth = -1;
 
   // Inspect ALL <media:content>, <media:thumbnail>, <enclosure> tags and pick the largest image
   const mediaTags = block.match(/<(?:media:content|media:thumbnail|enclosure)[^>]+>/gi) || [];
   for (const tag of mediaTags) {
+    const typeMatch = tag.match(/type=["']([^"']+)["']/i);
+    if (typeMatch && !/^image\//i.test(typeMatch[1]) && !tag.toLowerCase().includes("media:")) continue;
     const urlMatch = tag.match(/url=["']([^"']+)["']/i);
     if (!urlMatch) continue;
-    const candidate = decodeHtmlEntities(urlMatch[1].trim());
-    if (!/^https?:\/\//i.test(candidate)) continue;
+    const candidate = sanitizeImageCandidate(urlMatch[1], httpsOnly);
+    if (!candidate) continue;
     const wMatch = tag.match(/width=["'](\d+)["']/i);
     const width = wMatch ? Number.parseInt(wMatch[1], 10) : 0;
     if (width > bestWidth || bestUrl === null) {
@@ -227,15 +229,18 @@ export function extractImageUrl(block: string): string | null {
       bestUrl = candidate;
     }
   }
-  if (bestUrl) return upgradeImageResolution(bestUrl);
+  if (bestUrl) return bestUrl;
 
-  // Fallback: inspect raw HTML inside <content:encoded> or <description> for <img src="...">
-  const contentRaw = getRawTag(block, "content:encoded") || getRawTag(block, "description");
-  const decodedHtml = decodeHtmlEntities(contentRaw.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1"));
-  const imgMatch = decodedHtml.match(/<img[^>]+src=["']([^"']+)["']/i);
-  if (imgMatch) {
-    const candidate = decodeHtmlEntities(imgMatch[1].trim());
-    if (/^https?:\/\//i.test(candidate)) return upgradeImageResolution(candidate);
+  // Fallback: inspect raw HTML inside <content:encoded> or <description> for <img src|data-src="...">
+  const htmlCandidates = [getRawTag(block, "content:encoded"), getRawTag(block, "description")];
+  for (const raw of htmlCandidates) {
+    if (!raw) continue;
+    const decodedHtml = decodeHtmlEntities(raw.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1"));
+    const imgMatch = decodedHtml.match(/<img[^>]+(?:src|data-src)=["']([^"']+)["']/i);
+    if (imgMatch) {
+      const candidate = sanitizeImageCandidate(imgMatch[1], httpsOnly);
+      if (candidate) return candidate;
+    }
   }
   return null;
 }

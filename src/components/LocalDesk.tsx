@@ -56,6 +56,15 @@ type Data = {
     live_cricket_te: string;
   };
 };
+type CricketMatch = {
+  id: string;
+  name: string;
+  matchType: string;
+  status: string;
+  summary: string;
+  isLive: boolean;
+};
+type WeatherData = { mandal: string; temperature_c: number; wind_kmh?: number | null };
 function https(url?: string) {
   try {
     return url && new URL(url).protocol === "https:" ? url : undefined;
@@ -93,8 +102,11 @@ export function LocalDesk({
   const [offline, fail] = useState(false);
   const te = lang === "te";
   const [data, set] = useState<Data>();
-  const [weather, weatherSet] = useState<{ mandal: string; temperature_c: number }>();
+  const [weather, weatherSet] = useState<WeatherData>();
   const [score, setScore] = useState("");
+  const [matches, setMatches] = useState<CricketMatch[]>([]);
+  const [liveLoading, setLiveLoading] = useState(false);
+  const [livePulse, setLivePulse] = useState(0);
   const [voted, vote] = useState<Record<string, string>>({});
   const [error, failed] = useState(false);
   const [sending, send] = useState(false);
@@ -134,20 +146,24 @@ export function LocalDesk({
   useEffect(() => {
     if (tab !== 2) return;
     const c = new AbortController();
-    weatherSet(undefined);
-    setScore("");
     const load = () => {
       if (document.hidden) return;
-      request("/api/cricket", undefined, c.signal)
-        .then((d) => setScore(d.live ? (te ? d.tickerTe : d.tickerEn) : ""))
-        .catch(() => {
-          if (!c.signal.aborted) setScore("");
-        });
-      request("/api/weather?mandal=" + (mandal === "all" ? "markapuram" : mandal), undefined, c.signal)
-        .then(weatherSet)
-        .catch(() => {
-          if (!c.signal.aborted) weatherSet(undefined);
-        });
+      setLiveLoading(true);
+      Promise.allSettled([
+        request("/api/cricket", undefined, c.signal).then((d) => {
+          if (c.signal.aborted) return;
+          setScore(d.live ? (te ? d.tickerTe : d.tickerEn) : "");
+          setMatches(Array.isArray(d.matches) ? (d.matches as CricketMatch[]) : []);
+          setLivePulse((n) => n + 1);
+        }),
+        request("/api/weather?mandal=" + (mandal === "all" ? "markapuram" : mandal), undefined, c.signal).then(
+          (w) => {
+            if (!c.signal.aborted) weatherSet(w as WeatherData);
+          },
+        ),
+      ]).finally(() => {
+        if (!c.signal.aborted) setLiveLoading(false);
+      });
     };
     load();
     document.addEventListener("visibilitychange", load);
@@ -168,7 +184,7 @@ export function LocalDesk({
         (!te || isTelugu(j.title_te)) &&
         (!j.last_date || Date.parse(j.last_date + "T23:59:59+05:30") > Date.now()),
     ) || [];
-  const matches = jobs.filter(
+  const filteredJobs = jobs.filter(
     (j) =>
       (category === "All" || j.category === category) &&
       [
@@ -253,7 +269,7 @@ export function LocalDesk({
                 ? "ఉద్యోగం కోసం డబ్బు చెల్లించవద్దు. వెళ్లే ముందు యజమానిని నేరుగా సంప్రదించండి."
                 : "Never pay money for jobs. Verify directly with the employer before visiting."}
             </p>
-            {!matches.length && !offline && (
+            {!filteredJobs.length && !offline && (
               <div className="no-jobs" role="status">
                 <BriefcaseBusiness size={26} />
                 <strong>
@@ -287,7 +303,7 @@ export function LocalDesk({
                 )}
               </div>
             )}
-            {matches.map((j) => {
+            {filteredJobs.map((j) => {
               const digits = (j.phone || "").replace(/\D/g, "");
               const mobile = /^(91)?[6-9]\d{9}$/.test(digits);
               const phone = mobile
@@ -368,16 +384,33 @@ export function LocalDesk({
                 <ChevronRight size={17} />
               </button>
               {weather && (
-                <div className="row">
-                  <CloudSun size={20} />
-                  {te
-                    ? MARKAPUR_MANDALS.find((m) => m.nameEn === weather.mandal)?.nameTe || "మార్కాపురం"
-                    : weather.mandal}{" "}
-                  · {Math.round(weather.temperature_c)}
-                  {te ? "° సె." : "°C"}{" "}
-                  <a href="https://open-meteo.com/" className="ml-auto text-xs">
-                    {te ? "ఓపెన్ మెటియో" : "Open-Meteo"}
-                  </a>
+                <div className="rn-weather-card">
+                  <div className="rn-weather-left">
+                    <span className="rn-weather-ic" aria-hidden>
+                      <CloudSun size={24} />
+                    </span>
+                    <div>
+                      <small>
+                        {te
+                          ? MARKAPUR_MANDALS.find((m) => m.nameEn === weather.mandal)?.nameTe || "మార్కాపురం"
+                          : weather.mandal}
+                      </small>
+                      <strong>
+                        {Math.round(weather.temperature_c)}
+                        {te ? "°సె." : "°C"}
+                      </strong>
+                    </div>
+                  </div>
+                  <div className="rn-weather-right">
+                    {typeof weather.wind_kmh === "number" && (
+                      <span>
+                        {te ? "గాలి" : "Wind"} {Math.round(weather.wind_kmh)} km/h
+                      </span>
+                    )}
+                    <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">
+                      {te ? "ఓపెన్ మెటియో" : "Open-Meteo"}
+                    </a>
+                  </div>
                 </div>
               )}
               {prices.map((p) => (
@@ -416,7 +449,58 @@ export function LocalDesk({
                 </p>
               </div>
             ))}
-            {cricket && <p className="row">{cricket}</p>}
+            {(liveLoading || matches.length > 0 || cricket) && (
+              <div className="rn-cricket-board" key={livePulse}>
+                <div className="rn-cric-head">
+                  <span className="rn-cric-badge">
+                    <i className={matches.some((m) => m.isLive) ? "live-dot" : "result-dot"} aria-hidden />
+                    {matches.some((m) => m.isLive)
+                      ? te ? "లైవ్ క్రికెట్" : "LIVE CRICKET"
+                      : te ? "క్రికెట్ స్కోర్" : "CRICKET"}
+                  </span>
+                  <button
+                    type="button"
+                    className="rn-cric-refresh"
+                    onClick={retry}
+                    aria-label={te ? "స్కోర్ రిఫ్రెష్" : "Refresh scores"}
+                  >
+                    <RefreshCw size={14} className={liveLoading ? "animate-spin" : ""} />
+                  </button>
+                </div>
+
+                {liveLoading && matches.length === 0 && !cricket ? (
+                  <div className="rn-cric-skel">
+                    <div />
+                    <div className="short" />
+                  </div>
+                ) : matches.length > 0 ? (
+                  <div className="rn-cric-list">
+                    {matches.slice(0, 3).map((m) => (
+                      <div key={m.id} className="rn-cric-match">
+                        <div className="rn-cric-top">
+                          <strong>{m.name}</strong>
+                          <span className={m.isLive ? "rn-cric-pill live" : "rn-cric-pill"}>
+                            {m.matchType || (m.isLive ? "LIVE" : "DONE")}
+                          </span>
+                        </div>
+                        {m.summary && (
+                          <div className="rn-cric-scores">
+                            {m.summary.split(" · ").map((part, idx) => (
+                              <span key={idx} className="rn-cric-inning">
+                                {part}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {m.status && <small className="rn-cric-status">{m.status}</small>}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="rn-cric-fallback">{cricket}</p>
+                )}
+              </div>
+            )}
             {stream && (
               <a className="row" href={stream} target="_blank" rel="noopener noreferrer">
                 {te && !isTelugu(cfg.live_stream_title) ? "ప్రత్యక్ష ప్రసారం" : cfg.live_stream_title}

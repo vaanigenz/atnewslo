@@ -29,6 +29,7 @@ export function HomeView({
   reels,
   fallbackPhotos,
   latestItems,
+  updatedAt = 0,
   apImg,
   tsImg,
   indiaImg,
@@ -46,6 +47,7 @@ export function HomeView({
   reels: VideoFeedItem[];
   fallbackPhotos: Article[];
   latestItems: Article[];
+  updatedAt?: number;
   apImg?: string;
   tsImg?: string;
   indiaImg?: string;
@@ -294,6 +296,15 @@ export function HomeView({
             <div className="rn-section-rule">
               <span>{t("LATEST STORIES", "తాజా వార్తలు")}</span>
             </div>
+            {updatedAt > 0 && (
+              <p className="rn-fresh-stamp">
+                <span className="rn-fresh-dot" aria-hidden />
+                {t(
+                  `Live updated ${new Date(updatedAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })} IST · Auto-refresh 5m`,
+                  `లైవ్ అప్‌డేట్ ${new Date(updatedAt).toLocaleTimeString("te-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })} · ప్రతి 5 ని.కు రిఫ్రెష్`,
+                )}
+              </p>
+            )}
             {latestItems.slice(0, 5).map((item) => (
               <button key={item.id} type="button" className="rn-recent-row" onClick={() => onOpenStory(item)}>
                 {!lite && item.imageUrl && item.sensitivityFlag === "normal" && (

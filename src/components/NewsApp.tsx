@@ -29,11 +29,12 @@ import { ReelsPlayer } from "./ReelsPlayer";
 import { ShareCardModal } from "./ShareCardCanvas";
 import { Dialog, Feedback, Story, type Action } from "./StoryTools";
 import { BrowserAlerts } from "./BrowserAlerts";
-import { labels, request, save, stored, summary, time, title, useFeed, type Edition } from "./reader-data";
+import { clearFrontCache, labels, request, save, stored, summary, time, title, useFeed, type Edition } from "./reader-data";
 import { MARKAPUR_MANDALS } from "@/lib/markapur-data";
 import { getSupabaseBrowser } from "@/lib/supabase";
 import { districtHeadline, teluguName } from "@/lib/telugu";
 import type { DistrictLink } from "@/lib/rss-parser";
+import type { LiveNewsArticle } from "@/lib/telugu-news";
 import type { VideoFeedItem } from "@/lib/video-feeds";
 import type { Article, Lang, PincodeEntry } from "@/lib/types";
 
@@ -64,12 +65,12 @@ export function NewsApp() {
   const [dark, setDark] = useState(false);
   const [mandal, locate] = useState("all");
   const [village, choose] = useState<PincodeEntry | undefined>();
-  const [page, navigate] = useState<Page>("all"); // Cold launch enters News reader first!
+  const [page, navigate] = useState<Page>("home"); // Cold launch lands cleanly on Home
   const [category, filter] = useState("");
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [unreadSnapshot, setUnreadSnapshot] = useState<Set<string> | null>(null);
   const [viralOnly, setViralOnly] = useState(false);
-  const [controls, setControls] = useState(true); // Show navigation on launch (matches 00:06.8); tap background for distraction-free mode
+  const [controls, setControls] = useState(true); // Show navigation when reader opens; tap background for distraction-free mode
   const [query, type] = useState("");
   const [term, submit] = useState("");
   const [slug, open] = useState("");
@@ -90,6 +91,8 @@ export function NewsApp() {
   const [checkedAt, setCheckedAt] = useState(0);
   const [liveVideos, setLiveVideos] = useState<VideoFeedItem[]>([]);
   const [videosLoading, setVideosLoading] = useState(false);
+  const [liveRss, setLiveRss] = useState<LiveNewsArticle[]>([]);
+  const [liveUpdatedAt, setLiveUpdatedAt] = useState(0);
   const [reelIndex, setReelIndex] = useState(0);
   const [deskTab, setDeskTab] = useState(0);
 
@@ -164,7 +167,7 @@ export function NewsApp() {
     } else if (reqPage && ["home", "post", "reels", "desk", "settings"].includes(reqPage)) {
       navigate(reqPage);
     } else {
-      navigate("all"); // Normal launch enters News reader first!
+      navigate("home"); // Default cold launch opens Home
     }
     start(true);
     const timer = window.setTimeout(() => setSplashDone(true), 420);
@@ -304,6 +307,32 @@ export function NewsApp() {
   const tsFeed = useFeed(ready && (home || panel === "categories") ? "edition=ts" : "", refresh, home, lang);
   const indiaFeed = useFeed(ready && (home || panel === "categories") ? "edition=india" : "", refresh, home, lang);
 
+  // Zero-delay live photo-rich Telugu RSS feed (60s server cache, 5-min client + focus refresh)
+  useEffect(() => {
+    if (!ready) return;
+    const c = new AbortController();
+    async function loadLiveRss() {
+      if (document.hidden || c.signal.aborted) return;
+      try {
+        const res = await request("/api/news?state=all&limit=24", undefined, c.signal);
+        if (!c.signal.aborted && Array.isArray(res?.articles)) {
+          setLiveRss(res.articles as LiveNewsArticle[]);
+          setLiveUpdatedAt(Date.now());
+        }
+      } catch {
+        // Keep previously loaded live stories on transient failure
+      }
+    }
+    void loadLiveRss();
+    const timer = window.setInterval(loadLiveRss, 300_000);
+    document.addEventListener("visibilitychange", loadLiveRss);
+    return () => {
+      c.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", loadLiveRss);
+    };
+  }, [ready, refresh]);
+
   // Live reels/videos synced on same 5-minute cadence (visibility-aware — fixes BUG-25!)
   useEffect(() => {
     if (!ready) return;
@@ -426,6 +455,58 @@ export function NewsApp() {
 
   const feed = useFeed(feedKey, refresh, false, lang);
 
+  const liveRssSlides: Article[] = useMemo(
+    () =>
+      liveRss
+        .filter((item) => Boolean(item.image && /^https:\/\//i.test(item.image)))
+        .map((item) => {
+          const isTs = item.state === "telangana";
+          const isAp = item.state === "andhra";
+          return {
+            id: "live-" + item.id,
+            slug: "press:" + item.url,
+            scope: "state" as const,
+            districtId: isTs ? "hyderabad" : "markapur",
+            stateId: isTs ? "ts" : "ap",
+            mandalId: null,
+            mandalNameEn: isTs ? "Telangana" : isAp ? "Andhra Pradesh" : "Telugu States",
+            mandalNameTe: isTs ? "తెలంగాణ" : isAp ? "ఆంధ్రప్రదేశ్" : "తెలుగు రాష్ట్రాలు",
+            category: "Civic",
+            titleEn: item.title,
+            titleTe: item.title,
+            summaryEn: item.summary,
+            summaryTe: item.summary,
+            sourceType: "partner_rss" as const,
+            sourceName: item.source,
+            sourceUrl: item.url,
+            imageUrl: item.image!,
+            authorId: "",
+            authorName: item.source,
+            authorRole: "partner",
+            authorVerified: false,
+            sensitivityFlag: "normal" as const,
+            status: "published" as const,
+            views: 0,
+            likes: 0,
+            shares: 0,
+            publishedAt: item.publishedAt,
+            publishedISO: item.publishedAt,
+          };
+        }),
+    [liveRss],
+  );
+
+  const mergedLatest: Article[] = useMemo(() => {
+    const seenUrls = new Set(latest.items.map((x) => x.sourceUrl).filter(Boolean));
+    const seenTitles = new Set(latest.items.map((x) => x.titleTe.trim().toLowerCase()));
+    const fresh = liveRssSlides.filter(
+      (x) => !seenUrls.has(x.sourceUrl) && !seenTitles.has(x.titleTe.trim().toLowerCase()),
+    );
+    return [...fresh, ...latest.items].sort(
+      (x, y) => Date.parse(y.publishedISO || "") - Date.parse(x.publishedISO || ""),
+    );
+  }, [latest.items, liveRssSlides]);
+
   const rows: Article[] = useMemo(() => {
     if (!feedKey) return [];
     let list: Article[] = [...feed.items];
@@ -436,6 +517,18 @@ export function NewsApp() {
         ...base,
         ...(!category || category === "press" ? pressSlides.filter((x) => !seenUrls.has(x.sourceUrl)) : []),
       ].sort((a, b) => Date.parse(b.publishedISO || "") - Date.parse(a.publishedISO || ""));
+    } else if (!category && !viralOnly && (page === "all" || page === "ap" || page === "ts")) {
+      const seenUrls = new Set(list.map((x) => x.sourceUrl).filter(Boolean));
+      const seenTitles = new Set(list.map((x) => x.titleTe.trim().toLowerCase()));
+      const matchingLive = liveRssSlides.filter((x) => {
+        if (seenUrls.has(x.sourceUrl) || seenTitles.has(x.titleTe.trim().toLowerCase())) return false;
+        if (page === "ap") return x.stateId === "ap";
+        if (page === "ts") return x.stateId === "ts";
+        return true;
+      });
+      list = [...matchingLive, ...list].sort(
+        (a, b) => Date.parse(b.publishedISO || "") - Date.parse(a.publishedISO || ""),
+      );
     }
     if (viralOnly && page === "all") {
       list.sort((a, b) => b.shares + b.likes - (a.shares + a.likes));
@@ -446,7 +539,7 @@ export function NewsApp() {
       return list.filter((x) => !snapshot.has(x.id));
     }
     return list;
-  }, [feedKey, feed.items, page, category, pressSlides, viralOnly, unreadOnly, unreadSnapshot, readIds]);
+  }, [feedKey, feed.items, page, category, pressSlides, liveRssSlides, viralOnly, unreadOnly, unreadSnapshot, readIds]);
 
   // Safe current index
   const index = position < rows.length ? position : 0;
@@ -512,18 +605,23 @@ export function NewsApp() {
   }, [a?.id, isReader, panel]);
 
   const realUnreadCount = useMemo(
-    () => latest.items.filter((x) => !readIds.includes(x.id)).length,
-    [latest.items, readIds],
+    () => mergedLatest.filter((x) => !readIds.includes(x.id)).length,
+    [mergedLatest, readIds],
   );
 
   // Real 6 primary Home covers in EXACT reference order:
   // 1. News | 2. Local (Markapuram) | 3. News Reels | 4. Telugu Calendar | 5. Viral | 6. Local Jobs
-  const topNewsImg = latest.items.find((x) => x.imageUrl && x.sensitivityFlag === "normal")?.imageUrl;
+  const topNewsImg = mergedLatest.find((x) => x.imageUrl && x.sensitivityFlag === "normal")?.imageUrl;
   const topLocalImg =
     localFeed.items.find((x) => x.imageUrl && x.sensitivityFlag === "normal")?.imageUrl ||
     pressSlides[0]?.imageUrl;
   const topReelImg = liveVideos[0]?.thumbnail || undefined;
-  const topViralImg = [...latest.items].sort((x, y) => y.shares + y.likes - (x.shares + x.likes))[0]?.imageUrl;
+  const topViralImg =
+    [...mergedLatest]
+      .sort((x, y) => y.shares + y.likes - (x.shares + x.likes))
+      .find((x) => x.imageUrl && x.sensitivityFlag === "normal" && x.imageUrl !== topNewsImg && x.imageUrl !== topLocalImg)
+      ?.imageUrl ||
+    mergedLatest.find((x) => x.imageUrl && x.sensitivityFlag === "normal" && x.imageUrl !== topNewsImg)?.imageUrl;
 
   const homeCovers: HomeCoverItem[] = [
     {
@@ -531,7 +629,7 @@ export function NewsApp() {
       num: 1,
       label: t("News", "న్యూస్"),
       caption: t("News", "న్యూస్"),
-      countLabel: latest.items.length ? `${latest.items.length}${latest.more ? "+" : ""}` : t("of 6", "6 లో"),
+      countLabel: mergedLatest.length ? `${mergedLatest.length}${latest.more ? "+" : ""}` : t("of 6", "6 లో"),
       cta: t("For latest news...", "న్యూస్ కొరకు..."),
       img: topNewsImg,
       onClick: () => go("all", { category: "", unread: false, viral: false }),
@@ -612,6 +710,7 @@ export function NewsApp() {
   }
 
   function update() {
+    clearFrontCache();
     setRefresh((n) => n + 1);
   }
 
@@ -642,8 +741,9 @@ export function NewsApp() {
             place={place}
             covers={homeCovers}
             reels={liveVideos}
-            fallbackPhotos={latest.items.filter((x) => Boolean(x.imageUrl) && x.sensitivityFlag === "normal")}
-            latestItems={latest.items}
+            fallbackPhotos={mergedLatest.filter((x) => Boolean(x.imageUrl) && x.sensitivityFlag === "normal")}
+            latestItems={mergedLatest}
+            updatedAt={liveUpdatedAt}
             apImg={apFeed.items[0]?.imageUrl}
             tsImg={tsFeed.items[0]?.imageUrl}
             indiaImg={indiaFeed.items[0]?.imageUrl}
@@ -831,7 +931,7 @@ export function NewsApp() {
 
             {newer > 0 && !controls && (
               <button type="button" className="rn-latest-chip" onClick={() => goToIndex(0)}>
-                {t("Latest stories", "తాజా వార్తలు")} ↑
+                {newer} {t("new stories", "కొత్త వార్తలు")} ↑
               </button>
             )}
 

@@ -216,7 +216,7 @@ test("video-feeds extracts YouTube IDs and builds privacy-safe embed URLs", () =
   const parsed = parseYouTubeFeedXml(xml, YOUTUBE_NEWS_CHANNELS[0], 5);
   assert.equal(parsed.length, 1);
   assert.equal(parsed[0].title, "AP & Telangana Breaking Bulletin");
-  assert.equal(parsed[0].channel, "ETV Andhra Pradesh");
+  assert.equal(parsed[0].channel, "TV9 Telugu");
   assert.equal(parsed[0].thumbnail, "https://i.ytimg.com/vi/abc123DEF45/hqdefault.jpg");
 });
 

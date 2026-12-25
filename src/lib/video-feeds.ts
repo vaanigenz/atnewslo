@@ -31,36 +31,79 @@ export interface VideoFeedItem {
 }
 
 /**
- * Default verified official Telugu news YouTube channels (used as safe fallback before migration 012 is run).
+ * Channels known to block third-party iframe embedding on YouTube (verified live against /embed/).
+ * Excluded server-side even if still enabled in Supabase `video_channels` so Reels never dead-end.
+ */
+export const BLOCKED_EMBED_CHANNEL_IDS = new Set<string>([
+  "UCJi8M0hRKjz8SLPvJKEVTOg", // ETV Andhra Pradesh
+  "UC6ickpgDIsltU_-8CbZaksQ", // ETV Telangana
+]);
+
+export function isEmbedBlockedChannel(channelId?: string | null, name?: string | null): boolean {
+  if (channelId && BLOCKED_EMBED_CHANNEL_IDS.has(channelId.trim())) return true;
+  if (name && /\betv\b/i.test(name)) return true;
+  return false;
+}
+
+/**
+ * Default verified embed-friendly official Telugu news YouTube channels.
  * Every video stays attributed to its original broadcaster via official YouTube embed + watch link.
+ * All listed channels verified `blocked=false` on youtube-nocookie.com/embed/ with production Referer.
  */
 export const YOUTUBE_NEWS_CHANNELS: YouTubeChannelDef[] = [
   {
-    channelId: "UCJi8M0hRKjz8SLPvJKEVTOg",
-    name: "ETV Andhra Pradesh",
-    nameTe: "ఈటీవీ ఆంధ్రప్రదేశ్",
+    channelId: "UCPXTXMecYqnRKNdqdVOGSFg",
+    name: "TV9 Telugu",
+    nameTe: "టీవీ9 తెలుగు",
     region: "ap",
     trustTier: "broadcaster",
     isEnabled: true,
     sortOrder: 1
   },
   {
-    channelId: "UC6ickpgDIsltU_-8CbZaksQ",
-    name: "ETV Telangana",
-    nameTe: "ఈటీవీ తెలంగాణ",
-    region: "ts",
+    channelId: "UCumtYpCY26F6Jr3satUgMvA",
+    name: "NTV Telugu",
+    nameTe: "ఎన్‌టీవీ తెలుగు",
+    region: "ap",
     trustTier: "broadcaster",
     isEnabled: true,
     sortOrder: 2
   },
   {
-    channelId: "UCPXTXMecYqnRKNdqdVOGSFg",
-    name: "TV9 Telugu",
-    nameTe: "టీవీ9 తెలుగు",
-    region: "india",
+    channelId: "UCDCMjD1XIAsCZsYHNMGVcog",
+    name: "V6 News Telugu",
+    nameTe: "వీ6 న్యూస్ తెలుగు",
+    region: "ts",
     trustTier: "broadcaster",
     isEnabled: true,
     sortOrder: 3
+  },
+  {
+    channelId: "UCfymZbh17_3T_UhgjkQ9fRQ",
+    name: "10TV News",
+    nameTe: "10టీవీ న్యూస్",
+    region: "ts",
+    trustTier: "broadcaster",
+    isEnabled: true,
+    sortOrder: 4
+  },
+  {
+    channelId: "UC_2irx_BQR7RsBKmUV9fePQ",
+    name: "ABN Telugu",
+    nameTe: "ఏబీఎన్ తెలుగు",
+    region: "india",
+    trustTier: "broadcaster",
+    isEnabled: true,
+    sortOrder: 5
+  },
+  {
+    channelId: "UCAR3h_9fLV82N2FH4cE4RKw",
+    name: "TV5 News",
+    nameTe: "టీవీ5 న్యూస్",
+    region: "ap",
+    trustTier: "broadcaster",
+    isEnabled: true,
+    sortOrder: 6
   }
 ];
 
