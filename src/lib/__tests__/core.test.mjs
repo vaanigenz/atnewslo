@@ -184,3 +184,38 @@ test("District photos use the matching publisher, title, hour and approved host"
  assert.deepEqual(attachPublisherPhotos([row],[block]),[row]);
  assert.equal(attachPublisherPhotos([{...row,outlet:"Other"}],[html])[0].imageUrl,undefined);
 });
+
+test("video-feeds extracts YouTube IDs and builds privacy-safe embed URLs", () => {
+  const { extractYouTubeId, toYouTubeEmbedUrl, parseYouTubeFeedXml, YOUTUBE_NEWS_CHANNELS } =
+    require("../../../.test-dist/video-feeds.js");
+
+  assert.equal(extractYouTubeId("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), "dQw4w9WgXcQ");
+  assert.equal(extractYouTubeId("https://youtu.be/dQw4w9WgXcQ"), "dQw4w9WgXcQ");
+  assert.equal(extractYouTubeId("https://www.youtube.com/shorts/dQw4w9WgXcQ"), "dQw4w9WgXcQ");
+  assert.equal(extractYouTubeId("https://example.com/clip.mp4"), null);
+
+  const embed = toYouTubeEmbedUrl("https://youtu.be/dQw4w9WgXcQ", true);
+  assert.ok(embed.startsWith("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?"));
+  assert.ok(embed.includes("autoplay=1"));
+  assert.equal(toYouTubeEmbedUrl("https://example.com/clip.mp4"), null);
+
+  const xml = `
+    <feed>
+      <entry>
+        <yt:videoId>abc123DEF45</yt:videoId>
+        <title><![CDATA[AP &amp; Telangana Breaking Bulletin]]></title>
+        <published>2026-12-25T10:00:00+00:00</published>
+      </entry>
+      <entry>
+        <yt:videoId>abc123DEF45</yt:videoId>
+        <title>Duplicate should be skipped</title>
+        <published>2026-12-25T10:01:00+00:00</published>
+      </entry>
+    </feed>
+  `;
+  const parsed = parseYouTubeFeedXml(xml, YOUTUBE_NEWS_CHANNELS[0], 5);
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].title, "AP & Telangana Breaking Bulletin");
+  assert.equal(parsed[0].channel, "ETV Andhra Pradesh");
+  assert.equal(parsed[0].thumbnail, "https://i.ytimg.com/vi/abc123DEF45/hqdefault.jpg");
+});

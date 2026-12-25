@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "tsc src/lib/telugu.ts src/lib/markapur-data.ts src/lib/rss-parser.ts src/lib/editorial-guards.ts --outDir .test-dist --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --skipLibCheck && node --test src/lib/__tests__/core.test.mjs",
+    "test": "tsc src/lib/telugu.ts src/lib/markapur-data.ts src/lib/rss-parser.ts src/lib/editorial-guards.ts src/lib/video-feeds.ts --outDir .test-dist --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --skipLibCheck && node --test src/lib/__tests__/core.test.mjs",
     "check": "npm run typecheck && npm test"
   },
   "dependencies": {

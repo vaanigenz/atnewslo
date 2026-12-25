@@ -14,6 +14,7 @@ import {
   EyeOff,
 } from "lucide-react";
 import type { Article, Lang } from "@/lib/types";
+import { toYouTubeEmbedUrl } from "@/lib/video-feeds";
 import { title, summary, time, request, stored, save } from "./reader-data";
 
 export type Action = "photo" | "read" | "share" | "report" | "comments";
@@ -42,7 +43,22 @@ export function Photo({
       </button>
     );
   if (bad) return null;
-  if (a.videoUrl && !small)
+  if (a.videoUrl && !small) {
+    const ytEmbed = toYouTubeEmbedUrl(a.videoUrl, false);
+    if (ytEmbed) {
+      return (
+        <div className="reader-photo">
+          <iframe
+            src={ytEmbed}
+            title={title(a, lang)}
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allowFullScreen
+            loading="lazy"
+            style={{ width: "100%", height: "100%", border: 0 }}
+          />
+        </div>
+      );
+    }
     return (
       <div className="reader-photo">
         <video
@@ -58,6 +74,7 @@ export function Photo({
         />
       </div>
     );
+  }
   if (!a.imageUrl) return null;
   return (
     <button
@@ -215,10 +232,18 @@ export function Dialog({
     </dialog>
   );
 }
-type Comment = { id: string; body: string; author_name: string; created_at: string };
+type Comment = {
+  id: string;
+  body: string;
+  author_name: string;
+  created_at: string;
+  parent_id?: string | null;
+  likes_count?: number;
+};
 export function Feedback({ a, lang, report }: { a: Article; lang: Lang; report: boolean }) {
   const [list, set] = useState<Comment[]>([]);
   const [body, change] = useState("");
+  const [replyTo, setReplyTo] = useState<Comment | null>(null);
   const [error, fail] = useState(false);
   const [busy, send] = useState(false);
   const [receipt, done] = useState("");
@@ -240,8 +265,27 @@ export function Feedback({ a, lang, report }: { a: Article; lang: Lang; report: 
         {te ? "ఫిర్యాదు అందింది" : "Report received"} · {receipt}
       </p>
     );
+  const topLevel = list.filter((c) => !c.parent_id);
+  const repliesByParent = new Map<string, Comment[]>();
+  for (const c of list) {
+    if (!c.parent_id) continue;
+    const arr = repliesByParent.get(c.parent_id) || [];
+    arr.push(c);
+    repliesByParent.set(c.parent_id, arr);
+  }
   return (
     <>
+      {!report && replyTo && (
+        <div className="reply-banner">
+          <small>
+            {te ? "సమాధానం:" : "Replying to"}{" "}
+            <b>{te && replyTo.author_name === "Reader" ? "పాఠకుడు" : replyTo.author_name}</b>
+          </small>
+          <button type="button" onClick={() => setReplyTo(null)}>
+            <X size={14} />
+          </button>
+        </div>
+      )}
       <form
         className="feedback"
         onSubmit={async (e) => {
@@ -251,12 +295,18 @@ export function Feedback({ a, lang, report }: { a: Article; lang: Lang; report: 
           try {
             const r = await request(report ? "/api/reports" : "/api/comments", {
               articleId: a.id,
-              ...(report ? { reason: body.trim() } : { body: body.trim() }),
+              ...(report
+                ? { reason: body.trim() }
+                : {
+                    body: body.trim(),
+                    ...(replyTo ? { parentId: replyTo.id } : {})
+                  }),
             });
             if (report) done(r.id);
             else {
               set((old) => [r.item, ...old]);
               change("");
+              setReplyTo(null);
             }
           } catch {
             fail(true);
@@ -277,9 +327,13 @@ export function Feedback({ a, lang, report }: { a: Article; lang: Lang; report: 
               ? te
                 ? "ఏమి తప్పుగా ఉంది?"
                 : "What needs correcting?"
-              : te
-                ? "మీ అభిప్రాయం"
-                : "Write a comment"
+              : replyTo
+                ? te
+                  ? "మీ సమాధానం రాయండి"
+                  : "Write a reply"
+                : te
+                  ? "మీ అభిప్రాయం"
+                  : "Write a comment"
           }
         />
         <button className="gold" disabled={busy || body.trim().length < (report ? 3 : 1)}>
@@ -301,15 +355,36 @@ export function Feedback({ a, lang, report }: { a: Article; lang: Lang; report: 
           )}
         </p>
       )}
-      {list.map((c) => (
-        <div className="listing" key={c.id}>
-          <small>
-            {te && c.author_name === "Reader" ? "పాఠకుడు" : c.author_name} ·{" "}
-            {new Date(c.created_at).toLocaleDateString(te ? "te-IN" : "en-IN")}
-          </small>
-          <p>{c.body}</p>
-        </div>
-      ))}
+      {topLevel.map((c) => {
+        const replies = repliesByParent.get(c.id) || [];
+        return (
+          <div className="listing" key={c.id}>
+            <small>
+              {te && c.author_name === "Reader" ? "పాఠకుడు" : c.author_name} ·{" "}
+              {new Date(c.created_at).toLocaleDateString(te ? "te-IN" : "en-IN")}
+            </small>
+            <p>{c.body}</p>
+            {!report && (
+              <button type="button" className="reply-btn" onClick={() => setReplyTo(c)}>
+                {te ? "సమాధానం" : "Reply"}
+              </button>
+            )}
+            {replies.length > 0 && (
+              <div className="reply-thread">
+                {replies.map((r) => (
+                  <div className="reply-item" key={r.id}>
+                    <small>
+                      {te && r.author_name === "Reader" ? "పాఠకుడు" : r.author_name} ·{" "}
+                      {new Date(r.created_at).toLocaleDateString(te ? "te-IN" : "en-IN")}
+                    </small>
+                    <p>{r.body}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
     </>
   );
 }

@@ -25,6 +25,7 @@ import {
   BookOpen,
   WifiOff,
   ArrowRight,
+  Play,
   X,
 } from "lucide-react";
 import { BrandLogo } from "./Brand";
@@ -51,6 +52,7 @@ import { MARKAPUR_MANDALS } from "@/lib/markapur-data";
 import { getSupabaseBrowser } from "@/lib/supabase";
 import { districtHeadline, teluguName, newsTopics } from "@/lib/telugu";
 import type { DistrictLink } from "@/lib/rss-parser";
+import type { VideoFeedItem } from "@/lib/video-feeds";
 import type { Article, Lang, PincodeEntry } from "@/lib/types";
 
 const icons = { local: MapPin, ap: MapIcon, ts: Landmark, india: Compass };
@@ -246,9 +248,25 @@ export function NewsApp() {
       ? []
       : latest.items.filter((x) => x.imageUrl && x.sensitivityFlag === "normal").slice(0, 6);
   const [press, setPress] = useState<DistrictLink[]>([]);
+  const [liveVideos, setLiveVideos] = useState<VideoFeedItem[]>([]);
+  const [activeVideoIdx, setActiveVideoIdx] = useState<number | null>(null);
+  const activeVideo =
+    activeVideoIdx !== null && liveVideos[activeVideoIdx] ? liveVideos[activeVideoIdx] : null;
   const [checking, checkingPress] = useState(true);
   const [checkedAt, checked] = useState(0);
   const [pressError, failPress] = useState(false);
+  useEffect(() => {
+    if (!ready || !home) return;
+    const controller = new AbortController();
+    request("/api/videos?limit=12", undefined, controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted && Array.isArray(res?.items)) {
+          setLiveVideos(res.items as VideoFeedItem[]);
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [ready, home, refresh]);
   useEffect(() => {
     if (!ready || (!home && page !== "local")) return;
     const controller = new AbortController();
@@ -662,6 +680,10 @@ export function NewsApp() {
               {label("video")}
               <Clapperboard size={18} />
             </button>
+            <a href="/advertise" className="row">
+              {t("Advertise locally", "స్థానిక ప్రకటన ఇవ్వండి")}
+              <ChevronRight size={17} />
+            </a>
             <a href="/admin" className="row">
               {t("Newsroom", "న్యూస్‌రూమ్")}
               <ChevronRight size={17} />
@@ -771,30 +793,55 @@ export function NewsApp() {
               <ArrowUpRight size={18} />
             </button>
           )}
-          {!!gallery.length && (
+          {liveVideos.length > 0 ? (
             <>
-              <h2>
-                {clips.items.length
-                  ? t("News reels", "వార్తల వీడియోలు")
-                  : t("Photo stories", "చిత్ర వార్తలు")}
-              </h2>
+              <h2>{t("News videos", "వార్తల వీడియోలు")}</h2>
               <div className="clip-row no-scrollbar">
-                {gallery.map((item) => (
-                  <button key={item.id} onClick={() => openStory(item)}>
-                    {item.imageUrl && !lite && item.sensitivityFlag === "normal" && (
+                {liveVideos.map((vid, idx) => (
+                  <button key={vid.id} onClick={() => setActiveVideoIdx(idx)}>
+                    {!lite && (
                       <img
-                        src={item.imageUrl}
+                        src={vid.thumbnail}
                         alt=""
                         loading="lazy"
                         onError={(e) => (e.currentTarget.hidden = true)}
                       />
                     )}
-                    {item.videoUrl ? <Clapperboard /> : <ArrowUpRight />}
-                    <strong>{title(item, lang)}</strong>
+                    <span className="clip-meta">
+                      <Play size={14} fill="currentColor" />
+                      <small>{te ? vid.channelTe : vid.channel}</small>
+                    </span>
+                    <strong>{vid.title}</strong>
                   </button>
                 ))}
               </div>
             </>
+          ) : (
+            !!gallery.length && (
+              <>
+                <h2>
+                  {clips.items.length
+                    ? t("News reels", "వార్తల వీడియోలు")
+                    : t("Photo stories", "చిత్ర వార్తలు")}
+                </h2>
+                <div className="clip-row no-scrollbar">
+                  {gallery.map((item) => (
+                    <button key={item.id} onClick={() => openStory(item)}>
+                      {item.imageUrl && !lite && item.sensitivityFlag === "normal" && (
+                        <img
+                          src={item.imageUrl}
+                          alt=""
+                          loading="lazy"
+                          onError={(e) => (e.currentTarget.hidden = true)}
+                        />
+                      )}
+                      {item.videoUrl ? <Clapperboard /> : <ArrowUpRight />}
+                      <strong>{title(item, lang)}</strong>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )
           )}
           {latest.items.some((item) => !gallery.includes(item)) && <h2>{label("all")}</h2>}
           {latest.items
@@ -1176,6 +1223,42 @@ export function NewsApp() {
             ) : (
               <p>{te ? teluguName(a.sourceName) : a.sourceName}</p>
             )}
+          </div>
+        </Dialog>
+      )}
+      {activeVideo && activeVideoIdx !== null && (
+        <Dialog
+          label={te ? activeVideo.channelTe : activeVideo.channel}
+          close={() => setActiveVideoIdx(null)}
+        >
+          <div className="video-player">
+            <iframe
+              key={activeVideo.id}
+              src={`${activeVideo.embedUrl}&autoplay=1`}
+              title={activeVideo.title}
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allowFullScreen
+            />
+          </div>
+          <p className="video-title">{activeVideo.title}</p>
+          <div className="video-controls">
+            <button
+              disabled={activeVideoIdx <= 0}
+              onClick={() => setActiveVideoIdx((i) => (i !== null && i > 0 ? i - 1 : i))}
+            >
+              ← {t("Previous", "మునుపటి")}
+            </button>
+            <a href={activeVideo.watchUrl} target="_blank" rel="noopener noreferrer">
+              {t("Watch on YouTube", "యూట్యూబ్‌లో చూడండి")} <ArrowUpRight size={14} />
+            </a>
+            <button
+              disabled={activeVideoIdx >= liveVideos.length - 1}
+              onClick={() =>
+                setActiveVideoIdx((i) => (i !== null && i < liveVideos.length - 1 ? i + 1 : i))
+              }
+            >
+              {t("Next", "తదుపరి")} →
+            </button>
           </div>
         </Dialog>
       )}
