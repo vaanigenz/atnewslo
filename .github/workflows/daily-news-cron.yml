@@ -18,16 +18,21 @@ jobs:
   ping-ingest:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    env:
+      APP_URL: ${{ secrets.ATNEWSLO_APP_URL }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
     steps:
-      - name: Call AT@NewsLo Cron Endpoint
-        env:
-          APP_URL: ${{ secrets.ATNEWSLO_APP_URL }}
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      - name: Check configuration
+        id: config
         run: |
           if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
             echo "Add ATNEWSLO_APP_URL and CRON_SECRET in GitHub Repo Secrets to enable live cron."
             exit 1
           fi
+      - name: Import news
+        run: |
           curl --max-time 85 --connect-timeout 10 -fsS -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/ingest-news"
-          echo
-          curl --max-time 85 --connect-timeout 10 -fsS -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/backfill-telugu" || true
+      - name: Translate missing Telugu stories
+        if: ${{ !cancelled() && steps.config.outcome == 'success' }}
+        run: |
+          curl --max-time 85 --connect-timeout 10 --fail-with-body -sS -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/backfill-telugu"
