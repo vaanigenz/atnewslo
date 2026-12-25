@@ -1,0 +1,18 @@
+{
+  "appId": "in.atnewslo.app",
+  "appName": "AT@NewsLo",
+  "webDir": "www",
+  "server": {
+    "url": "https://atnewslo.vercel.app",
+    "cleartext": false,
+    "errorPath": "index.html"
+  },
+  "android": {
+    "backgroundColor": "#062356",
+    "allowMixedContent": false
+  },
+  "ios": {
+    "backgroundColor": "#062356",
+    "contentInset": "automatic"
+  }
+}

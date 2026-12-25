@@ -4,7 +4,8 @@ import "./reader.css";
 
 export const metadata: Metadata = {
   title: "AT@NewsLo — Andhra & Telangana · No Spin. Real Truth.",
-  description: "Verified 60-word hyperlocal news for Markapur District, Andhra Pradesh & Telangana. Zero clickbait, 3-level editor verification.",
+  description: "మార్కాపురం, ఆంధ్రప్రదేశ్, తెలంగాణ, జాతీయ వార్తలు",
+  icons: { apple: "/brand/apple-touch-icon.png" },
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
