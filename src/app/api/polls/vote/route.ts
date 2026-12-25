@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
     const { pollId, optionId } = VoteSchema.parse(await req.json());
     const admin = getSupabaseAdmin();
     if (!admin || pollId.length !== 36) {
-      return NextResponse.json({ ok: true, storedInDb: false });
+      return NextResponse.json({ok:false,error:"Could not save."},{status:503});
     }
 
     const { data, error } = await admin.rpc("vote_poll", {
@@ -24,7 +24,7 @@ export async function POST(req: NextRequest) {
       p_option_id: optionId
     });
     if (error) {
-      return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+      return NextResponse.json({ ok: false, error: "Request failed" }, { status: 400 });
     }
     return NextResponse.json({ ok: true, storedInDb: true, options: data || null });
   } catch (err) {

@@ -8,7 +8,6 @@
     "cleartext": false,
     "allowNavigation": [
       "atnewslo.vercel.app",
-      "*.vercel.app",
       "nmnybpwgwkhdtoolmuxc.supabase.co",
       "wa.me",
       "*.youtube.com"

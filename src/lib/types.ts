@@ -33,6 +33,7 @@ export interface Mandal {
 }
 
 export interface PincodeEntry {
+  placeId?:string;
   pincode: string;
   villageEn: string;
   villageTe: string;
@@ -45,6 +46,10 @@ export interface PincodeEntry {
 export interface Article {
   id: string;
   shortCode?: string;
+  stateId?: string | null;
+  publishedISO?: string;
+  reviewNote?: string;
+  revision?:string;
   slug: string;
   scope: Scope;
   districtId: string;

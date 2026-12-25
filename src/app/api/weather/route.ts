@@ -11,19 +11,17 @@ export async function GET(req: NextRequest) {
     const res = await fetch(url, { next: { revalidate: 3600 } });
     if (!res.ok) throw new Error("Weather upstream failed");
     const data = await res.json();
+    if (!Number.isFinite(data?.current?.temperature_2m)) throw new Error();
     return NextResponse.json(
       {
         mandal: mandal.nameEn,
-        temperature_c: data?.current?.temperature_2m ?? 28,
-        wind_kmh: data?.current?.wind_speed_10m ?? 12,
+        temperature_c: data?.current?.temperature_2m,
+        wind_kmh: data?.current?.wind_speed_10m ?? null,
         source: "Open-Meteo (use IMD public bulletins or commercial license for ad-monetized scale)"
       },
       { headers: { "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=600" } }
     );
   } catch {
-    return NextResponse.json(
-      { mandal: mandal.nameEn, temperature_c: 28, wind_kmh: 12, cached_fallback: true },
-      { headers: { "Cache-Control": "public, s-maxage=600" } }
-    );
+    return NextResponse.json({ok:false,error:"Weather unavailable"},{status:503});
   }
 }

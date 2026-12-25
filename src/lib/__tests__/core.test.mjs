@@ -123,3 +123,18 @@ test("canTransitionStatus blocks sensitive_blur and health_medical bypasses", ()
   assert.equal(canTransitionStatus("l2_verified", "published", "sensitive_blur").allowed, true);
   assert.equal(canTransitionStatus("submitted", "rejected", "crime_legal").allowed, true);
 });
+
+test("Regional feeds retain their state and national feeds remain separate",()=>{
+ const {PUBLIC_FEEDS}=require("../../../.test-dist/rss-parser.js");
+ for(const feed of PUBLIC_FEEDS){
+  const [a]=parseRssItems("<rss><item><title>Weekly education bulletin</title></item></rss>",feed);
+  assert.equal(a.scope,feed.scope);
+  assert.equal(a.stateId,feed.scope==="state"?(/Telangana|Hyderabad/.test(feed.sourceName)?"ts":"ap"):undefined);
+ }
+});
+test("Editorial stages cannot jump, reopen a withdrawn story or skip L1",()=>{
+ assert.equal(canTransitionStatus("submitted","l2_verified","normal").allowed,false);
+ assert.equal(canTransitionStatus("submitted","published","normal").allowed,false);
+ assert.equal(canTransitionStatus("taken_down","published","normal").allowed,false);
+ assert.equal(canTransitionStatus("published","taken_down","normal").allowed,true);
+});

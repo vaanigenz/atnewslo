@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
     const { bannerId, kind } = MetricSchema.parse(await req.json());
     const admin = getSupabaseAdmin();
     if (!admin || bannerId.length !== 36) {
-      return NextResponse.json({ ok: true, storedInDb: false });
+      return NextResponse.json({ok:false,error:"Could not save."},{status:503});
     }
 
     const { data, error } = await admin.rpc("increment_banner_metric", {
@@ -24,7 +24,7 @@ export async function POST(req: NextRequest) {
       p_kind: kind
     });
     if (error) {
-      return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+      return NextResponse.json({ ok: false, error: "Request failed" }, { status: 400 });
     }
     const row = Array.isArray(data) ? data[0] : data;
     return NextResponse.json({ ok: true, storedInDb: true, metrics: row || null });

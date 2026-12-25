@@ -3,12 +3,7 @@ import { getSupabaseAdmin } from "@/lib/supabase";
 import { generateBilingualNewsDraft } from "@/lib/gemini";
 import { checkRateLimit, getClientIp, rateLimitResponse, requireEditorOrAdmin } from "@/lib/security";
 import { DEFAULT_DISTRICT_ID, DEFAULT_STATE_ID } from "@/lib/editorial-guards";
-import {
-  normalizeHeadlineKey,
-  parseRssItems,
-  PUBLIC_FEEDS,
-  type ParsedRssItem
-} from "@/lib/rss-parser";
+import { normalizeHeadlineKey, parseRssItems, PUBLIC_FEEDS, type ParsedRssItem } from "@/lib/rss-parser";
 
 function makeShortCode(): string {
   const chars = "abcdefghijkmnpqrstuvwxyz23456789";
@@ -59,39 +54,49 @@ export async function GET(req: NextRequest) {
   }
 
   const sourceErrors: string[] = [];
-  const fetched: ParsedRssItem[] = [];
 
-  for (const feed of PUBLIC_FEEDS) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
-    try {
-      const res = await fetch(feed.url, {
-        headers: {
-          "User-Agent": "ATNewsLo-Newsroom/1.0 (+https://atnewslo.vercel.app)",
-          Accept: "application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8"
-        },
-        signal: controller.signal
-      });
-      if (!res.ok) {
-        sourceErrors.push(`${feed.sourceName}: HTTP ${res.status}`);
-        continue;
+  const batches = await Promise.all(
+    PUBLIC_FEEDS.map(async (feed) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      try {
+        const res = await fetch(feed.url, {
+          headers: {
+            "User-Agent": "ATNewsLo-Newsroom/1.0 (+https://atnewslo.vercel.app)",
+            Accept: "application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8",
+          },
+          signal: controller.signal,
+        });
+        if (!res.ok) {
+          sourceErrors.push(`${feed.sourceName}: HTTP ${res.status}`);
+          return [];
+        }
+        const xml = await res.text();
+        return parseRssItems(xml, feed, 10);
+      } catch {
+        sourceErrors.push(`${feed.sourceName}: fetch failed`);
+      } finally {
+        clearTimeout(timer);
       }
-      const xml = await res.text();
-      fetched.push(...parseRssItems(xml, feed, 10));
-    } catch {
-      sourceErrors.push(`${feed.sourceName}: fetch failed`);
-    } finally {
-      clearTimeout(timer);
-    }
-  }
+    }),
+  );
+  // Interleave sources so the insert budget cannot be consumed by one state.
+  const fetched: ParsedRssItem[] = [];
+  for (let i = 0; i < 10; i++) for (const batch of batches) if (batch?.[i]) fetched.push(batch[i]);
+  if (!fetched.length)
+    return NextResponse.json(
+      { ok: false, error: "No source stories available", sourceErrors },
+      { status: 503 },
+    );
 
   // Load recent headline keys once for idempotent deduplication across reruns
-  const { data: recentRows } = await admin
+  const { data: recentRows, error: readError } = await admin
     .from("articles")
     .select("source_url,title_en,title_te")
     .order("created_at", { ascending: false })
     .limit(400);
 
+  if (readError) return NextResponse.json({ ok: false, error: "Cannot check duplicates." }, { status: 503 });
   const existingUrls = new Set<string>();
   const existingTitles = new Set<string>();
   for (const row of recentRows || []) {
@@ -104,6 +109,7 @@ export async function GET(req: NextRequest) {
   let autoPublished = 0;
   let queuedForReview = 0;
   let skipped = 0;
+  let failed = 0;
   let withPhoto = 0;
   let aiDrafted = 0;
   const MAX_PER_RUN = 60;
@@ -112,7 +118,7 @@ export async function GET(req: NextRequest) {
   const startedAt = Date.now();
 
   for (const item of fetched) {
-    if (inserted >= MAX_PER_RUN) break;
+    if (inserted >= MAX_PER_RUN || Date.now() - startedAt > 45000) break;
     const titleKey = normalizeHeadlineKey(item.title);
     if ((item.link && existingUrls.has(item.link)) || (titleKey && existingTitles.has(titleKey))) {
       skipped++;
@@ -124,7 +130,7 @@ export async function GET(req: NextRequest) {
     let summaryEn = item.description.slice(0, 480);
     let summaryTe = item.description.slice(0, 480);
     let category = item.category;
-    let scope = item.scope;
+    const scope = item.scope;
     let mandalId: string | null = item.mandalId;
     let sensitivityFlag = "normal";
 
@@ -136,18 +142,15 @@ export async function GET(req: NextRequest) {
       Date.now() - startedAt < GEMINI_BUDGET_MS
     ) {
       try {
-        const draft = await generateBilingualNewsDraft(
-          `${item.title}\n${item.description}`,
-          item.sourceName
-        );
+        const draft = await generateBilingualNewsDraft(`${item.title}\n${item.description}`, item.sourceName);
         aiDrafted++;
         titleEn = draft.title_en;
         titleTe = draft.title_te;
         summaryEn = draft.summary_en;
         summaryTe = draft.summary_te;
         category = draft.category as ParsedRssItem["category"];
-        scope = draft.scope;
-        mandalId = draft.mandal_id || item.mandalId;
+        // Keep source geography authoritative. AI cannot move an article into another edition.
+        if (scope === "local") mandalId = item.mandalId || draft.mandal_id;
         sensitivityFlag = draft.sensitivity_flag;
       } catch {
         // Keep raw feed text if Gemini rate-limits or errors
@@ -155,6 +158,7 @@ export async function GET(req: NextRequest) {
     }
 
     const shouldAutoPublish =
+      process.env.REVIEW_ALL_IMPORTS !== "true" &&
       scope !== "local" &&
       sensitivityFlag === "normal" &&
       (item.sourceType === "official_govt" || item.sourceType === "partner_rss");
@@ -164,7 +168,7 @@ export async function GET(req: NextRequest) {
       slug: makeSlug(titleEn),
       short_code: makeShortCode(),
       scope,
-      state_id: scope === "local" || scope === "state" ? DEFAULT_STATE_ID : null,
+      state_id: scope === "local" ? DEFAULT_STATE_ID : scope === "state" ? item.stateId : null,
       district_id: scope === "local" ? DEFAULT_DISTRICT_ID : null,
       mandal_id: scope === "local" ? mandalId : null,
       category,
@@ -181,11 +185,11 @@ export async function GET(req: NextRequest) {
       sensitivity_flag: sensitivityFlag,
       status: shouldAutoPublish ? "published" : "submitted",
       published_at: shouldAutoPublish ? nowIso : null,
-      l3_published_at: shouldAutoPublish ? nowIso : null
+      l3_published_at: shouldAutoPublish ? nowIso : null,
     });
 
     if (error) {
-      skipped++;
+      failed++;
     } else {
       inserted++;
       if (shouldAutoPublish) autoPublished++;
@@ -196,17 +200,21 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  return NextResponse.json({
-    ok: true,
-    timestamp: new Date().toISOString(),
-    fetched: fetched.length,
-    inserted,
-    autoPublished,
-    queuedForReview,
-    aiDrafted,
-    withPhoto,
-    skipped,
-    sourceErrors,
-    note: "Non-local normal wire items auto-publish; all Markapur local and sensitive items wait in /admin."
-  });
+  return NextResponse.json(
+    {
+      ok: failed === 0,
+      failed,
+      timestamp: new Date().toISOString(),
+      fetched: fetched.length,
+      inserted,
+      autoPublished,
+      queuedForReview,
+      aiDrafted,
+      withPhoto,
+      skipped,
+      sourceErrors,
+      note: "Local and sensitive items await review.",
+    },
+    { status: failed ? 503 : 200 },
+  );
 }

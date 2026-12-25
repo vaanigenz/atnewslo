@@ -19,7 +19,7 @@ export default function LoginPage() {
     if (!email.trim() || !password) return;
     const sb = getSupabaseBrowser();
     if (!sb) {
-      setStatusMsg("Configure Supabase env variables to sign in.");
+      setStatusMsg("Sign-in unavailable. Please try again later.");
       return;
     }
     setLoading(true);
@@ -41,7 +41,7 @@ export default function LoginPage() {
     if (!email.trim()) return;
     const sb = getSupabaseBrowser();
     if (!sb) {
-      setStatusMsg("Configure Supabase env variables to send real sign-in links.");
+      setStatusMsg("Sign-in unavailable. Please try again later.");
       return;
     }
     setLoading(true);
@@ -57,7 +57,7 @@ export default function LoginPage() {
   const handleGoogle = async () => {
     const sb = getSupabaseBrowser();
     if (!sb) {
-      setStatusMsg("Enable Google provider in Supabase Auth settings first.");
+      setStatusMsg("Google sign-in is unavailable.");
       return;
     }
     const { error } = await sb.auth.signInWithOAuth({

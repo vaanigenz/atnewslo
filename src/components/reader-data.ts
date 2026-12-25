@@ -1,0 +1,154 @@
+import { useEffect, useState, useRef } from "react";
+import type { Article, Lang } from "@/lib/types";
+
+export const regions = ["local", "ap", "ts", "india"] as const;
+export type Region = (typeof regions)[number];
+export type Edition = Region | "all" | "breaking" | "video" | "saved" | "search" | "story";
+export const labels: Record<Edition, [string, string]> = {
+  local: ["Markapur", "మార్కాపురం"],
+  ap: ["Andhra Pradesh", "ఆంధ్రప్రదేశ్"],
+  ts: ["Telangana", "తెలంగాణ"],
+  india: ["India", "జాతీయం"],
+  all: ["Latest", "తాజా వార్తలు"],
+  breaking: ["Breaking", "బ్రేకింగ్"],
+  video: ["Videos", "వీడియోలు"],
+  saved: ["Saved", "సేవ్ చేసినవి"],
+  search: ["Search", "శోధన"],
+  story: ["Story", "వార్త"],
+};
+export function title(a: Article, l: Lang) {
+  return l === "te" ? a.titleTe || a.titleEn : a.titleEn;
+}
+export function summary(a: Article, l: Lang) {
+  return l === "te" ? a.summaryTe || a.summaryEn : a.summaryEn;
+}
+export function time(a: Article, l: Lang) {
+  if (!a.publishedISO) return a.publishedAt;
+  const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(a.publishedISO)) / 60000));
+  if (minutes < 1) return l === "te" ? "ఇప్పుడే" : "Just now";
+  if (minutes < 60) return minutes + (l === "te" ? " ని. క్రితం" : "m ago");
+  if (minutes < 1440) return Math.floor(minutes / 60) + (l === "te" ? " గం. క్రితం" : "h ago");
+  return new Date(a.publishedISO).toLocaleDateString(l === "te" ? "te-IN" : "en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+export function stored<T>(key: string, initial: T): T {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? "null") ?? initial;
+  } catch {
+    return initial;
+  }
+}
+export function save(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+export async function request(url: string, body?: unknown, signal?: AbortSignal) {
+  const response = await fetch(url, {
+    cache: "no-store",
+    signal,
+    ...(body
+      ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
+      : {}),
+  });
+  if (!response.ok) throw Error("Service unavailable");
+  const data = await response.json();
+  if (data.ok === false || data.storedInDb === false) throw Error("Request failed");
+  return data;
+}
+
+type Feed = {
+  key: string;
+  items: Article[];
+  error: boolean;
+  loading: boolean;
+  more: boolean;
+  offset: number;
+  updated: number;
+};
+const blank: Feed = { key: "", items: [], error: false, loading: true, more: false, offset: 0, updated: 0 };
+
+export function useFeed(key: string, refresh: number, poll: boolean) {
+  const batch = poll ? (key === "edition=breaking" ? 2 : 8) : 24;
+  const [feed, set] = useState<Feed>(blank);
+  const [next, more] = useState(0);
+  const latest = useRef(feed);
+  latest.current = feed;
+  const last = useRef({ key, refresh, next });
+  useEffect(() => {
+    if (!key) return;
+    const append = last.current.key === key && last.current.refresh === refresh && last.current.next !== next;
+    last.current = { key, refresh, next };
+    const controller = new AbortController();
+    let busy = false;
+    async function run(add: boolean, background = false) {
+      if (busy || controller.signal.aborted) return;
+      busy = true;
+      const old = latest.current.key === key ? latest.current : blank;
+      const offset = add ? old.offset : 0;
+      if (!background) set({ ...old, key, loading: true, error: false });
+      const cacheKey = "reader.v3." + key;
+      const cacheable = key.startsWith("edition=") && !key.includes("q=");
+      try {
+        const saved = key.startsWith("ids=") ? key.slice(4).split(",") : null;
+        const part = saved ? saved.slice(offset, offset + batch) : null;
+        const params = part
+          ? "ids=" + part.join(",") + "&limit=" + batch
+          : key + "&limit=" + batch + "&offset=" + offset;
+        const data = await request("/api/articles?" + params, undefined, controller.signal);
+        if (controller.signal.aborted) return;
+        const rows: Article[] = data.items;
+        if (part) rows.sort((a, b) => part.indexOf(a.id) - part.indexOf(b.id));
+        const items = Array.from(
+          new Map([...(add ? old.items : []), ...rows].map((a) => [a.id, a])).values(),
+        );
+        const updated = Date.now();
+        if (!add && cacheable)
+          save(cacheKey, { items: rows.filter((a) => a.sensitivityFlag === "normal"), updated });
+        set({
+          key,
+          items,
+          loading: false,
+          more: saved ? offset + batch < saved.length : rows.length === batch,
+          offset: offset + (part?.length || rows.length),
+          error: false,
+          updated,
+        });
+      } catch {
+        if (controller.signal.aborted) return;
+        const cached = cacheable ? stored(cacheKey, { items: [] as Article[], updated: 0 }) : null;
+        const fallback = cached && Date.now() - cached.updated < 86400000 ? cached : null;
+        set({
+          ...old,
+          key,
+          items: old.items.length ? old.items : fallback?.items || [],
+          updated: old.updated || fallback?.updated || 0,
+          loading: false,
+          error: true,
+        });
+      } finally {
+        busy = false;
+      }
+    }
+    void run(append);
+    const check = () => {
+      if (!document.hidden) void run(false, true);
+    };
+    const timer = poll ? setInterval(check, 60000) : undefined;
+    if (poll) document.addEventListener("visibilitychange", check);
+    window.addEventListener("online", check);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("online", check);
+    };
+  }, [key, refresh, next, poll, batch]);
+  return { ...(key === feed.key ? feed : blank), loadMore: () => more((v) => v + 1) };
+}

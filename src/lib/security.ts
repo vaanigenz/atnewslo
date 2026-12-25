@@ -23,7 +23,7 @@ export function getClientIp(req: NextRequest): string {
 export function checkRateLimit(
   key: string,
   maxRequests: number,
-  windowMs: number
+  windowMs: number,
 ): { allowed: boolean; retryAfterSec: number } {
   const now = Date.now();
   if (now - lastPrune > 60_000) {
@@ -50,7 +50,7 @@ export function checkRateLimit(
 export function rateLimitResponse(retryAfterSec: number) {
   return NextResponse.json(
     { ok: false, error: `Too many requests. Try again in ${retryAfterSec}s.` },
-    { status: 429, headers: { "Retry-After": String(retryAfterSec) } }
+    { status: 429, headers: { "Retry-After": String(retryAfterSec) } },
   );
 }
 
@@ -92,70 +92,24 @@ export async function getAuthenticatedUser(req: NextRequest): Promise<AuthContex
       email: userRes.user.email || null,
       role: profile?.role || "reader",
       kycStatus: profile?.kyc_status || "none",
-      fullName: profile?.full_name || null
+      fullName: profile?.full_name || null,
     };
   } catch {
     return null;
   }
 }
 
-/**
- * Verifies editor/admin authorization for sensitive write routes.
- * - Accepts Bearer CRON_SECRET for automation.
- * - Accepts Bearer Supabase user JWT whose profiles.role is an editorial/admin role.
- * - Strict enforcement toggled by ENFORCE_ADMIN_AUTH=true (default documented true in .env.example).
- */
-export async function requireEditorOrAdmin(req: NextRequest): Promise<NextResponse | null> {
-  const token = getBearerToken(req);
-
-  if (token && process.env.CRON_SECRET && token === process.env.CRON_SECRET) {
-    return null;
-  }
-
-  if (token) {
-    const user = await getAuthenticatedUser(req);
-    if (user) {
-      if (isAuthorizedEditorRole(user.role)) return null;
-      return NextResponse.json(
-        { ok: false, error: "Forbidden: editor or admin role required." },
-        { status: 403 }
-      );
-    }
-  }
-
-  if (process.env.ENFORCE_ADMIN_AUTH === "true") {
-    return NextResponse.json(
-      { ok: false, error: "Unauthorized: sign in as an editor/admin (or provide Bearer token)." },
-      { status: 401 }
-    );
-  }
-
-  return null;
+// Automation credentials are checked only by the two scheduled routes.
+async function authorize(req: NextRequest, reporter: boolean) {
+  const user = await getAuthenticatedUser(req);
+  if (!user) return NextResponse.json({ ok: false, error: "Please sign in." }, { status: 401 });
+  if (isAuthorizedEditorRole(user.role) || (reporter && user.role === "reporter")) return null;
+  return NextResponse.json({ ok: false, error: "Newsroom access required." }, { status: 403 });
 }
 
-/**
- * Protects cost-bearing or storage-writing routes (`/api/ai/draft`, `/api/upload-url`).
- * Allows Bearer CRON_SECRET OR any verified signed-in reporter/editor/admin JWT.
- */
-export async function requireVerifiedUserOrEditor(req: NextRequest): Promise<NextResponse | null> {
-  const token = getBearerToken(req);
-
-  if (token && process.env.CRON_SECRET && token === process.env.CRON_SECRET) {
-    return null;
-  }
-
-  if (token) {
-    const user = await getAuthenticatedUser(req);
-    if (user) return null;
-    return NextResponse.json({ ok: false, error: "Unauthorized: invalid session token." }, { status: 401 });
-  }
-
-  if (process.env.ENFORCE_ADMIN_AUTH === "true") {
-    return NextResponse.json(
-      { ok: false, error: "Unauthorized: please sign in to use this newsroom tool." },
-      { status: 401 }
-    );
-  }
-
-  return null;
+export function requireEditorOrAdmin(req: NextRequest) {
+  return authorize(req, false);
+}
+export function requireVerifiedUserOrEditor(req: NextRequest) {
+  return authorize(req, true);
 }

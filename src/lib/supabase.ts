@@ -6,9 +6,10 @@ export function isSupabaseConfigured(): boolean {
   return Boolean(url && anon && !anon.includes("paste_your_"));
 }
 
+let browserClient:ReturnType<typeof createClient>|undefined;
 export function getSupabaseBrowser() {
   if (!isSupabaseConfigured()) return null;
-  return createClient(
+  return browserClient??=createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
   );

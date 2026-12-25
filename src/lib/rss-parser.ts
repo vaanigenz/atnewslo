@@ -4,6 +4,7 @@ export interface FeedDefinition {
   url: string;
   sourceName: string;
   sourceType: "official_govt" | "partner_rss";
+  stateId?: "ap" | "ts";
   scope: "local" | "state" | "national" | "international";
   category: "Civic" | "Politics" | "Weather" | "Business" | "Tech" | "Sports" | "Entertainment";
 }
@@ -15,6 +16,7 @@ export interface ParsedRssItem {
   imageUrl: string | null;
   sourceName: string;
   sourceType: "official_govt" | "partner_rss";
+  stateId?: "ap" | "ts";
   scope: "local" | "state" | "national" | "international";
   category: "Civic" | "Politics" | "Weather" | "Business" | "Tech" | "Sports" | "Entertainment";
   mandalId: string | null;
@@ -31,28 +33,28 @@ export const PUBLIC_FEEDS: FeedDefinition[] = [
     url: "https://www.thehindu.com/news/national/andhra-pradesh/feeder/default.rss",
     sourceName: "The Hindu (AP)",
     sourceType: "partner_rss",
-    scope: "state",
+    scope: "state", stateId: "ap",
     category: "Civic"
   },
   {
     url: "https://www.thehindu.com/news/cities/Vijayawada/feeder/default.rss",
     sourceName: "The Hindu (Vijayawada)",
     sourceType: "partner_rss",
-    scope: "state",
+    scope: "state", stateId: "ap",
     category: "Civic"
   },
   {
     url: "https://www.thehindu.com/news/cities/Visakhapatnam/feeder/default.rss",
     sourceName: "The Hindu (Visakhapatnam)",
     sourceType: "partner_rss",
-    scope: "state",
+    scope: "state", stateId: "ap",
     category: "Civic"
   },
   {
     url: "https://telugu.news18.com/commonfeeds/v1/tel/rss/andhra-pradesh.xml",
     sourceName: "News18 Telugu (AP)",
     sourceType: "partner_rss",
-    scope: "state",
+    scope: "state", stateId: "ap",
     category: "Civic"
   },
   // Telangana
@@ -60,14 +62,14 @@ export const PUBLIC_FEEDS: FeedDefinition[] = [
     url: "https://www.thehindu.com/news/national/telangana/feeder/default.rss",
     sourceName: "The Hindu (Telangana)",
     sourceType: "partner_rss",
-    scope: "state",
+    scope: "state", stateId: "ts",
     category: "Civic"
   },
   {
     url: "https://www.thehindu.com/news/cities/Hyderabad/feeder/default.rss",
     sourceName: "The Hindu (Hyderabad)",
     sourceType: "partner_rss",
-    scope: "state",
+    scope: "state", stateId: "ts",
     category: "Civic"
   },
   // India & Categories
@@ -218,7 +220,7 @@ export function detectMandalId(text: string): string | null {
 export function normalizeHeadlineKey(title: string): string {
   return title
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
     .trim()
     .slice(0, 90);
 }
@@ -253,6 +255,7 @@ export function parseRssItems(
       imageUrl: extractImageUrl(block),
       sourceName: feed.sourceName,
       sourceType: feed.sourceType,
+      stateId: mandalId ? "ap" : feed.stateId,
       scope: mandalId ? "local" : feed.scope,
       category: feed.category,
       mandalId

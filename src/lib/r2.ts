@@ -6,11 +6,11 @@ export function isR2Configured(): boolean {
     process.env.R2_ACCOUNT_ID &&
     process.env.R2_ACCESS_KEY_ID &&
     process.env.R2_SECRET_ACCESS_KEY &&
-    process.env.R2_BUCKET_NAME
+    process.env.R2_BUCKET_NAME && process.env.NEXT_PUBLIC_R2_PUBLIC_URL?.startsWith("https://")
   );
 }
 
-export async function createR2PresignedUpload(key: string, contentType: string) {
+export async function createR2PresignedUpload(key: string, contentType: string, bytes: number) {
   if (!isR2Configured()) {
     throw new Error("Cloudflare R2 credentials not configured in .env.local.");
   }
@@ -27,10 +27,11 @@ export async function createR2PresignedUpload(key: string, contentType: string) 
   const cmd = new PutObjectCommand({
     Bucket: process.env.R2_BUCKET_NAME!,
     Key: key,
+    ContentLength: bytes,
     ContentType: contentType
   });
 
-  const uploadUrl = await getSignedUrl(client, cmd, { expiresIn: 300 });
+  const uploadUrl = await getSignedUrl(client, cmd, { expiresIn: 300, signableHeaders: new Set(["content-type","content-length"]) });
   const publicBase = (process.env.NEXT_PUBLIC_R2_PUBLIC_URL || "").replace(/\/$/, "");
   return {
     uploadUrl,

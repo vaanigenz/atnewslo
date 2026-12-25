@@ -38,6 +38,14 @@ export function canTransitionStatus(
       reason: "Blocked by Sensitivity Guard: complete L2 Senior Fact-Check first."
     };
   }
+  const transitions: Record<string,string[]> = {
+    draft: ["l1_verified","rejected"],
+    submitted: ["l1_verified","rejected"],
+    l1_verified: ["l2_verified","published","rejected"],
+    l2_verified: ["published","rejected"],
+    published: ["taken_down"]
+  };
+  if (!transitions[fromStatus]?.includes(toStatus)) return {allowed:false, reason:"Invalid review step. Refresh the queue."};
   return { allowed: true };
 }
 
@@ -50,7 +58,7 @@ export function headlineSimilarity(a: string, b: string): number {
     new Set(
       s
         .toLowerCase()
-        .replace(/[^\p{L}\p{N}\s]/gu, " ")
+        .replace(/[^\p{L}\p{M}\p{N}\s]/gu, " ")
         .split(/\s+/)
         .filter((w) => w.length >= 3)
     );

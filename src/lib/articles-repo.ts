@@ -1,12 +1,13 @@
 import { MARKAPUR_MANDALS } from "./markapur-data";
-import { SAMPLE_ARTICLES } from "./demo-data";
+
 import { DEFAULT_DISTRICT_ID } from "./editorial-guards";
-import { getSupabaseAdmin, isSupabaseConfigured } from "./supabase";
+
 import type { Article, ArticleStatus, Scope, SensitivityFlag, SourceType } from "./types";
 
 interface DbArticleRow {
   id: string;
   slug: string;
+  state_id?: string | null;
   short_code?: string | null;
   scope: Scope;
   district_id?: string | null;
@@ -49,7 +50,9 @@ export function mapDbRowToArticle(row: DbArticleRow): Article {
   const mandal = row.mandal_id ? MARKAPUR_MANDALS.find((m) => m.id === row.mandal_id) : null;
   const fallbackName =
     row.scope === "state"
-      ? "Andhra Pradesh"
+      ? row.state_id === "ts"
+        ? "Telangana"
+        : "Andhra Pradesh"
       : row.scope === "national"
         ? "India"
         : row.scope === "international"
@@ -57,13 +60,23 @@ export function mapDbRowToArticle(row: DbArticleRow): Article {
           : "Markapur";
   return {
     id: row.id,
-    shortCode: row.short_code || row.id.slice(0, 6),
+    stateId: row.state_id,
+    publishedISO: row.published_at || row.created_at || undefined,
+    shortCode: row.short_code || undefined,
     slug: row.slug,
     scope: row.scope,
     districtId: row.district_id || DEFAULT_DISTRICT_ID,
     mandalId: row.mandal_id || null,
     mandalNameEn: mandal?.nameEn || fallbackName,
-    mandalNameTe: mandal?.nameTe || fallbackName,
+    mandalNameTe:
+      mandal?.nameTe ||
+      {
+        India: "జాతీయం",
+        Telangana: "తెలంగాణ",
+        "Andhra Pradesh": "ఆంధ్రప్రదేశ్",
+        Markapur: "మార్కాపురం",
+        World: "ప్రపంచం",
+      }[fallbackName],
     category: row.category,
     tagLabel: row.is_breaking
       ? "Breaking"
@@ -76,13 +89,13 @@ export function mapDbRowToArticle(row: DbArticleRow): Article {
     summaryTe: row.summary_te,
     sourceType: row.source_type || "official_govt",
     sourceName: row.source_name,
-    sourceUrl: row.source_url || undefined,
+    sourceUrl: safeUrl(row.source_url),
     // Keep empty string when no photo exists so UI renders a calm branded fallback card instead of repeated stock photos
-    imageUrl: row.image_url || "",
-    videoUrl: row.video_url || undefined,
-    authorId: row.author_id || "desk",
+    imageUrl: safeUrl(row.image_url) || "",
+    videoUrl: safeUrl(row.video_url),
+    authorId: "desk",
     authorName: row.author_name || "AT@NewsLo Desk",
-    authorRole: mandal ? `Verified Reporter · ${mandal.nameEn}` : "AT@NewsLo Bureau",
+    authorRole: mandal ? `Reporter · ${mandal.nameEn}` : "AT@NewsLo Bureau",
     authorVerified: Boolean(row.author_verified),
     sensitivityFlag: row.sensitivity_flag,
     status: row.status,
@@ -91,27 +104,16 @@ export function mapDbRowToArticle(row: DbArticleRow): Article {
     likes: row.likes_count || 0,
     dislikes: row.dislikes_count || 0,
     shares: row.shares_count || 0,
-    publishedAt: relativeTime(row.published_at || row.created_at)
+    publishedAt: relativeTime(row.published_at || row.created_at),
   };
 }
 
-/** Loads published stories from Supabase; falls back cleanly to SAMPLE_ARTICLES when empty/unconfigured. */
-export async function loadPublishedArticles(): Promise<Article[]> {
-  if (!isSupabaseConfigured()) return SAMPLE_ARTICLES;
-  const admin = getSupabaseAdmin();
-  if (!admin) return SAMPLE_ARTICLES;
-
+function safeUrl(raw?: string | null) {
+  if (!raw) return;
   try {
-    const { data, error } = await admin
-      .from("articles")
-      .select("*")
-      .eq("status", "published")
-      .order("published_at", { ascending: false })
-      .limit(80);
-
-    if (error || !data || data.length === 0) return SAMPLE_ARTICLES;
-    return (data as DbArticleRow[]).map(mapDbRowToArticle);
+    const url = new URL(raw);
+    if (url.protocol === "https:" && !url.username && !url.password) return url.href;
   } catch {
-    return SAMPLE_ARTICLES;
+    /* unusable publisher URL */
   }
 }

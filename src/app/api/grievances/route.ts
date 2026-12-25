@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
 
   const admin = getSupabaseAdmin();
   if (!admin) {
-    return NextResponse.json({ ok: true, source: "sample", items: [] });
+    return NextResponse.json({ok:false,error:"Unavailable"},{status:503});
   }
 
   const { data, error } = await admin
@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
     .order("created_at", { ascending: false })
     .limit(50);
 
-  if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ ok: false, error: "Request failed" }, { status: 500 });
   return NextResponse.json({ ok: true, source: "supabase", items: data || [] });
 }
 
@@ -52,7 +52,7 @@ export async function PATCH(req: NextRequest) {
       .select("*")
       .single();
 
-    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+    if (error) return NextResponse.json({ ok: false, error: "Request failed" }, { status: 400 });
     return NextResponse.json({ ok: true, item: data });
   } catch (err) {
     return NextResponse.json(

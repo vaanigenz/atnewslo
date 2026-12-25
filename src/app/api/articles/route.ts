@@ -6,43 +6,68 @@ import {
   getAuthenticatedUser,
   getClientIp,
   rateLimitResponse,
-  requireEditorOrAdmin
+  requireEditorOrAdmin,
 } from "@/lib/security";
 import {
   canTransitionStatus,
   DEFAULT_DISTRICT_ID,
   DEFAULT_STATE_ID,
-  isAuthorizedEditorRole
+  isAuthorizedEditorRole,
 } from "@/lib/editorial-guards";
 import { mapDbRowToArticle } from "@/lib/articles-repo";
-import { SAMPLE_ARTICLES, SAMPLE_PENDING_DRAFTS } from "@/lib/demo-data";
+import { MARKAPUR_MANDALS } from "@/lib/markapur-data";
+import { headlineSimilarity } from "@/lib/editorial-guards";
 
 const CreateSchema = z.object({
+  place: z.string().uuid().optional(),
   titleEn: z.string().min(5).max(200),
   titleTe: z.string().max(240).optional(),
   summaryEn: z.string().min(10).max(900),
   summaryTe: z.string().max(1200).optional(),
   scope: z.enum(["local", "state", "national", "international"]).default("local"),
-  districtId: z.string().regex(/^[a-z0-9-]+$/).optional(),
+  stateId: z.enum(["ap", "ts"]).optional(),
+  videoUrl: z.string().url().optional(),
   mandalId: z.string().nullable().optional(),
-  category: z.enum([
-    "Civic", "Politics", "Crime", "Weather", "Agri", "Jobs",
-    "Education", "Health", "Festivals", "Sports", "Business", "Tech", "Entertainment"
-  ]).default("Civic"),
-  sensitivityFlag: z.enum([
-    "normal", "sensitive_blur", "crime_legal", "politics_election",
-    "health_medical", "pocso_restricted", "unverified_warning"
-  ]).default("normal"),
+  category: z
+    .enum([
+      "Civic",
+      "Politics",
+      "Crime",
+      "Weather",
+      "Agri",
+      "Jobs",
+      "Education",
+      "Health",
+      "Festivals",
+      "Sports",
+      "Business",
+      "Tech",
+      "Entertainment",
+    ])
+    .default("Civic"),
+  sensitivityFlag: z
+    .enum([
+      "normal",
+      "sensitive_blur",
+      "crime_legal",
+      "politics_election",
+      "health_medical",
+      "pocso_restricted",
+      "unverified_warning",
+    ])
+    .default("normal"),
   imageUrl: z.string().url().optional().or(z.literal("")),
   authorName: z.string().min(2).max(80).default("Citizen Reporter"),
-  sourceName: z.string().min(2).max(120).default("Reporter App Submission")
+  sourceName: z.string().min(2).max(120).default("Reporter App Submission"),
 });
 
 const ReviewSchema = z.object({
-  id: z.string().min(1),
+  id: z.string().uuid(),
+  revision: z.string().max(50).optional(),
+  breaking: z.boolean().optional(),
   toStatus: z.enum(["l1_verified", "l2_verified", "published", "rejected", "taken_down"]),
   note: z.string().max(400).optional(),
-  actorName: z.string().max(80).optional()
+  actorName: z.string().max(80).optional(),
 });
 
 function makeShortCode(): string {
@@ -52,60 +77,104 @@ function makeShortCode(): string {
   return out;
 }
 
-export async function GET(req: NextRequest) {
-  const { searchParams } = new URL(req.url);
-  const status = searchParams.get("status") || "published";
-  const shortCode = searchParams.get("shortCode")?.trim().toLowerCase().replace(/^atn\.co\//, "");
+const filters = z.object({
+  place: z.string().uuid().optional(),
+  status: z.enum(["published", "queue", "mine", "all"]).default("published"),
+  edition: z.enum(["all", "local", "ap", "ts", "india", "video", "breaking"]).default("all"),
+  mandal: z
+    .string()
+    .refine((v) => v === "all" || MARKAPUR_MANDALS.some((m) => m.id === v))
+    .default("all"),
+  shortCode: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9]{3,16}$/)
+    .optional(),
+  story: z.string().min(1).max(320).optional(),
+  ids: z
+    .string()
+    .transform((v) => v.split(","))
+    .pipe(z.array(z.string().uuid()).max(50))
+    .optional(),
+  q: z.string().trim().min(1).max(80).optional(),
+  category: z.string().min(1).max(60).optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(30),
+  offset: z.coerce.number().int().min(0).max(100000).default(0),
+});
 
-  // Protect non-published drafts (including crime_legal / pocso_restricted submissions)
-  if (!shortCode && status !== "published") {
+const unavailable = () =>
+  NextResponse.json({ ok: false, error: "News service unavailable." }, { status: 503 });
+
+export async function GET(req: NextRequest) {
+  const result = filters.safeParse(Object.fromEntries(req.nextUrl.searchParams));
+  if (!result.success) return NextResponse.json({ ok: false, error: "Invalid filter" }, { status: 400 });
+  const f = result.data;
+  let author: string | undefined;
+  if (f.status === "mine") {
+    author = (await getAuthenticatedUser(req))?.userId;
+    if (!author)
+      return NextResponse.json({ ok: false, error: "Sign in to see submissions." }, { status: 401 });
+  } else if (f.status !== "published") {
     const denied = await requireEditorOrAdmin(req);
     if (denied) return denied;
   }
-
-  const admin = getSupabaseAdmin();
-  if (!admin) {
-    if (shortCode) {
-      const hit = SAMPLE_ARTICLES.find((a) => (a.shortCode || "").toLowerCase() === shortCode);
-      return NextResponse.json({ ok: true, source: "sample", article: hit || null });
-    }
-    const items =
-      status === "queue"
-        ? SAMPLE_PENDING_DRAFTS
-        : status === "all"
-          ? [...SAMPLE_PENDING_DRAFTS, ...SAMPLE_ARTICLES]
-          : SAMPLE_ARTICLES;
-    return NextResponse.json({ ok: true, source: "sample", items });
-  }
-
+  const db = getSupabaseAdmin();
+  if (!db) return unavailable();
   try {
-    if (shortCode) {
-      const { data } = await admin
-        .from("articles")
-        .select("*")
-        .ilike("short_code", shortCode)
-        .eq("status", "published")
-        .maybeSingle();
-      if (data) return NextResponse.json({ ok: true, source: "supabase", article: mapDbRowToArticle(data) });
-      const fallback = SAMPLE_ARTICLES.find((a) => (a.shortCode || "").toLowerCase() === shortCode) || null;
-      return NextResponse.json({ ok: true, source: fallback ? "sample" : "supabase", article: fallback });
-    }
-
-    const limit = Math.min(50, Math.max(1, Number(searchParams.get("limit") || 30)));
-    const offset = Math.max(0, Number(searchParams.get("offset") || 0));
-    let query = admin
+    const published = f.status === "published";
+    let query = db
       .from("articles")
       .select("*")
-      .order("created_at", { ascending: false })
-      .range(offset, offset + limit - 1);
-    if (status === "published") query = query.eq("status", "published");
-    else if (status === "queue") query = query.in("status", ["draft", "submitted", "l1_verified", "l2_verified"]);
-
-    const { data, error } = await query;
-    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
-    return NextResponse.json({ ok: true, source: "supabase", items: (data || []).map(mapDbRowToArticle) });
-  } catch (err) {
-    return NextResponse.json({ ok: false, error: err instanceof Error ? err.message : "Database error" }, { status: 500 });
+      .not("source_name", "ilike", "%(Sample)%")
+      .order(published ? "published_at" : "created_at", { ascending: false })
+      .order("id", { ascending: false });
+    if (published) query = query.eq("status", "published").lte("published_at", new Date().toISOString());
+    if (author) query = query.eq("author_id", author);
+    if (f.status === "queue")
+      query = query.in("status", ["submitted", "draft", "l1_verified", "l2_verified"]);
+    if (f.edition === "local") {
+      query = query.eq("scope", "local").eq("district_id", DEFAULT_DISTRICT_ID);
+      if (f.place) query = query.eq("place_id", f.place);
+      if (f.mandal !== "all") query = query.eq("mandal_id", f.mandal);
+    }
+    if (f.edition === "ap" || f.edition === "ts")
+      query = query.eq("scope", "state").eq("state_id", f.edition);
+    if (f.edition === "india") query = query.eq("scope", "national");
+    if (f.edition === "video") query = query.not("video_url", "is", null);
+    if (f.edition === "breaking")
+      query = query
+        .eq("is_breaking", true)
+        .gte("published_at", new Date(Date.now() - 86400000).toISOString());
+    if (f.shortCode) query = query.ilike("short_code", f.shortCode);
+    if (f.story) query = query.eq("slug", f.story);
+    if (f.ids) query = query.in("id", f.ids);
+    if (f.category) query = query.eq("category", f.category);
+    if (f.q) {
+      const term = f.q.replace(/[^\p{L}\p{M}\p{N} ]/gu, " ").trim();
+      if (!term) return NextResponse.json({ ok: true, items: [] });
+      const fields = ["title_en", "title_te", "category", "short_code", "summary_en", "summary_te"];
+      const clauses = fields.map((field) => field + ".ilike.*" + term + "*");
+      for (const m of MARKAPUR_MANDALS)
+        if (m.nameEn.toLowerCase().includes(term.toLowerCase()) || m.nameTe.includes(term))
+          clauses.push("mandal_id.eq." + m.id);
+      query = query.or(clauses.join(","));
+    }
+    const { data, error } = await query.range(f.offset, f.offset + f.limit - 1);
+    if (error) return unavailable();
+    const items = (data || []).map((row) => ({
+      ...mapDbRowToArticle(row),
+      ...(published && row.sensitivity_flag === "pocso_restricted"
+        ? { imageUrl: "", videoUrl: undefined }
+        : {}),
+      ...(!published ? { revision: row.updated_at, reviewNote: row.rejection_reason } : {}),
+    }));
+    return NextResponse.json(
+      { ok: true, source: "supabase", items, article: f.shortCode ? items[0] || null : undefined },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
+  } catch {
+    return unavailable();
   }
 }
 
@@ -118,31 +187,72 @@ export async function POST(req: NextRequest) {
     const authUser = await getAuthenticatedUser(req);
     const admin = getSupabaseAdmin();
     const shortCode = makeShortCode();
-    const slug = `${body.titleEn.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 48)}-${Date.now().toString(36)}`;
-    const districtId = body.districtId || DEFAULT_DISTRICT_ID;
+    const slug = `${body.titleEn
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .slice(0, 48)}-${Date.now().toString(36)}`;
+    const districtId = DEFAULT_DISTRICT_ID;
+    if (!authUser)
+      return NextResponse.json({ ok: false, error: "Sign in before submitting." }, { status: 401 });
+    if (authUser.role !== "reporter" && !isAuthorizedEditorRole(authUser.role))
+      return NextResponse.json({ ok: false, error: "Reporter access required." }, { status: 403 });
+    if (
+      (body.scope === "state" && !body.stateId) ||
+      (body.scope === "local" && !MARKAPUR_MANDALS.some((m) => m.id === body.mandalId))
+    )
+      return NextResponse.json({ ok: false, error: "Select a valid location." }, { status: 400 });
+    for (const media of [body.imageUrl, body.videoUrl]) {
+      if (!media) continue;
+      const base = process.env.NEXT_PUBLIC_R2_PUBLIC_URL?.replace(/\/$/, "");
+      const url = new URL(media);
+      if (
+        !base ||
+        url.protocol !== "https:" ||
+        !url.href.startsWith(base + "/news/") ||
+        url.search ||
+        url.hash
+      )
+        return NextResponse.json({ ok: false, error: "Use the newsroom upload." }, { status: 400 });
+    }
 
     // Derive author verification strictly from server-verified profile/JWT (NEVER trust anonymous submissions)
     const isVerifiedAuthor = Boolean(
-      authUser && (authUser.kycStatus === "verified" || isAuthorizedEditorRole(authUser.role))
+      authUser && (authUser.kycStatus === "verified" || isAuthorizedEditorRole(authUser.role)),
     );
 
-    if (!admin) {
-      return NextResponse.json({
-        ok: true,
-        storedInDb: false,
-        shortCode,
-        authorVerified: isVerifiedAuthor,
-        message: "Saved locally (Supabase service key not configured)."
-      });
+    if (!admin) return unavailable();
+    if (body.place) {
+      const { data: place } = await admin
+        .from("reader_places")
+        .select("id")
+        .eq("id", body.place)
+        .eq("mandal_id", body.mandalId)
+        .maybeSingle();
+      if (!place || body.scope !== "local")
+        return NextResponse.json({ ok: false, error: "Check village and mandal." }, { status: 400 });
     }
+    const recent = await admin
+      .from("articles")
+      .select("title_en,title_te")
+      .eq("scope", body.scope)
+      .in("status", ["published", "submitted", "l1_verified", "l2_verified"])
+      .order("created_at", { ascending: false })
+      .limit(100);
+    const similar = recent.data?.some(
+      (a) =>
+        a.title_en === body.titleEn ||
+        headlineSimilarity(a.title_en, body.titleEn) >= 0.65 ||
+        (body.titleTe && a.title_te && headlineSimilarity(a.title_te, body.titleTe) >= 0.65),
+    );
 
     const { data, error } = await admin
       .from("articles")
       .insert({
+        ...(body.place ? { place_id: body.place } : {}),
         slug,
         short_code: shortCode,
         scope: body.scope,
-        state_id: body.scope === "local" || body.scope === "state" ? DEFAULT_STATE_ID : null,
+        state_id: body.scope === "local" ? DEFAULT_STATE_ID : body.scope === "state" ? body.stateId : null,
         district_id: body.scope === "local" ? districtId : null,
         mandal_id: body.scope === "local" ? body.mandalId || null : null,
         category: body.category,
@@ -152,20 +262,27 @@ export async function POST(req: NextRequest) {
         summary_te: body.summaryTe || body.summaryEn,
         source_type: "local_reporter",
         source_name: body.sourceName,
+        video_url: body.videoUrl || null,
         image_url: body.imageUrl || null,
         author_id: authUser?.userId || null,
-        author_name: authUser?.fullName || body.authorName,
+        author_name: authUser.fullName || "Reporter",
         author_verified: isVerifiedAuthor,
         sensitivity_flag: body.sensitivityFlag,
-        status: "submitted"
+        status: "submitted",
       })
       .select("*")
       .single();
 
-    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
-    return NextResponse.json({ ok: true, storedInDb: true, article: mapDbRowToArticle(data) }, { status: 201 });
+    if (error) return NextResponse.json({ ok: false, error: "Unable to store article." }, { status: 400 });
+    return NextResponse.json(
+      { ok: true, storedInDb: true, similar, article: mapDbRowToArticle(data) },
+      { status: 201 },
+    );
   } catch (err) {
-    return NextResponse.json({ ok: false, error: err instanceof Error ? err.message : "Invalid submission" }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: err instanceof Error ? err.message : "Invalid submission" },
+      { status: 400 },
+    );
   }
 }
 
@@ -175,23 +292,25 @@ export async function PATCH(req: NextRequest) {
   try {
     const body = ReviewSchema.parse(await req.json());
     const authUser = await getAuthenticatedUser(req);
+    if (!authUser || !isAuthorizedEditorRole(authUser.role))
+      return NextResponse.json({ ok: false }, { status: 403 });
     const admin = getSupabaseAdmin();
-    if (!admin) {
-      return NextResponse.json({ ok: true, storedInDb: false, status: body.toStatus });
-    }
-
-    // Only UUID rows exist in Supabase; skip gracefully for demo sample IDs
-    if (body.id.length !== 36) {
-      return NextResponse.json({ ok: true, storedInDb: false, status: body.toStatus });
-    }
-
+    if (!admin) return unavailable();
     const { data: existing, error: fetchErr } = await admin
       .from("articles")
-      .select("id,status,sensitivity_flag")
+      .select("id,status,sensitivity_flag,updated_at")
       .eq("id", body.id)
       .single();
-    if (fetchErr || !existing) return NextResponse.json({ ok: false, error: "Article not found" }, { status: 404 });
+    if (fetchErr || !existing)
+      return NextResponse.json({ ok: false, error: "Article not found" }, { status: 404 });
 
+    if (body.revision && Date.parse(body.revision) !== Date.parse(existing.updated_at))
+      return NextResponse.json(
+        { ok: false, error: "This story changed. Refresh and review it again." },
+        { status: 409 },
+      );
+    if (body.toStatus === "published" && existing.status !== "l2_verified")
+      return NextResponse.json({ ok: false, error: "Complete L2 before publishing." }, { status: 409 });
     const guard = canTransitionStatus(existing.status, body.toStatus, existing.sensitivity_flag);
     if (!guard.allowed) {
       return NextResponse.json({ ok: false, error: guard.reason }, { status: 409 });
@@ -199,6 +318,8 @@ export async function PATCH(req: NextRequest) {
 
     const now = new Date().toISOString();
     const patch: Record<string, string | null> = { status: body.toStatus, updated_at: now };
+    if (body.toStatus === "rejected")
+      patch.rejection_reason = body.note?.trim() || "Contact the editor for details.";
     if (body.toStatus === "l1_verified") {
       patch.l1_verified_at = now;
       if (authUser?.userId) patch.l1_reviewer_id = authUser.userId;
@@ -213,8 +334,20 @@ export async function PATCH(req: NextRequest) {
       if (authUser?.userId) patch.l3_reviewer_id = authUser.userId;
     }
 
-    const { error: updErr } = await admin.from("articles").update(patch).eq("id", body.id);
-    if (updErr) return NextResponse.json({ ok: false, error: updErr.message }, { status: 400 });
+    const { error: updErr } = await admin
+      .from("articles")
+      .update({
+        ...patch,
+        ...(body.toStatus === "published" && body.breaking !== undefined
+          ? { is_breaking: body.breaking }
+          : {}),
+      })
+      .eq("id", body.id)
+      .eq("status", existing.status)
+      .eq("updated_at", existing.updated_at)
+      .select("id")
+      .single();
+    if (updErr) return NextResponse.json({ ok: false, error: "Refresh and retry." }, { status: 400 });
 
     const actorLabel = authUser?.fullName || authUser?.email || body.actorName || "Editorial CMS";
     await admin.from("editorial_audit_logs").insert({
@@ -223,11 +356,77 @@ export async function PATCH(req: NextRequest) {
       action: body.toStatus,
       from_status: existing.status,
       to_status: body.toStatus,
-      note: body.note || `Updated by ${actorLabel}`
+      note: body.note || `Updated by ${actorLabel}`,
     });
 
-    return NextResponse.json({ ok: true, storedInDb: true, status: body.toStatus });
+    return NextResponse.json({ ok: true, storedInDb: true, revision: now, status: body.toStatus });
   } catch (err) {
-    return NextResponse.json({ ok: false, error: err instanceof Error ? err.message : "Update failed" }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: err instanceof Error ? err.message : "Update failed" },
+      { status: 400 },
+    );
   }
+}
+
+// Content changes invalidate previous review decisions. Reporters can only
+// revise their own returned work. Published articles require withdrawal.
+export async function PUT(req: NextRequest) {
+  const user = await getAuthenticatedUser(req);
+  if (!user) return NextResponse.json({ ok: false }, { status: 401 });
+  const editor = isAuthorizedEditorRole(user.role);
+  if (!editor && user.role !== "reporter") return NextResponse.json({ ok: false }, { status: 403 });
+  const db = getSupabaseAdmin();
+  if (!db) return unavailable();
+  const parsed = z
+    .object({
+      id: z.string().uuid(),
+      titleEn: z.string().trim().min(5).max(200),
+      titleTe: z.string().trim().min(5).max(240),
+      summaryEn: z.string().trim().min(10).max(900),
+      summaryTe: z.string().trim().min(10).max(1200),
+    })
+    .safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ ok: false }, { status: 400 });
+  const p = parsed.data;
+  const { data: old } = await db
+    .from("articles")
+    .select("id,status,author_id,updated_at")
+    .eq("id", p.id)
+    .maybeSingle();
+  const editable =
+    old &&
+    ((editor && ["draft", "submitted", "l1_verified", "l2_verified"].includes(old.status)) ||
+      (old.author_id === user.userId && old.status === "rejected"));
+  if (!editable) return NextResponse.json({ ok: false }, { status: 409 });
+  const { error } = await db
+    .from("articles")
+    .update({
+      title_en: p.titleEn,
+      title_te: p.titleTe,
+      summary_en: p.summaryEn,
+      summary_te: p.summaryTe,
+      updated_at: new Date().toISOString(),
+      status: "submitted",
+      rejection_reason: null,
+      l1_reviewer_id: null,
+      l1_verified_at: null,
+      l2_reviewer_id: null,
+      l2_verified_at: null,
+    })
+    .eq("id", p.id)
+    .eq("status", old.status)
+    .eq("updated_at", old.updated_at)
+    .select("id")
+    .single();
+  if (error) return NextResponse.json({ ok: false }, { status: 409 });
+  await db
+    .from("editorial_audit_logs")
+    .insert({
+      article_id: p.id,
+      actor_id: user.userId,
+      action: "revised",
+      from_status: old.status,
+      to_status: "submitted",
+    });
+  return NextResponse.json({ ok: true });
 }

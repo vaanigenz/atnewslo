@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { CheckCircle2, LocateFixed, MapPin, Search, X } from "lucide-react";
-import { MARKAPUR_MANDALS, MARKAPUR_PINCODES } from "@/lib/markapur-data";
+import { MARKAPUR_MANDALS } from "@/lib/markapur-data";
 import type { Lang, PincodeEntry } from "@/lib/types";
 
 /**
@@ -16,24 +16,26 @@ export function LocationPickerModal({
 }: {
   lang: Lang;
   currentMandalId: string;
-  onSelectMandal: (mandalId: string, label?: string) => void;
+  onSelectMandal: (mandalId: string, label?: string, selection?:PincodeEntry) => void;
   onClose: () => void;
 }) {
+  const [directory,places]=useState<PincodeEntry[]>([]);
+  React.useEffect(()=>{fetch("/api/places").then(r=>r.json()).then(d=>{if(d.ok)places(d.items);}).catch(()=>{});},[]);
   const [query, setQuery] = useState("");
   const [gpsStatus, setGpsStatus] = useState<string | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<PincodeEntry | null>(null);
 
   const pincodeMatches = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return MARKAPUR_PINCODES.slice(0, 6);
-    return MARKAPUR_PINCODES.filter(
+    if (!q) return directory.slice(0, 6);
+    return directory.filter(
       (p) =>
         p.pincode.includes(q) ||
         p.villageEn.toLowerCase().includes(q) ||
         p.mandalEn.toLowerCase().includes(q) ||
         p.villageTe.toLowerCase().includes(q)
     );
-  }, [query]);
+  }, [query,directory]);
 
   const mandalMatches = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -139,11 +141,11 @@ export function LocationPickerModal({
           {pincodeMatches.length > 0 && (
             <div className="space-y-1.5">
               <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-                Pincode &amp; Town Matches
+                {lang==="te"?"గ్రామాలు, వార్డులు":"Villages and wards"}
               </div>
               {pincodeMatches.map((p) => (
                 <button
-                  key={p.pincode}
+                  key={p.placeId}
                   type="button"
                   onClick={() => setPendingConfirm(p)}
                   className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 text-left flex items-center justify-between hover-tint pressable"
@@ -152,7 +154,7 @@ export function LocationPickerModal({
                     <div className="text-xs font-bold truncate">
                       {lang === "te" ? p.villageTe : p.villageEn}, {lang === "te" ? p.mandalTe : p.mandalEn}
                     </div>
-                    <div className="text-[10px] text-slate-500">{p.districtEn} District · Sample ref</div>
+                    <div className="text-[10px] text-slate-500">{p.districtEn} District</div>
                   </div>
                   <span className="font-mono text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[#062356] dark:text-[#FFD000] shrink-0 ml-2">
                     {p.pincode}
@@ -206,9 +208,9 @@ export function LocationPickerModal({
               <MapPin className="w-6 h-6" />
             </span>
             <div>
-              <h4 className="font-display font-extrabold text-base">Confirm your location</h4>
+              <h4 className="font-display font-extrabold text-base">{lang==="te"?"మీ ప్రాంతాన్ని నిర్ధారించండి":"Confirm your location"}</h4>
               <p className="text-sm font-bold text-[#062356] dark:text-[#FFD000] mt-1">
-                {pendingConfirm.villageEn}, {pendingConfirm.mandalEn} (M)
+                {lang==="te"?pendingConfirm.villageTe:pendingConfirm.villageEn}, {lang==="te"?pendingConfirm.mandalTe:pendingConfirm.mandalEn} (M)
               </p>
               <p className="text-xs text-slate-500">
                 {pendingConfirm.districtEn} District · {pendingConfirm.pincode}
@@ -225,7 +227,7 @@ export function LocationPickerModal({
               <button
                 type="button"
                 onClick={() => {
-                  onSelectMandal(pendingConfirm.mandalId, pendingConfirm.mandalEn);
+                  onSelectMandal(pendingConfirm.mandalId, pendingConfirm.mandalEn,pendingConfirm);
                   setPendingConfirm(null);
                   onClose();
                 }}

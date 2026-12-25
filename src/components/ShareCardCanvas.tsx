@@ -27,13 +27,14 @@ export function ShareCardModal({
   article,
   lang,
   onClose,
-  onShared
+  onShared,
 }: {
   article: Article;
   lang: Lang;
   onClose: () => void;
   onShared: () => void;
 }) {
+  const [failure, fail] = useState(false);
   const [copied, setCopied] = useState(false);
   const [rendering, setRendering] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -41,17 +42,20 @@ export function ShareCardModal({
   const title = lang === "te" ? article.titleTe : article.titleEn;
   const summary = lang === "te" ? article.summaryTe : article.summaryEn;
   const mandal = lang === "te" ? article.mandalNameTe : article.mandalNameEn;
-  const shortCode = article.shortCode || article.id.slice(0, 6);
+  const shortCode = article.shortCode || "";
   const shareUrl =
-    typeof window !== "undefined" ? `${window.location.origin}/?story=${article.slug}` : "";
+    typeof window !== "undefined"
+      ? `${window.location.origin}/?story=${encodeURIComponent(article.slug)}`
+      : "";
 
-  const downloadCardPng = async () => {
+  const downloadCardPng = async (native = false) => {
     const canvas = canvasRef.current;
     if (!canvas || rendering) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
     setRendering(true);
+    fail(false);
     try {
       canvas.width = 1080;
       canvas.height = 1080;
@@ -74,21 +78,21 @@ export function ShareCardModal({
       ctx.fillStyle = "#FFFFFF";
       ctx.fillText("NewsLo", 180, 82);
 
-      // Verification stamp top-right: atn.co/<shortCode>
+      // Verification stamp top-right: #<shortCode>
       ctx.fillStyle = "#FFD000";
       ctx.beginPath();
       ctx.roundRect(740, 38, 284, 52, 26);
       ctx.fill();
       ctx.fillStyle = "#062356";
       ctx.font = "800 24px monospace";
-      ctx.fillText(`atn.co/${shortCode}`, 768, 72);
+      ctx.fillText(`#${shortCode}`, 768, 72);
 
       // Article hero photo (420px tall) with CORS fallback
       const photoTop = 136;
       const photoH = 420;
       const loadedImg = await loadImageWithCors(article.imageUrl);
       if (loadedImg) {
-        const ratio = Math.max(1080 / loadedImg.width, photoH / loadedImg.height);
+        const ratio = Math.min(1080 / loadedImg.width, photoH / loadedImg.height);
         const drawW = loadedImg.width * ratio;
         const drawH = loadedImg.height * ratio;
         const dx = (1080 - drawW) / 2;
@@ -128,7 +132,14 @@ export function ShareCardModal({
       ctx.fillText(`✓ ${mandal}`, 82, photoTop + photoH - 37);
 
       // Wrap helper
-      const drawWrapped = (text: string, x: number, y: number, maxW: number, lineH: number, maxLines: number) => {
+      const drawWrapped = (
+        text: string,
+        x: number,
+        y: number,
+        maxW: number,
+        lineH: number,
+        maxLines: number,
+      ) => {
         const words = text.split(" ");
         let line = "";
         let cy = y;
@@ -168,36 +179,50 @@ export function ShareCardModal({
       ctx.fillText(`${article.authorName} · ${article.sourceName}`, 56, 1014);
       ctx.fillStyle = "#FFD000";
       ctx.font = "700 22px sans-serif";
-      ctx.fillText(`AT@NewsLo · No Spin. Real Truth. · Verify: atn.co/${shortCode}`, 56, 1052);
+      ctx.fillText(`AT@NewsLo · No Spin. Real Truth. · Verify: #${shortCode}`, 56, 1052);
 
+      if (native && navigator.share) {
+        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+        const files = blob ? [new File([blob], "story.png", { type: "image/png" })] : [];
+        const payload =
+          files.length && navigator.canShare?.({ files })
+            ? { files, title, text: title + " " + shareUrl }
+            : { title, text: title, url: shareUrl };
+        await navigator.share(payload);
+        onShared();
+        return;
+      }
       const a = document.createElement("a");
       a.download = `ATNewsLo-${shortCode}.png`;
       a.href = canvas.toDataURL("image/png");
       a.click();
-      onShared();
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === "AbortError")) fail(true);
     } finally {
       setRendering(false);
     }
   };
 
   const shareWhatsApp = () => {
-    const msg = `${title}\n\n${summary}\n\nVerified on AT@NewsLo (atn.co/${shortCode}): ${shareUrl}`;
+    const msg = `${title}\n\n${summary}\n\nAT@NewsLo (#${shortCode}): ${shareUrl}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
     onShared();
   };
 
   const copyLink = async () => {
     try {
-      await navigator.clipboard.writeText(`${title} — ${shareUrl}`);
+      await navigator.clipboard.writeText(shareUrl);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
       onShared();
-    } catch {}
+    } catch {
+      fail(true);
+    }
   };
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-3">
-      <div className="w-full max-w-md bg-[#FAF9F6] text-[#111827] rounded-2xl overflow-hidden shadow-2xl border border-slate-200">
+      <div className="w-full max-w-md bg-[#FAF9F6] text-[#111827] rounded-2xl max-h-[92dvh] overflow-y-auto shadow-2xl border border-slate-200">
         <div className="bg-[#062356] text-white px-4 py-3 flex items-center justify-between">
           <span className="font-display font-bold text-sm">{t(lang, "shareCardTitle")}</span>
           <button onClick={onClose} className="p-1 rounded-lg hover:bg-white/10" aria-label="Close">
@@ -212,12 +237,12 @@ export function ShareCardModal({
                 AT<span className="text-[#FFD000]">@</span>NewsLo
               </span>
               <span className="text-[10px] font-mono font-bold bg-[#FFD000] text-[#062356] px-2 py-0.5 rounded-full">
-                atn.co/{shortCode}
+                #{shortCode}
               </span>
             </div>
             {article.imageUrl ? (
               <div className="relative h-36 bg-[#062356]">
-                <img src={article.imageUrl} alt="" className="w-full h-full object-cover" />
+                <img src={article.imageUrl} alt="" className="w-full h-full object-contain" />
                 <div className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/70 to-transparent" />
                 <span className="absolute bottom-2 left-3 text-[10px] font-bold bg-[#15803D] text-white px-2 py-0.5 rounded-full">
                   ✓ {mandal}
@@ -226,7 +251,9 @@ export function ShareCardModal({
             ) : (
               <div className="h-24 bg-[#062356] px-4 flex flex-col justify-center">
                 <span className="text-[10px] font-bold text-[#FFD000] uppercase">{article.category}</span>
-                <span className="text-xs text-slate-200">{mandal} · {article.sourceName}</span>
+                <span className="text-xs text-slate-200">
+                  {mandal} · {article.sourceName}
+                </span>
               </div>
             )}
             <div className="p-3.5 space-y-1.5">
@@ -239,6 +266,22 @@ export function ShareCardModal({
             </div>
           </div>
 
+          {failure && (
+            <p role="alert" className="text-red-700 text-sm">
+              {lang === "te" ? "మళ్ళీ ప్రయత్నించండి" : "Could not share. Copy this link instead."}
+              <input className="w-full" value={shareUrl} readOnly onFocus={(e) => e.target.select()} />
+            </p>
+          )}
+          {typeof navigator !== "undefined" && typeof navigator.share === "function" && (
+            <button
+              type="button"
+              disabled={rendering}
+              className="w-full p-3 rounded-xl bg-[#062356] text-white font-semibold mt-3"
+              onClick={() => downloadCardPng(true)}
+            >
+              {lang === "te" ? "ఇతర యాప్‌లలో పంచుకోండి" : "Share to other apps"}
+            </button>
+          )}
           <canvas ref={canvasRef} className="hidden" />
 
           <div className="grid grid-cols-2 gap-2 mt-4">
@@ -249,7 +292,7 @@ export function ShareCardModal({
               <Share2 className="w-4 h-4" /> {t(lang, "whatsapp")}
             </button>
             <button
-              onClick={downloadCardPng}
+              onClick={() => downloadCardPng()}
               disabled={rendering}
               className="flex items-center justify-center gap-2 bg-[#062356] text-[#FFD000] font-semibold text-sm py-2.5 rounded-xl hover:opacity-90 disabled:opacity-60"
             >
@@ -260,7 +303,13 @@ export function ShareCardModal({
             onClick={copyLink}
             className="w-full mt-2 py-2 rounded-xl border border-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-slate-100"
           >
-            {copied ? <><CheckCircle2 className="w-4 h-4 text-[#15803D]" /> {t(lang, "copiedLink")}</> : t(lang, "copyShareText")}
+            {copied ? (
+              <>
+                <CheckCircle2 className="w-4 h-4 text-[#15803D]" /> {t(lang, "copiedLink")}
+              </>
+            ) : (
+              t(lang, "copyShareText")
+            )}
           </button>
         </div>
       </div>

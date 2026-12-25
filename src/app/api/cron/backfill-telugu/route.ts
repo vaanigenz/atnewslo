@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
   if (!process.env.GEMINI_API_KEY) {
     return NextResponse.json(
       { ok: false, error: "GEMINI_API_KEY is not configured in Vercel yet." },
-      { status: 503 }
+      { status: 503 },
     );
   }
 
@@ -36,7 +36,8 @@ export async function GET(req: NextRequest) {
 
   const { data: rows, error } = await admin
     .from("articles")
-    .select("id,title_en,title_te,summary_en,summary_te,source_name")
+    .select("id,title_en,title_te,summary_en,summary_te,source_name,updated_at")
+    .in("status", ["draft", "submitted"])
     .order("created_at", { ascending: false })
     .limit(60);
 
@@ -45,7 +46,7 @@ export async function GET(req: NextRequest) {
   }
 
   const needsTelugu = (rows || []).filter(
-    (r) => !TELUGU_CHAR_RE.test(r.title_te || "") || r.title_te === r.title_en
+    (r) => !TELUGU_CHAR_RE.test(r.title_te || "") || r.title_te === r.title_en,
   );
 
   const startedAt = Date.now();
@@ -58,16 +59,18 @@ export async function GET(req: NextRequest) {
     try {
       const draft = await generateBilingualNewsDraft(
         `${row.title_en}\n${row.summary_en}`,
-        row.source_name || "AT@NewsLo Wire"
+        row.source_name || "AT@NewsLo Wire",
       );
       const { error: updErr } = await admin
         .from("articles")
         .update({
           title_te: draft.title_te,
           summary_te: draft.summary_te,
-          updated_at: new Date().toISOString()
+          updated_at: new Date().toISOString(),
         })
-        .eq("id", row.id);
+        .eq("id", row.id)
+        .eq("updated_at", row.updated_at)
+        .in("status", ["draft", "submitted"]);
       if (updErr) failed++;
       else updated++;
     } catch {
@@ -81,6 +84,6 @@ export async function GET(req: NextRequest) {
     remainingBeforeRun: needsTelugu.length,
     updated,
     failed,
-    remainingEstimate: Math.max(0, needsTelugu.length - updated)
+    remainingEstimate: Math.max(0, needsTelugu.length - updated),
   });
 }

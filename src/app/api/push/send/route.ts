@@ -1,3 +1,4 @@
+import { notifyWeb } from "@/lib/browser-alerts";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSupabaseAdmin } from "@/lib/supabase";
@@ -5,11 +6,20 @@ import { requireEditorOrAdmin } from "@/lib/security";
 import { DEFAULT_DISTRICT_ID, isValidMandalId } from "@/lib/editorial-guards";
 
 const PushSchema = z.object({
+  storyCode: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9]{3,16}$/)
+    .optional(),
   title: z.string().min(3).max(90),
   body: z.string().min(5).max(180),
   mandalId: z.string().default("all"),
-  districtId: z.string().regex(/^[a-z0-9-]+$/).optional(),
-  isBreakingOverride: z.boolean().default(false)
+  districtId: z
+    .string()
+    .regex(/^[a-z0-9-]+$/)
+    .optional(),
+  isBreakingOverride: z.boolean().default(false),
 });
 
 function isQuietHoursIST(): boolean {
@@ -29,7 +39,7 @@ export async function POST(req: NextRequest) {
     if (!isValidMandalId(payload.mandalId)) {
       return NextResponse.json(
         { ok: false, error: "Invalid mandalId. Use 'all' or lowercase letters, numbers, and hyphens only." },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -41,45 +51,77 @@ export async function POST(req: NextRequest) {
     // Quiet hours guard (10 PM - 7 AM IST)
     if (isQuietHoursIST() && !payload.isBreakingOverride) {
       return NextResponse.json(
-        { ok: false, error: "Quiet hours active (10 PM - 7 AM IST). Check Breaking Override only for emergencies." },
-        { status: 429 }
+        {
+          ok: false,
+          error: "Quiet hours active (10 PM - 7 AM IST). Check Breaking Override only for emergencies.",
+        },
+        { status: 429 },
       );
     }
 
     // 4/day frequency cap guard
-    const startOfDay = new Date();
+    const startOfDay = new Date(Date.now() + 19800000);
     startOfDay.setUTCHours(0, 0, 0, 0);
-    const { count: sentToday } = await admin
+    const { count: sentToday, error: capError } = await admin
       .from("push_logs")
       .select("id", { count: "exact", head: true })
-      .gte("sent_at", startOfDay.toISOString());
+      .gte("sent_at", new Date(startOfDay.getTime() - 19800000).toISOString());
 
+    if (capError) return NextResponse.json({ ok: false, error: "Cannot check alert limit" }, { status: 503 });
     if ((sentToday || 0) >= 4 && !payload.isBreakingOverride) {
       return NextResponse.json(
-        { ok: false, error: `Daily cap reached (${sentToday}/4 sent today). Use Breaking Override only for emergencies.` },
-        { status: 429 }
+        {
+          ok: false,
+          error: `Daily cap reached (${sentToday}/4 sent today). Use Breaking Override only for emergencies.`,
+        },
+        { status: 429 },
       );
     }
 
-    let tokenQuery = admin
-      .from("push_tokens")
-      .select("expo_push_token")
-      .eq("alerts_enabled", true)
-      .limit(1000);
-    if (payload.mandalId !== "all") {
-      tokenQuery = tokenQuery.or(`mandal_id.eq.all,mandal_id.eq.${payload.mandalId}`);
+    const tokens: string[] = [];
+    for (let start = 0; ; start += 500) {
+      let tokenQuery = admin
+        .from("push_tokens")
+        .select("expo_push_token")
+        .eq("alerts_enabled", true)
+        .order("id")
+        .range(start, start + 499);
+      if (payload.mandalId !== "all") {
+        tokenQuery = tokenQuery.or(`mandal_id.eq.all,mandal_id.eq.${payload.mandalId}`);
+      }
+
+      const { data: tokenRows, error: tokErr } = await tokenQuery;
+      if (tokErr) {
+        return NextResponse.json({ ok: false, error: tokErr.message }, { status: 500 });
+      }
+
+      for (const row of tokenRows || [])
+        if (/^(Expo|Exponent)PushToken\[/.test(row.expo_push_token)) tokens.push(row.expo_push_token);
+      if ((tokenRows || []).length < 500) break;
     }
-
-    const { data: tokenRows, error: tokErr } = await tokenQuery;
-    if (tokErr) {
-      return NextResponse.json({ ok: false, error: tokErr.message }, { status: 500 });
+    let url = "/";
+    if (payload.storyCode) {
+      const { data } = await admin
+        .from("articles")
+        .select("slug")
+        .eq("status", "published")
+        .eq("short_code", payload.storyCode)
+        .single();
+      if (!data)
+        return NextResponse.json(
+          { ok: false, error: "Story code must match a published story." },
+          { status: 400 },
+        );
+      url = "/?story=" + encodeURIComponent(data.slug);
     }
-
-    const tokens = (tokenRows || [])
-      .map((t) => t.expo_push_token as string)
-      .filter((t) => typeof t === "string" && t.startsWith("ExponentPushToken"));
-
-    let delivered = 0;
+    const web = await notifyWeb(
+      admin,
+      payload.mandalId,
+      JSON.stringify({ title: payload.title, body: payload.body, url }),
+    );
+    if (!tokens.length && !web.attempted)
+      return NextResponse.json({ ok: false, error: "No subscribed devices in this area." }, { status: 409 });
+    let accepted = web.accepted;
     for (let i = 0; i < tokens.length; i += 100) {
       const batch = tokens.slice(i, i + 100).map((to) => ({
         to,
@@ -87,34 +129,41 @@ export async function POST(req: NextRequest) {
         title: payload.title,
         body: payload.body,
         channelId: "breaking",
-        data: { mandalId: payload.mandalId }
+        data: { mandalId: payload.mandalId, url },
       }));
       const res = await fetch("https://exp.host/--/api/v2/push/send", {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify(batch)
+        body: JSON.stringify(batch),
       });
-      if (res.ok) delivered += batch.length;
+      if (res.ok) {
+        const response = await res.json();
+        if (Array.isArray(response.data))
+          accepted += response.data.filter((ticket: { status: string }) => ticket.status === "ok").length;
+      }
     }
 
-    await admin.from("push_logs").insert({
+    if (!accepted)
+      return NextResponse.json({ ok: false, error: "No notifications accepted." }, { status: 502 });
+    const { error: logError } = await admin.from("push_logs").insert({
       title: payload.title,
       body: payload.body,
       scope: payload.mandalId === "all" ? "district" : "mandal",
       district_id: payload.districtId || DEFAULT_DISTRICT_ID,
-      is_breaking_override: payload.isBreakingOverride
+      is_breaking_override: payload.isBreakingOverride,
     });
 
     return NextResponse.json({
       ok: true,
-      registeredTokens: tokens.length,
-      delivered,
-      sentToday: (sentToday || 0) + 1
+      registeredTokens: tokens.length + web.attempted,
+      accepted,
+      logRecorded: !logError,
+      sentToday: (sentToday || 0) + 1,
     });
   } catch (err) {
     return NextResponse.json(
       { ok: false, error: err instanceof Error ? err.message : "Invalid push payload" },
-      { status: 400 }
+      { status: 400 },
     );
   }
 }
