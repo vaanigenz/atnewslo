@@ -28,11 +28,19 @@ export const labels: Record<Edition, [string, string]> = {
   search: ["Search", "శోధన"],
   story: ["Story", "వార్త"],
 };
+const HAS_TELUGU = /[\u0c05-\u0c39\u0c58-\u0c61]/;
 export function title(a: Article, l: Lang) {
-  return l === "te" ? (isTelugu(a.titleTe) ? a.titleTe : "తెలుగు అనువాదం సిద్ధమవుతోంది") : a.titleEn;
+  if (l !== "te") return a.titleEn;
+  if (isTelugu(a.titleTe)) return a.titleTe;
+  // Live Telugu RSS headlines often contain acronyms (CM, AP, TS, IPL, DGP) — never hide real Telugu news!
+  if (a.slug.startsWith("press:") && HAS_TELUGU.test(a.titleTe)) return a.titleTe;
+  return "తెలుగు అనువాదం సిద్ధమవుతోంది";
 }
 export function summary(a: Article, l: Lang) {
-  return l === "te" ? (isTelugu(a.summaryTe) ? a.summaryTe : "") : a.summaryEn;
+  if (l !== "te") return a.summaryEn;
+  if (isTelugu(a.summaryTe)) return a.summaryTe;
+  if (a.slug.startsWith("press:") && HAS_TELUGU.test(a.summaryTe)) return a.summaryTe;
+  return "";
 }
 export function time(a: Article, l: Lang) {
   if (!a.publishedISO) return l === "te" ? "" : a.publishedAt;

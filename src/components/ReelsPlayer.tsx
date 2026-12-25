@@ -215,19 +215,27 @@ export function ReelsPlayer({
           </button>
         </div>
 
-        {/* Lower meta strip */}
-        <div className="rn-reel-bottom-meta">
-          <div className="rn-reel-meta-row">
-            <span className="rn-reel-channel">{te ? vid.channelTe : vid.channel}</span>
-            <span className="rn-reel-pos">
-              {idx + 1} {t("of", "/")} {videos.length}
-            </span>
+        {/* Lower meta strip — collapse text while YouTube iframe plays so YouTube chrome never overlaps */}
+        {!(embedActive && vid.playType === "youtube") ? (
+          <div className="rn-reel-bottom-meta">
+            <div className="rn-reel-meta-row">
+              <span className="rn-reel-channel">{te ? vid.channelTe : vid.channel}</span>
+              <span className="rn-reel-pos">
+                {idx + 1} {t("of", "/")} {videos.length}
+              </span>
+            </div>
+            <p className="rn-reel-title-text">{vid.title}</p>
+            <div className="rn-reel-progress">
+              <span style={{ width: `${pct}%` }} />
+            </div>
           </div>
-          <p className="rn-reel-title-text">{vid.title}</p>
-          <div className="rn-reel-progress">
-            <span style={{ width: `${pct}%` }} />
+        ) : (
+          <div className="rn-reel-bottom-meta" style={{ paddingTop: 0, background: "none" }}>
+            <div className="rn-reel-progress">
+              <span style={{ width: `${pct}%` }} />
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Fixed black bottom action bar — ONLY real working actions */}
