@@ -111,6 +111,12 @@ export function isValidYouTubeChannelId(id?: string | null): boolean {
   return Boolean(id && /^UC[a-zA-Z0-9_-]{22}$/.test(id.trim()));
 }
 
+/** Converts a YouTube channel ID (`UC...`) to its official vertical Shorts playlist ID (`UUSH...`). */
+export function toYouTubeShortsPlaylistId(channelId: string): string {
+  const id = channelId.trim();
+  return /^UC[a-zA-Z0-9_-]{22}$/.test(id) ? `UUSH${id.slice(2)}` : id;
+}
+
 function decodeXmlEntities(text: string): string {
   return text
     .replace(/&amp;/g, "&")
@@ -174,6 +180,7 @@ export function parseYouTubeFeedXml(
     if (!title) continue;
 
     const published = getTag(entry, "published").trim() || new Date().toISOString();
+    const isShort = /<link[^>]+href=["']https?:\/\/(?:www\.)?youtube\.com\/shorts\//i.test(entry);
     const thumbnail = `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`;
     const embedUrl = toYouTubeEmbedUrl(ytId) || `https://www.youtube-nocookie.com/embed/${ytId}`;
 
@@ -186,7 +193,9 @@ export function parseYouTubeFeedXml(
       region: channel.region,
       thumbnail,
       embedUrl,
-      watchUrl: `https://www.youtube.com/watch?v=${ytId}`,
+      watchUrl: isShort
+        ? `https://www.youtube.com/shorts/${ytId}`
+        : `https://www.youtube.com/watch?v=${ytId}`,
       publishedAt: published,
       sourceKind: "external",
       playType: "youtube",

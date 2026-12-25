@@ -220,13 +220,14 @@ test("video-feeds extracts YouTube IDs and builds privacy-safe embed URLs", () =
   assert.equal(parsed[0].thumbnail, "https://i.ytimg.com/vi/abc123DEF45/hqdefault.jpg");
 });
 
-test("video-feeds validates channel IDs and ranks own reels first", () => {
-  const { isValidYouTubeChannelId, rankTrendingVideos } =
+test("video-feeds validates channel IDs, derives Shorts playlists, and ranks own reels first", () => {
+  const { isValidYouTubeChannelId, toYouTubeShortsPlaylistId, rankTrendingVideos } =
     require("../../../.test-dist/video-feeds.js");
 
   assert.equal(isValidYouTubeChannelId("UCJi8M0hRKjz8SLPvJKEVTOg"), true);
   assert.equal(isValidYouTubeChannelId("UCshort"), false);
   assert.equal(isValidYouTubeChannelId("XXJi8M0hRKjz8SLPvJKEVTOg"), false);
+  assert.equal(toYouTubeShortsPlaylistId("UCPXTXMecYqnRKNdqdVOGSFg"), "UUSHPXTXMecYqnRKNdqdVOGSFg");
 
   const ranked = rankTrendingVideos([
     {

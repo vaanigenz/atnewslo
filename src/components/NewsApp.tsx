@@ -351,9 +351,11 @@ export function NewsApp() {
     }
     void loadVideos();
     const timer = window.setInterval(loadVideos, 300_000);
+    document.addEventListener("visibilitychange", loadVideos);
     return () => {
       c.abort();
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", loadVideos);
     };
   }, [ready, refresh]);
 

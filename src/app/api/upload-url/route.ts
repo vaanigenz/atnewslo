@@ -10,8 +10,17 @@ import {
 
 const BodySchema = z.object({
   bytes: z.number().int().positive().max(30 * 1024 * 1024),
-  contentType: z.enum(["image/webp", "image/jpeg", "image/png", "video/mp4"])
+  contentType: z.enum(["image/webp", "image/jpeg", "image/png", "video/mp4", "video/webm", "video/quicktime"])
 });
+
+const EXT_MAP: Record<string, string> = {
+  "image/webp": "webp",
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "video/mp4": "mp4",
+  "video/webm": "webm",
+  "video/quicktime": "mov",
+};
 
 export async function POST(req: NextRequest) {
   const denied = await requireVerifiedUserOrEditor(req);
@@ -28,8 +37,8 @@ export async function POST(req: NextRequest) {
         { status: 503 }
       );
     }
-    if (contentType !== "video/mp4" && bytes > 8 * 1024 * 1024) return NextResponse.json({error:"Photo exceeds 8 MB"},{status:413});
-    const safe = crypto.randomUUID() + "." + contentType.split("/")[1];
+    if (!contentType.startsWith("video/") && bytes > 8 * 1024 * 1024) return NextResponse.json({error:"Photo exceeds 8 MB"},{status:413});
+    const safe = crypto.randomUUID() + "." + (EXT_MAP[contentType] || "bin");
     const key = `news/${new Date().toISOString().slice(0, 10)}/${Date.now()}-${safe}`;
     const result = await createR2PresignedUpload(key, contentType, bytes);
     return NextResponse.json({ ok: true, ...result });

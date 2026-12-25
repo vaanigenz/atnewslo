@@ -169,14 +169,14 @@ export default function ReporterPortalPage() {
     },
     [photoPreview],
   );
+  const isVideoFile = (type: string) => ["video/mp4", "video/webm", "video/quicktime"].includes(type);
   const handlePhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (
-      !["image/jpeg", "image/png", "image/webp", "video/mp4"].includes(file.type) ||
-      file.size > (file.type === "video/mp4" ? 30 : 8) * 1024 * 1024
-    ) {
-      setMsg("Use JPG, PNG or WebP up to 8 MB, or MP4 up to 30 MB.");
+    const isPhoto = ["image/jpeg", "image/png", "image/webp"].includes(file.type);
+    const isVid = isVideoFile(file.type);
+    if ((!isPhoto && !isVid) || file.size > (isVid ? 30 : 8) * 1024 * 1024) {
+      setMsg("Use JPG, PNG or WebP up to 8 MB, or MP4/MOV/WebM Reel video up to 30 MB.");
       setPhotoFile(null);
       setPhotoPreview(null);
       return;
@@ -186,7 +186,7 @@ export default function ReporterPortalPage() {
   };
 
   const uploadToR2 = async (file: File): Promise<{ ok: boolean; publicUrl?: string; error?: string }> => {
-    const allowed = ["image/webp", "image/jpeg", "image/png", "video/mp4"];
+    const allowed = ["image/webp", "image/jpeg", "image/png", "video/mp4", "video/webm", "video/quicktime"];
     const contentType = allowed.includes(file.type) ? file.type : "image/jpeg";
     const authHeaders = await getSessionAuthHeader();
 
@@ -291,7 +291,7 @@ export default function ReporterPortalPage() {
           mandalId,
           category,
           sensitivityFlag: sensitivity,
-          ...(photoFile?.type === "video/mp4" ? { videoUrl: imageUrl } : { imageUrl }),
+          ...(photoFile && isVideoFile(photoFile.type) ? { videoUrl: imageUrl } : { imageUrl }),
           authorName: "Citizen Reporter",
         }),
       });
@@ -434,14 +434,14 @@ export default function ReporterPortalPage() {
             <label className="block border-2 border-dashed border-slate-300 rounded-xl p-4 text-center cursor-pointer hover:border-[#062356]">
               <input
                 type="file"
-                accept="image/jpeg,image/png,image/webp,video/mp4"
+                accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
                 onChange={handlePhoto}
                 className="hidden"
               />
               {photoPreview ? (
                 <div className="relative">
-                  {photoFile?.type === "video/mp4" ? (
-                    <video className="w-full h-44" src={photoPreview} controls playsInline />
+                  {photoFile && isVideoFile(photoFile.type) ? (
+                    <video className="w-full h-44 bg-black rounded-lg" src={photoPreview} controls playsInline />
                   ) : (
                     <img src={photoPreview} alt="preview" className="w-full h-44 object-contain rounded-lg" />
                   )}
@@ -452,7 +452,7 @@ export default function ReporterPortalPage() {
               ) : (
                 <div className="text-slate-500 text-xs font-semibold space-y-1">
                   <Camera className="w-7 h-7 mx-auto text-slate-400" />
-                  <div>Tap to upload photo / clip directly to Cloudflare R2</div>
+                  <div>Tap to upload a Photo (≤8 MB) or Short Reel / Video (MP4, MOV, WebM ≤30 MB)</div>
                 </div>
               )}
             </label>

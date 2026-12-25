@@ -6,6 +6,7 @@ import {
   parseYouTubeFeedXml,
   rankTrendingVideos,
   toYouTubeEmbedUrl,
+  toYouTubeShortsPlaylistId,
   YOUTUBE_NEWS_CHANNELS,
   type VideoFeedItem,
   type VideoTrustTier,
@@ -134,8 +135,10 @@ export async function GET(req: NextRequest) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 6000);
       try {
-        const res = await fetch(
-          `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(channel.channelId)}`,
+        // Pull vertical 30-60s YouTube Shorts playlist (UUSH...) first instead of long horizontal bulletins
+        const shortsPl = toYouTubeShortsPlaylistId(channel.channelId);
+        let res = await fetch(
+          `https://www.youtube.com/feeds/videos.xml?playlist_id=${encodeURIComponent(shortsPl)}`,
           {
             next: { revalidate: 300 },
             headers: {
@@ -144,6 +147,19 @@ export async function GET(req: NextRequest) {
             signal: controller.signal
           }
         );
+        if (!res.ok) {
+          // Fallback to regular channel feed only if Shorts playlist is unavailable
+          res = await fetch(
+            `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(channel.channelId)}`,
+            {
+              next: { revalidate: 300 },
+              headers: {
+                "User-Agent": "ATNewsLo-VideoDesk/1.0 (+https://atnewslo.vercel.app)"
+              },
+              signal: controller.signal
+            }
+          );
+        }
         if (!res.ok) {
           errors.push(`${channel.name}: HTTP ${res.status}`);
           return;

@@ -82,8 +82,8 @@ export function PostAndHelp({
           <div className="rn-post-tile-body">
             <span className="rn-post-num">1</span>
             <div>
-              <strong>{t("Submit local news", "రిపోర్టర్ అవ్వండి")}</strong>
-              <p>{t("Share verified local updates for review.", "ధృవీకరణ కోసం మీ ప్రాంత వార్తలు పంపండి.")}</p>
+              <strong>{t("Post Reel, Video or Photo", "రీల్, వీడియో లేదా ఫోటో పోస్ట్ చేయండి")}</strong>
+              <p>{t("Share verified local news, photos or short clips for review.", "ధృవీకరణ కోసం ఫోటోలు, వీడియోలు లేదా రీల్స్ పంపండి.")}</p>
             </div>
           </div>
           <span className="rn-post-cta">
