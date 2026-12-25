@@ -17,7 +17,6 @@ import {
   ArrowUpRight,
   ChevronDown,
   ChevronUp,
-  Bell,
   Clapperboard,
   Compass,
   Landmark,
@@ -535,26 +534,37 @@ export function NewsApp() {
       ) : (
         <header
           className={
-            "mast" + (a && a.imageUrl && !a.videoUrl && page !== "search" && !stale.error ? " floating" : "")
+            "mast" +
+            (home ? " mast-home" : "") +
+            (a && a.imageUrl && !a.videoUrl && page !== "search" && !stale.error ? " floating" : "")
           }
         >
           {home ? (
             <>
-              <BrandLogo inverted />
-              <div className="flex-1" />
-              <button className="language" onClick={() => language(te ? "en" : "te")}>
-                {te ? "EN" : "తెలుగు"}
-              </button>
-              <button aria-label={label("breaking")} onClick={() => go("breaking")}>
-                <Bell />
-              </button>
-              <a
-                href="/reporter"
-                aria-label={t("Submit news", "వార్త పంపండి")}
-                className="p-2 text-yellow-400"
+              <div className="mast-side mast-left">
+                <button aria-label={t("Account and settings", "ఖాతా మరియు సెట్టింగ్‌లు")} onClick={() => go("settings")}>
+                  <UserRound size={22} />
+                </button>
+              </div>
+              <button
+                className="mast-brand-center"
+                aria-label="AT@Newslo"
+                onClick={() => document.querySelector(".home")?.scrollTo({ top: 0, behavior: "smooth" })}
               >
-                <CirclePlus size={22} />
-              </a>
+                <BrandLogo inverted showTagline />
+              </button>
+              <div className="mast-side mast-right">
+                <button className="language" onClick={() => language(te ? "en" : "te")}>
+                  {te ? "EN" : "తె"}
+                </button>
+                <a
+                  href="/reporter"
+                  aria-label={t("Submit news", "వార్త పంపండి")}
+                  className="p-2 text-yellow-400"
+                >
+                  <CirclePlus size={22} />
+                </a>
+              </div>
             </>
           ) : (
             <>
@@ -849,7 +859,9 @@ export function NewsApp() {
           )}
           {liveVideos.length > 0 ? (
             <>
-              <h2>{t("News videos", "వార్తల వీడియోలు")}</h2>
+              <div className="section-rule">
+                <span>{t("NEWS REELS", "న్యూస్ రీల్స్")}</span>
+              </div>
               <div className="clip-row no-scrollbar">
                 {liveVideos.map((vid, idx) => (
                   <button key={vid.id} onClick={() => setActiveVideoIdx(idx)}>

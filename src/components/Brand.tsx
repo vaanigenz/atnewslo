@@ -27,7 +27,6 @@ export function BrandLogo({
   showTagline?: boolean;
   compact?: boolean;
 }) {
-  const iconSize = compact ? 28 : showTagline ? 40 : 32;
   const heightPx = compact ? 30 : showTagline ? 48 : 38;
 
   // Light surfaces: flagship AT@Newslo broadcast ribbon PNG
@@ -49,26 +48,23 @@ export function BrandLogo({
     );
   }
 
-  // Dark navy headers: orbital AT@ icon + exact tri-color AT@Newslo wordmark
+  // Dark navy headers: centered full tri-color AT@Newslo wordmark (no duplicate AT@ icon)
   return (
-    <div className="inline-flex items-center gap-2.5 select-none">
-      <BrandMark size={iconSize} />
-      <div className="inline-flex flex-col leading-none">
-        <div
-          className={`inline-flex items-baseline italic font-display tracking-[-0.03em] ${
-            compact ? "text-[17px]" : showTagline ? "text-[24px]" : "text-[19px]"
-          }`}
-        >
-          <span className="font-black text-[#FF3939]">AT</span>
-          <span className="font-black mx-[0.5px] text-[#FFD000]">@</span>
-          <span className="font-black text-[#06A8E4]">Newslo</span>
-        </div>
-        {showTagline && (
-          <span className="text-[10.5px] font-medium mt-1 text-slate-300">
-            Voice of the Local · Andhra &amp; Telangana
-          </span>
-        )}
+    <div className="inline-flex flex-col items-center leading-none select-none">
+      <div
+        className={`inline-flex items-baseline italic font-display tracking-[-0.03em] ${
+          compact ? "text-[20px]" : showTagline ? "text-[24px]" : "text-[22px]"
+        }`}
+      >
+        <span className="font-black text-[#FF3939]">AT</span>
+        <span className="font-black mx-[0.5px] text-[#FFD000]">@</span>
+        <span className="font-black text-[#06A8E4]">Newslo</span>
       </div>
+      {showTagline && (
+        <span className="text-[8.5px] font-bold tracking-[0.2em] uppercase mt-1 text-slate-200/90">
+          Voice of the Local
+        </span>
+      )}
     </div>
   );
 }

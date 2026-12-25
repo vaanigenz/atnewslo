@@ -685,10 +685,37 @@ a.headline b {
   position: relative;
 }
 .front .dateline,
+.mast.mast-home {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: env(safe-area-inset-top) 8px 6px;
+  gap: 4px;
+}
+.mast-side {
+  display: flex;
+  align-items: center;
+}
+.mast-left {
+  justify-content: flex-start;
+}
+.mast-right {
+  justify-content: flex-end;
+  gap: 2px;
+}
+.mast-brand-center {
+  min-width: auto !important;
+  min-height: 44px;
+  padding: 2px 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
 .cover-strip {
-  background: var(--navy);
+  background: linear-gradient(180deg, var(--navy) 0%, var(--navy) 78%, var(--paper, #faf9f6) 78%, var(--paper, #faf9f6) 100%);
   color: white;
   margin-inline: calc(-1 * var(--g));
+  padding-top: 8px;
 }
 .front .dateline {
   padding-inline: var(--g);
@@ -733,10 +760,11 @@ a.headline b {
   background: linear-gradient(145deg, #23669d, #081d40);
 }
 .cover {
-  flex: 0 0 78%;
-  height: clamp(244px, 38dvh, 370px);
+  flex: 0 0 64%;
+  height: clamp(292px, 42dvh, 410px);
   border-radius: 20px;
   padding: 16px;
+  box-shadow: 0 10px 24px rgba(6, 35, 86, 0.22);
 }
 .cover img,
 .clip-row img,
@@ -807,14 +835,34 @@ a.headline b {
 }
 .dots button:after {
   content: "";
-  width: 6px;
-  height: 6px;
-  background: #ffffff69;
+  width: 7px;
+  height: 7px;
+  background: rgba(6, 35, 86, 0.22);
   border-radius: 9px;
 }
 .dots button[aria-current]:after {
-  width: 18px;
-  background: var(--gold);
+  width: 22px;
+  background: var(--navy);
+}
+.section-rule {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0 12px;
+}
+.section-rule::before,
+.section-rule::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--hairline, rgba(6, 35, 86, 0.14));
+}
+.section-rule span {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--navy);
+  white-space: nowrap;
 }
 .front .flash {
   padding: 13px 0;
@@ -827,8 +875,8 @@ a.headline b {
   flex: 1;
 }
 .clip-row button {
-  flex: 0 0 46%;
-  aspect-ratio: 3/4;
+  flex: 0 0 44%;
+  aspect-ratio: 9/13;
   padding: 12px;
   border-radius: 16px;
   justify-content: space-between;
