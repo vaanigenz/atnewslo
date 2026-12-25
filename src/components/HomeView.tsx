@@ -1,6 +1,6 @@
 "use client";
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowRight, ChevronRight, Compass, Landmark, Map as MapIcon, Play, PlusSquare, UserRound } from "lucide-react";
+import { ArrowRight, Briefcase, CalendarDays, ChevronRight, Compass, Landmark, Map as MapIcon, Play, PlusSquare, UserRound } from "lucide-react";
 import { LiveStateNews } from "./LiveStateNews";
 import { title, time } from "./reader-data";
 import type { Article, Lang } from "@/lib/types";
@@ -17,6 +17,7 @@ export interface HomeCoverItem {
   countLabel: string;
   cta: string;
   img?: string;
+  variant?: "photo" | "calendar" | "jobs";
   onClick: () => void;
 }
 
@@ -125,14 +126,24 @@ export function HomeView({
           onScroll={(e) => {
             const el = e.currentTarget;
             savedScroll.primary = el.scrollLeft;
+            const maxScroll = Math.max(1, el.scrollWidth - el.clientWidth);
+            if (el.scrollLeft >= maxScroll - 10) {
+              if (slide !== covers.length - 1) setSlide(covers.length - 1);
+              return;
+            }
             const w = (el.firstElementChild as HTMLElement | null)?.clientWidth || 212;
             const next = Math.max(0, Math.min(covers.length - 1, Math.round(el.scrollLeft / (w + 8))));
             if (next !== slide) setSlide(next);
           }}
         >
           {covers.map((c) => (
-            <button key={c.id} type="button" className="rn-cover-card" onClick={c.onClick}>
-              {c.img && !lite && (
+            <button
+              key={c.id}
+              type="button"
+              className={"rn-cover-card" + (c.variant === "calendar" ? " is-cal" : c.variant === "jobs" ? " is-jobs" : "")}
+              onClick={c.onClick}
+            >
+              {c.img && !lite && !c.variant && (
                 <img
                   src={c.img}
                   alt=""
@@ -141,6 +152,8 @@ export function HomeView({
                   onError={(e) => (e.currentTarget.hidden = true)}
                 />
               )}
+              {c.variant === "calendar" && <CalendarDays className="rn-cover-motif" size={88} aria-hidden />}
+              {c.variant === "jobs" && <Briefcase className="rn-cover-motif" size={88} aria-hidden />}
               <div className="rn-cover-scrim" />
               <div className="rn-cover-top">
                 <b className="rn-cover-num">{c.num}</b>

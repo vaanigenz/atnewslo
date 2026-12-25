@@ -2,80 +2,119 @@
 
 import React, { useMemo, useState } from "react";
 import { CheckCircle2, LocateFixed, MapPin, Search, X } from "lucide-react";
-import { MARKAPUR_MANDALS } from "@/lib/markapur-data";
+import { findNearestMarkapurMandal, haversineKm, MARKAPUR_MANDALS, suggestOutsideRegion } from "@/lib/markapur-data";
 import type { Lang, PincodeEntry } from "@/lib/types";
 
+const SPELLING_ALIASES: Record<string, string[]> = {
+  markapuram: ["markapur", "మార్కాపురం"],
+  cumbum: ["kambham", "kambam", "కంభం"],
+  giddalur: ["giddaluru", "గిద్దలూరు"],
+  bestavaripeta: ["besthavaripeta", "బేస్తవారిపేట"],
+  kanigiri: ["kanigir", "కనిగిరి"],
+  podili: ["పొదిలి"],
+  dornala: ["దొర్నాల", "దోర్నాల"],
+};
+
+function matchesPlace(hay: string, q: string, mandalId?: string): boolean {
+  if (hay.includes(q)) return true;
+  if (!mandalId) return false;
+  const aliases = SPELLING_ALIASES[mandalId];
+  return Boolean(aliases && aliases.some((a) => a.includes(q) || q.includes(a)));
+}
+
 /**
- * Location Picker Modal (Village / Mandal / 6-digit Pincode + GPS + Confirm Dialog)
+ * Location Picker Modal (Village / Mandal / 6-digit Pincode + Distance-Checked GPS + Confirm Dialog)
  */
 export function LocationPickerModal({
   lang,
   currentMandalId,
   onSelectMandal,
+  onSwitchEdition,
   onClose
 }: {
   lang: Lang;
   currentMandalId: string;
-  onSelectMandal: (mandalId: string, label?: string, selection?:PincodeEntry) => void;
+  onSelectMandal: (mandalId: string, label?: string, selection?: PincodeEntry) => void;
+  onSwitchEdition?: (edition: "ap" | "ts" | "india") => void;
   onClose: () => void;
 }) {
-  const [directory,places]=useState<PincodeEntry[]>([]);
-  React.useEffect(()=>{fetch("/api/places").then(r=>r.json()).then(d=>{if(d.ok)places(d.items);}).catch(()=>{});},[]);
+  const [directory, places] = useState<PincodeEntry[]>([]);
+  React.useEffect(() => {
+    fetch("/api/places")
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.ok && Array.isArray(d.items)) places(d.items);
+      })
+      .catch(() => {});
+  }, []);
   const [query, setQuery] = useState("");
   const [gpsStatus, setGpsStatus] = useState<string | null>(null);
+  const [outsideRegion, setOutsideRegion] = useState<"ap" | "ts" | "india" | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<PincodeEntry | null>(null);
 
   const pincodeMatches = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return directory.slice(0, 6);
-    return directory.filter(
-      (p) =>
-        p.pincode.includes(q) ||
-        p.villageEn.toLowerCase().includes(q) ||
-        p.mandalEn.toLowerCase().includes(q) ||
-        p.villageTe.toLowerCase().includes(q)
-    );
-  }, [query,directory]);
+    return directory.filter((p) => {
+      const hay = `${p.pincode} ${p.villageEn} ${p.mandalEn} ${p.villageTe} ${p.mandalTe}`.toLowerCase();
+      return matchesPlace(hay, q, p.mandalId);
+    });
+  }, [query, directory]);
 
   const mandalMatches = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return MARKAPUR_MANDALS;
-    return MARKAPUR_MANDALS.filter(
-      (m) => m.nameEn.toLowerCase().includes(q) || m.nameTe.toLowerCase().includes(q)
+    return MARKAPUR_MANDALS.filter((m) =>
+      matchesPlace(`${m.nameEn} ${m.nameTe}`.toLowerCase(), q, m.id)
     );
   }, [query]);
 
   const tryGps = () => {
+    setOutsideRegion(null);
     if (typeof navigator === "undefined" || !navigator.geolocation) {
-      setGpsStatus(lang==="te"?"మీ పరికరంలో స్థాన సేవలు అందుబాటులో లేవు. పిన్‌కోడ్‌తో వెతకండి.":"GPS is not supported on this device. Search by pincode instead.");
+      setGpsStatus(
+        lang === "te"
+          ? "మీ పరికరంలో స్థాన సేవలు అందుబాటులో లేవు. గ్రామం లేదా మండలం వెతకండి."
+          : "GPS is not supported on this device. Search by village or mandal instead."
+      );
       return;
     }
-    setGpsStatus(lang==="te"?"సమీప మండలాన్ని గుర్తిస్తున్నాం…":"Detecting your nearest mandal...");
+    setGpsStatus(lang === "te" ? "సమీప మండలాన్ని గుర్తిస్తున్నాం…" : "Checking your location...");
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        // Pick closest mandal by lat/lng
-        let best = MARKAPUR_MANDALS[0];
-        let bestDist = Infinity;
-        for (const m of MARKAPUR_MANDALS) {
-          const d = Math.hypot(m.lat - pos.coords.latitude, m.lng - pos.coords.longitude);
-          if (d < bestDist) {
-            bestDist = d;
-            best = m;
-          }
+        const { latitude, longitude } = pos.coords;
+        const nearest = findNearestMarkapurMandal(latitude, longitude, 55);
+        if (!nearest) {
+          const distMarkapur = Math.round(haversineKm(latitude, longitude, 15.7351, 79.2704));
+          const region = suggestOutsideRegion(latitude, longitude);
+          setOutsideRegion(region);
+          const regTe = region === "ts" ? "తెలంగాణ" : region === "ap" ? "ఆంధ్రప్రదేశ్" : "జాతీయం (భారతదేశం)";
+          const regEn = region === "ts" ? "Telangana" : region === "ap" ? "Andhra Pradesh" : "India";
+          setGpsStatus(
+            lang === "te"
+              ? `మీరు మార్కాపురం జిల్లాకు బయట ఉన్నారు (సుమారు ${distMarkapur} కి.మీ దూరం). ${regTe} వార్తలు చూడండి లేదా కింద నుండి మండలం ఎంచుకోండి.`
+              : `You appear to be outside Markapuram district (~${distMarkapur} km away). Switch to ${regEn} news or pick a mandal manually.`
+          );
+          return;
         }
         setGpsStatus(null);
+        setOutsideRegion(null);
         setPendingConfirm({
           pincode: "GPS",
-          villageEn: best.nameEn,
-          villageTe: best.nameTe,
-          mandalId: best.id,
-          mandalEn: best.nameEn,
-          mandalTe: best.nameTe,
-          districtEn: "Markapur"
+          villageEn: nearest.mandal.nameEn,
+          villageTe: nearest.mandal.nameTe,
+          mandalId: nearest.mandal.id,
+          mandalEn: nearest.mandal.nameEn,
+          mandalTe: nearest.mandal.nameTe,
+          districtEn: "Markapuram"
         });
       },
       () => {
-        setGpsStatus(lang==="te"?"మీ స్థానాన్ని గుర్తించలేకపోయాం. గ్రామం పేరు లేదా పిన్‌కోడ్ నమోదు చేయండి.":"Failed to get your location. Please enter your village name or 6-digit pincode.");
+        setGpsStatus(
+          lang === "te"
+            ? "మీ స్థానాన్ని గుర్తించలేకపోయాం. గ్రామం పేరు లేదా మండలం ఎంచుకోండి."
+            : "Could not access GPS. Please select your mandal manually."
+        );
       },
       { timeout: 6000 }
     );
@@ -104,7 +143,7 @@ export function LocationPickerModal({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={lang === "te" ? "గ్రామం / మండలం / పిన్‌కోడ్ (ఉదా: 523333)" : "Village, mandal or pincode (e.g. 523333)"}
-              className="w-full pl-9 pr-3 py-2.5 rounded-xl text-sm bg-[var(--paper)] border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-[#062356]"
+              className="w-full pl-9 pr-3 py-2.5 min-h-[44px] rounded-xl text-[16px] bg-[var(--paper)] border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-[#062356]"
             />
           </div>
 
@@ -118,8 +157,24 @@ export function LocationPickerModal({
           </button>
 
           {gpsStatus && (
-            <div className="text-[11px] font-semibold px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800">
-              {gpsStatus}
+            <div className="text-[12px] font-semibold px-3 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800 space-y-2">
+              <p className="m-0">{gpsStatus}</p>
+              {outsideRegion && onSwitchEdition && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSwitchEdition(outsideRegion);
+                    onClose();
+                  }}
+                  className="w-full min-h-[40px] rounded-lg bg-[#062356] text-[#FFD000] font-bold text-xs"
+                >
+                  {outsideRegion === "ts"
+                    ? lang === "te" ? "తెలంగాణ వార్తలు చూడండి" : "Switch to Telangana news"
+                    : outsideRegion === "ap"
+                      ? lang === "te" ? "ఆంధ్రప్రదేశ్ వార్తలు చూడండి" : "Switch to Andhra Pradesh news"
+                      : lang === "te" ? "జాతీయ వార్తలు చూడండి" : "Switch to India news"}
+                </button>
+              )}
             </div>
           )}
 

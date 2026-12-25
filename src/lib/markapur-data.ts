@@ -29,3 +29,71 @@ export const MARKAPUR_MANDALS: Mandal[] = [
 export function isValidMandalId(value: string) {
   return value === "all" || MARKAPUR_MANDALS.some(m => m.id === value);
 }
+
+/** Great-circle distance in kilometers between two WGS84 coordinates. */
+export function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+/**
+ * Finds the nearest Markapuram mandal ONLY if within `maxKm` (default 55 km).
+ * Returns null for distant cities (e.g. Hyderabad ~200 km) so users are never misassigned.
+ */
+export function findNearestMarkapurMandal(
+  lat: number,
+  lng: number,
+  maxKm = 55
+): { mandal: Mandal; distanceKm: number } | null {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  let best: Mandal | null = null;
+  let bestDist = Infinity;
+  for (const m of MARKAPUR_MANDALS) {
+    const d = haversineKm(lat, lng, m.lat, m.lng);
+    if (d < bestDist) {
+      bestDist = d;
+      best = m;
+    }
+  }
+  if (!best || bestDist > maxKm) return null;
+  return { mandal: best, distanceKm: bestDist };
+}
+
+/** Distance-based state suggestion for coordinates outside Markapuram district. */
+export function suggestOutsideRegion(lat: number, lng: number): "ts" | "ap" | "india" {
+  const tsCities: Array<[number, number]> = [
+    [17.385, 78.4867], // Hyderabad
+    [17.9689, 79.5941], // Warangal
+    [18.6725, 78.0941], // Nizamabad
+    [18.4386, 79.1288], // Karimnagar
+    [17.2473, 80.1514], // Khammam
+    [17.0575, 79.2684], // Nalgonda
+    [16.7488, 78.0035], // Mahabubnagar
+    [19.6641, 78.532], // Adilabad
+  ];
+  const apCities: Array<[number, number]> = [
+    [16.5062, 80.648], // Vijayawada
+    [16.573, 80.3575], // Amaravati
+    [16.3067, 80.4365], // Guntur
+    [17.6868, 83.2185], // Visakhapatnam
+    [13.6288, 79.4192], // Tirupati
+    [14.4426, 79.9865], // Nellore
+    [15.8281, 78.0373], // Kurnool
+    [14.6819, 77.6006], // Anantapur
+    [17.0005, 81.804], // Rajahmundry
+    [16.9891, 82.2475], // Kakinada
+    [15.5057, 80.0499], // Ongole
+  ];
+  const nearest = (pts: Array<[number, number]>) =>
+    Math.min(...pts.map(([la, ln]) => haversineKm(lat, lng, la, ln)));
+  const dTs = nearest(tsCities);
+  const dAp = nearest(apCities);
+  if (Math.min(dTs, dAp) > 260) return "india";
+  return dTs < dAp ? "ts" : "ap";
+}

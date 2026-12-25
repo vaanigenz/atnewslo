@@ -81,6 +81,7 @@ export function Photo({
   return (
     <button
       className={small ? "thumb" : "reader-photo"}
+      data-photo-tap={small ? undefined : "true"}
       onClick={open}
       aria-label={te ? "పూర్తి చిత్రం" : "View full photo"}
     >
@@ -121,6 +122,7 @@ type StoryProps = {
   pageIndex?: number;
   totalCount?: number;
   hasMore?: boolean;
+  controlsOpen?: boolean;
 };
 
 function WhatsAppGlyph({ size = 22 }: { size?: number }) {
@@ -142,6 +144,7 @@ export function Story({
   pageIndex = 0,
   totalCount = 1,
   hasMore = false,
+  controlsOpen = false,
 }: StoryProps) {
   const te = lang === "te";
   const [reaction, setReaction] = useState("");
@@ -243,7 +246,7 @@ export function Story({
                 </div>
                 <div className="rn-local-right">
                   {a.shortCode && <span className="rn-short-pill">atn.co/{a.shortCode}</span>}
-                  <small>{te ? "మార్కాపురం (D)" : "Markapuram (D)"}</small>
+                  <small>{te ? "మార్కాపురం జిల్లా" : "Markapuram (D)"}</small>
                 </div>
               </>
             ) : (
@@ -298,31 +301,50 @@ export function Story({
         </small>
       )}
 
-      {/* White bottom action row with raised central green WhatsApp share button */}
-      <div className="rn-story-actions" data-control>
-        <button
-          type="button"
-          className="rn-act"
-          aria-label={te ? "ఇష్టం" : "Like"}
-          aria-pressed={reaction === "like"}
-          disabled={busy || isExternal}
-          onClick={() => react("like")}
-        >
-          <ThumbsUp size={19} strokeWidth={1.8} />
-          {!isExternal && <span>{counts.like || 0}</span>}
-        </button>
-
-        <button
-          type="button"
-          className="rn-act"
-          aria-label={te ? "ఇష్టం లేదు" : "Dislike"}
-          aria-pressed={reaction === "dislike"}
-          disabled={busy || isExternal}
-          onClick={() => react("dislike")}
-        >
-          <ThumbsDown size={19} strokeWidth={1.8} />
-          {!isExternal && <span>{counts.dislike || 0}</span>}
-        </button>
+      {/* White bottom action bar — mathematically centered green WhatsApp circle */}
+      <div
+        className={"rn-story-actions" + (controlsOpen ? " occluded" : "")}
+        data-control
+        inert={controlsOpen}
+      >
+        <div className="rn-act-group left">
+          {isExternal ? (
+            <a
+              href={a.sourceUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rn-act-link-pill"
+            >
+              <ArrowUpRight size={15} />
+              <span>{te ? "మూలం" : "Source"}</span>
+            </a>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="rn-act"
+                aria-label={te ? "ఇష్టం" : "Like"}
+                aria-pressed={reaction === "like"}
+                disabled={busy}
+                onClick={() => react("like")}
+              >
+                <ThumbsUp size={19} strokeWidth={1.8} />
+                <span>{counts.like || 0}</span>
+              </button>
+              <button
+                type="button"
+                className="rn-act"
+                aria-label={te ? "ఇష్టం లేదు" : "Dislike"}
+                aria-pressed={reaction === "dislike"}
+                disabled={busy}
+                onClick={() => react("dislike")}
+              >
+                <ThumbsDown size={19} strokeWidth={1.8} />
+                <span>{counts.dislike || 0}</span>
+              </button>
+            </>
+          )}
+        </div>
 
         <button
           type="button"
@@ -336,61 +358,74 @@ export function Story({
           <small>{te ? "షేర్" : "SHARE"}</small>
         </button>
 
-        <button
-          type="button"
-          className="rn-act"
-          aria-label={te ? "వ్యాఖ్యలు" : "Comments"}
-          disabled={isExternal}
-          onClick={() => open("comments")}
-        >
-          <MessageCircle size={19} strokeWidth={1.8} />
-          {!isExternal && <span>{commentCount ?? ""}</span>}
-        </button>
-
-        <div className="rn-more-wrap">
+        <div className="rn-act-group right">
+          {!isExternal && (
+            <button
+              type="button"
+              className="rn-act"
+              aria-label={te ? "వ్యాఖ్యలు" : "Comments"}
+              onClick={() => open("comments")}
+            >
+              <MessageCircle size={19} strokeWidth={1.8} />
+              <span>{commentCount ?? 0}</span>
+            </button>
+          )}
+          <div className="rn-more-wrap">
+            <button
+              type="button"
+              className="rn-act"
+              aria-label={te ? "మరిన్ని ఎంపికలు" : "More options"}
+              aria-expanded={moreOpen}
+              onClick={() => setMoreOpen((v) => !v)}
+            >
+              <MoreVertical size={19} strokeWidth={1.9} />
+            </button>
+            {moreOpen && (
+              <div className="rn-more-menu" onClick={() => setMoreOpen(false)}>
+                {!isExternal && (
+                  <button type="button" onClick={toggle}>
+                    <Bookmark size={15} fill={bookmark ? "currentColor" : "none"} />
+                    {bookmark ? (te ? "సేవ్ తీసివేయండి" : "Remove bookmark") : te ? "సేవ్ చేయండి" : "Bookmark"}
+                  </button>
+                )}
+                {!isExternal && (
+                  <button type="button" onClick={() => open("report")}>
+                    <Flag size={15} /> {te ? "ఫిర్యాదు" : "Report error"}
+                  </button>
+                )}
+                {a.sourceUrl ? (
+                  <a href={a.sourceUrl} target="_blank" rel="noopener noreferrer">
+                    <ArrowUpRight size={15} /> {te ? "మూల కథనం" : "Original source"}
+                  </a>
+                ) : (
+                  <button type="button" onClick={() => open("read")}>
+                    <ArrowUpRight size={15} /> {te ? "పూర్తి కథనం" : "Full details"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const url =
+                      isExternal && a.sourceUrl
+                        ? a.sourceUrl
+                        : `${window.location.origin}/?story=${encodeURIComponent(a.slug)}`;
+                    navigator.clipboard?.writeText(url).catch(() => {});
+                  }}
+                >
+                  <Share2 size={15} /> {te ? "లింక్ కాపీ చేయండి" : "Copy link"}
+                </button>
+              </div>
+            )}
+          </div>
           <button
             type="button"
-            className="rn-act"
-            aria-label={te ? "మరిన్ని ఎంపికలు" : "More options"}
-            aria-expanded={moreOpen}
-            onClick={() => setMoreOpen((v) => !v)}
+            className="rn-act rn-act-share"
+            aria-label={te ? "షేర్ కార్డ్" : "Share"}
+            onClick={() => (isExternal ? handleWhatsApp() : open("share"))}
           >
-            <MoreVertical size={19} strokeWidth={1.9} />
+            <Share2 size={20} strokeWidth={2} />
           </button>
-          {moreOpen && (
-            <div className="rn-more-menu" onClick={() => setMoreOpen(false)}>
-              {!isExternal && (
-                <button type="button" onClick={toggle}>
-                  <Bookmark size={15} fill={bookmark ? "currentColor" : "none"} />
-                  {bookmark ? (te ? "సేవ్ తీసివేయండి" : "Remove bookmark") : te ? "సేవ్ చేయండి" : "Bookmark"}
-                </button>
-              )}
-              {!isExternal && (
-                <button type="button" onClick={() => open("report")}>
-                  <Flag size={15} /> {te ? "ఫిర్యాదు" : "Report error"}
-                </button>
-              )}
-              {a.sourceUrl ? (
-                <a href={a.sourceUrl} target="_blank" rel="noopener noreferrer">
-                  <ArrowUpRight size={15} /> {te ? "మూల కథనం" : "Original source"}
-                </a>
-              ) : (
-                <button type="button" onClick={() => open("read")}>
-                  <ArrowUpRight size={15} /> {te ? "పూర్తి కథనం" : "Full details"}
-                </button>
-              )}
-            </div>
-          )}
         </div>
-
-        <button
-          type="button"
-          className="rn-act rn-act-share"
-          aria-label={te ? "షేర్ కార్డ్" : "Share"}
-          onClick={() => (isExternal ? handleWhatsApp() : open("share"))}
-        >
-          <Share2 size={20} strokeWidth={2} />
-        </button>
       </div>
     </article>
   );

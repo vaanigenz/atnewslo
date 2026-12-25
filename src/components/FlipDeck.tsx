@@ -2,7 +2,7 @@
 import React, { useEffect, useRef } from "react";
 
 const INTERACTIVE =
-  "a,button,input,textarea,select,label,video,iframe,[data-control],[role=button],[data-hscroll]";
+  "a,button:not([data-photo-tap]),input,textarea,select,label,video,iframe,[data-control],[role=button]:not([data-photo-tap]),[data-hscroll]";
 
 /**
  * Vertical editorial pager matching the Way2News recording (00:26–00:27, 00:34–00:42):
@@ -241,8 +241,10 @@ export function FlipDeck<T extends { id: string }>({
       pointerId = -1;
 
       if (!wasAxis) {
-        // Clean tap on neutral background toggles controls mode
+        // Short tap on photo opens full photo; neutral tap toggles controls mode
         if (e.type === "pointerup" && Math.abs(finalY) < 8 && Math.abs(e.clientX - startX) < 8) {
+          const hit = document.elementFromPoint(e.clientX, e.clientY);
+          if (hit?.closest("[data-photo-tap]")) return;
           current.current.onBackgroundTap?.();
         }
         return;

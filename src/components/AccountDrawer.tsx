@@ -99,7 +99,7 @@ export function AccountDrawer({
             </div>
             <div className="rn-drawer-id-copy">
               <strong>{signedIn ? t("Signed-in reader", "సైన్-ఇన్ పాఠకులు") : t("Guest reader", "అతిథి పాఠకులు")}</strong>
-              <small>AT@Newslo · Markapur &amp; AP/TS</small>
+              <small>{te ? "AT@Newslo · మార్కాపురం, AP/TS" : "AT@Newslo · Markapuram, AP/TS"}</small>
             </div>
             <button type="button" className="rn-lang-chip" onClick={onToggleLang}>
               {te ? "EN" : "తెలుగు"}

@@ -218,7 +218,7 @@ export function CategoriesSheet({
                       </span>
                       <span className="rn-fav-copy">
                         <strong>{villageLabel || place}</strong>
-                        <small>{place}, Markapuram</small>
+                        <small>{place}, {te ? "మార్కాపురం" : "Markapuram"}</small>
                       </span>
                       <Pencil size={14} className="rn-fav-edit" />
                     </button>

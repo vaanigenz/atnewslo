@@ -1,5 +1,5 @@
 "use client";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -51,20 +51,29 @@ type Panel =
   | "report"
   | "comments";
 
+type GoOpts = {
+  category?: string;
+  unread?: boolean;
+  viral?: boolean;
+};
+
 export function NewsApp() {
   const [ready, start] = useState(false);
   const [splashDone, setSplashDone] = useState(false);
   const [lang, language] = useState<Lang>("te");
+  const [dark, setDark] = useState(false);
   const [mandal, locate] = useState("all");
   const [village, choose] = useState<PincodeEntry | undefined>();
   const [page, navigate] = useState<Page>("all"); // Cold launch enters News reader first!
   const [category, filter] = useState("");
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [unreadSnapshot, setUnreadSnapshot] = useState<Set<string> | null>(null);
+  const [viralOnly, setViralOnly] = useState(false);
   const [controls, setControls] = useState(false);
   const [query, type] = useState("");
   const [term, submit] = useState("");
   const [slug, open] = useState("");
-  const [panel, show] = useState<Panel>(null);
+  const [panel, showRaw] = useState<Panel>(null);
   const [refresh, setRefresh] = useState(0);
   const [position, setPosition] = useState(0);
   const [marks, bookmark] = useState<string[]>([]);
@@ -84,7 +93,12 @@ export function NewsApp() {
   const [reelIndex, setReelIndex] = useState(0);
   const [deskTab, setDeskTab] = useState(0);
 
+  // Saved positions keyed by feedKey so returning from Home/Categories/Post restores exact article
+  const savedPositions = useRef<Map<string, { index: number; id: string }>>(new Map());
+  // Anchor tracks the currently active story ONLY for background refresh reconciliation
   const anchor = useRef<{ key: string; id: string } | null>(null);
+  const lastRowsRef = useRef<{ key: string; firstId: string; len: number }>({ key: "", firstId: "", len: 0 });
+  const lastFocusRef = useRef<HTMLElement | null>(null);
   const seen = useRef(new Set<string>());
   const lastReaderPage = useRef<Edition>("all");
   const prevPage = useRef<Page>("all");
@@ -103,6 +117,23 @@ export function NewsApp() {
       : t("Markapuram", "మార్కాపురం");
   const localNavLabel = village || mandalObj ? place : t("Local", "మార్కాపురం");
 
+  // Panel open/close with focus restoration & shallow history push
+  const show = useCallback((next: Panel) => {
+    showRaw((curr) => {
+      if (next && !curr) {
+        lastFocusRef.current = (document.activeElement as HTMLElement | null) || null;
+        try {
+          window.history.pushState({ rnOverlay: next }, "");
+        } catch {
+          // Ignore history restrictions
+        }
+      } else if (!next && curr) {
+        window.setTimeout(() => lastFocusRef.current?.focus?.(), 0);
+      }
+      return next;
+    });
+  }, []);
+
   // Hydrate prefs + initial URL route
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -114,6 +145,9 @@ export function NewsApp() {
       locate(savedPlace.mandalId);
     }
     language(localStorage.getItem("at_lang") === "en" ? "en" : "te");
+    const savedDark = localStorage.getItem("at_theme") === "dark";
+    setDark(savedDark);
+    document.documentElement.classList.toggle("dark", savedDark);
     bookmark(stored("marks", []));
     setReadIds(stored("read.ids", []));
     enlarge(stored("large", false));
@@ -136,6 +170,17 @@ export function NewsApp() {
     const timer = window.setTimeout(() => setSplashDone(true), 420);
     return () => window.clearTimeout(timer);
   }, []);
+
+  // Sync dark mode class
+  useEffect(() => {
+    if (!ready) return;
+    document.documentElement.classList.toggle("dark", dark);
+    try {
+      localStorage.setItem("at_theme", dark ? "dark" : "light");
+    } catch {
+      // Ignore storage quota
+    }
+  }, [dark, ready]);
 
   // Auth listener
   useEffect(() => {
@@ -166,31 +211,77 @@ export function NewsApp() {
       } else if (controls) {
         setControls(false);
       } else if (page !== "home") {
-        navigate(prevPage.current === page ? "home" : prevPage.current);
+        const target = prevPage.current === page ? "home" : prevPage.current;
+        navigate(target);
       }
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, [panel, controls, page]);
+  }, [panel, controls, page, show]);
 
-  // Helper navigation
-  function go(next: Page) {
-    if (next !== page) prevPage.current = page;
+  // Feed keys
+  const keyFor = useCallback(
+    (e: Edition) =>
+      "edition=" +
+      e +
+      (e === "local"
+        ? "&mandal=" + mandal + (village?.placeId ? "&place=" + encodeURIComponent(village.placeId) : "")
+        : ""),
+    [mandal, village?.placeId],
+  );
+
+  // Helper navigation — atomic category / unread / viral updates (fixes BUG-09 & BUG-20 & BUG-30!)
+  function go(next: Page, opts?: GoOpts) {
+    if (next !== page) {
+      prevPage.current = page;
+      try {
+        window.history.pushState({ rnPage: next }, "");
+      } catch {
+        // Ignore history restrictions
+      }
+    }
     if (next === "all" || next === "local" || next === "ap" || next === "ts" || next === "india") {
       lastReaderPage.current = next;
     }
     show(null);
     setControls(false);
-    if (next !== "all") setUnreadOnly(false);
+
+    const nextCategory = opts?.category !== undefined ? opts.category : next === page ? category : "";
+    const nextUnread = opts?.unread !== undefined ? opts.unread : false;
+    const nextViral = opts?.viral !== undefined ? opts.viral : false;
+
+    filter(nextCategory);
+    setUnreadOnly(nextUnread);
+    setViralOnly(nextViral);
+    if (nextUnread) {
+      setUnreadSnapshot(new Set(readIds));
+    } else {
+      setUnreadSnapshot(null);
+    }
+
     if (next === "saved") selectSaved(stored("marks", []));
     if (next !== "search") {
       type("");
       submit("");
     }
-    if (next !== page) {
-      filter("");
+
+    // Restore saved reading position when returning to a reader feed without changing filter
+    const isFilterChange = opts?.category !== undefined || opts?.unread !== undefined || opts?.viral !== undefined;
+    if (!isFilterChange && (next === "all" || next === "local" || next === "ap" || next === "ts" || next === "india")) {
+      const targetKey = keyFor(next) + (nextCategory && nextCategory !== "press" ? "&category=" + nextCategory : "");
+      const saved = savedPositions.current.get(targetKey);
+      if (saved) {
+        setPosition(saved.index);
+        anchor.current = { key: targetKey, id: saved.id };
+      } else {
+        setPosition(0);
+        anchor.current = null;
+      }
+    } else {
       setPosition(0);
+      anchor.current = null;
     }
+
     navigate(next);
   }
 
@@ -203,16 +294,9 @@ export function NewsApp() {
     show(null);
     setControls(false);
     setPosition(0);
+    anchor.current = null;
     navigate("story");
   }
-
-  // Feed keys
-  const keyFor = (e: Edition) =>
-    "edition=" +
-    e +
-    (e === "local"
-      ? "&mandal=" + mandal + (village?.placeId ? "&place=" + encodeURIComponent(village.placeId) : "")
-      : "");
 
   const latest = useFeed(ready ? "edition=all" : "", refresh, home || page === "all", lang);
   const localFeed = useFeed(ready ? keyFor("local") : "", refresh, home, lang);
@@ -220,23 +304,31 @@ export function NewsApp() {
   const tsFeed = useFeed(ready && (home || panel === "categories") ? "edition=ts" : "", refresh, home, lang);
   const indiaFeed = useFeed(ready && (home || panel === "categories") ? "edition=india" : "", refresh, home, lang);
 
-  // Live reels/videos
+  // Live reels/videos synced on same 5-minute cadence (visibility-aware — fixes BUG-25!)
   useEffect(() => {
     if (!ready) return;
     const c = new AbortController();
-    setVideosLoading(true);
-    request("/api/videos?limit=16", undefined, c.signal)
-      .then((res) => {
+    async function loadVideos() {
+      if (document.hidden || c.signal.aborted) return;
+      setVideosLoading(true);
+      try {
+        const res = await request("/api/videos?limit=16", undefined, c.signal);
         if (!c.signal.aborted && Array.isArray(res?.items)) setLiveVideos(res.items as VideoFeedItem[]);
-      })
-      .catch(() => {})
-      .finally(() => {
+      } catch {
+        // Keep previously loaded clips on transient failure
+      } finally {
         if (!c.signal.aborted) setVideosLoading(false);
-      });
-    return () => c.abort();
+      }
+    }
+    void loadVideos();
+    const timer = window.setInterval(loadVideos, 300_000);
+    return () => {
+      c.abort();
+      window.clearInterval(timer);
+    };
   }, [ready, refresh]);
 
-  // Markapur external press links (cached/refreshed every 5 min)
+  // Markapur external press links (refreshed every 5 min)
   useEffect(() => {
     if (!ready) return;
     const c = new AbortController();
@@ -276,7 +368,6 @@ export function NewsApp() {
     [press, village, mandal, te],
   );
 
-  // Convert image-backed Markapur press links into swipeable Article slides
   const pressSlides: Article[] = useMemo(
     () =>
       links
@@ -317,7 +408,7 @@ export function NewsApp() {
     [links],
   );
 
-  // Active reader feed
+  // Active reader feed key
   const feedKey =
     !ready || !isReader
       ? ""
@@ -337,38 +428,69 @@ export function NewsApp() {
 
   const rows: Article[] = useMemo(() => {
     if (!feedKey) return [];
-    let list: Article[] = feed.items;
+    let list: Article[] = [...feed.items];
     if (page === "local") {
-      const base = category === "press" ? [] : feed.items;
+      const base = category === "press" ? [] : list;
       const seenUrls = new Set(base.map((x) => x.sourceUrl).filter(Boolean));
       list = [
         ...base,
         ...(!category || category === "press" ? pressSlides.filter((x) => !seenUrls.has(x.sourceUrl)) : []),
       ].sort((a, b) => Date.parse(b.publishedISO || "") - Date.parse(a.publishedISO || ""));
     }
+    if (viralOnly && page === "all") {
+      list.sort((a, b) => b.shares + b.likes - (a.shares + a.likes));
+    }
     if (unreadOnly && page === "all") {
-      const filtered = list.filter((x) => !readIds.includes(x.id));
-      return filtered;
+      // Snapshot read IDs at session start so active article NEVER vanishes mid-read (BUG-06!)
+      const snapshot = unreadSnapshot || new Set(readIds);
+      return list.filter((x) => !snapshot.has(x.id));
     }
     return list;
-  }, [feedKey, feed.items, page, category, pressSlides, unreadOnly, readIds]);
+  }, [feedKey, feed.items, page, category, pressSlides, viralOnly, unreadOnly, unreadSnapshot, readIds]);
 
-  // Preserve reading position by ID across refreshes
-  const [newer, setNewer] = useState(0);
-  const previous = anchor.current;
-  const found =
-    previous && previous.key === feedKey && !feed.loading
-      ? rows.findIndex((row) => row.id === previous.id)
-      : -1;
-  const index = found >= 0 ? found : position < rows.length ? position : 0;
+  // Safe current index
+  const index = position < rows.length ? position : 0;
   const a = rows[index];
+  const [newer, setNewer] = useState(0);
 
-  React.useLayoutEffect(() => {
-    if (found > position && position === 0) setNewer(found);
-    if (index !== position) setPosition(index);
-    if (!a || index === 0) setNewer(0);
-    anchor.current = a ? { key: feedKey, id: a.id } : null;
-  });
+  // Reconcile anchor ONLY when the feed itself refreshes (never overriding intentional swipes — fixes BUG-01 & BUG-04!)
+  useEffect(() => {
+    if (!feedKey || feed.loading || rows.length === 0) return;
+    const prev = lastRowsRef.current;
+    const feedChanged = prev.key === feedKey && prev.firstId !== "" && prev.firstId !== rows[0]?.id;
+    lastRowsRef.current = { key: feedKey, firstId: rows[0]?.id || "", len: rows.length };
+
+    if (feedChanged && anchor.current?.key === feedKey) {
+      const foundIdx = rows.findIndex((r) => r.id === anchor.current!.id);
+      if (foundIdx > 0) {
+        setPosition(foundIdx);
+        setNewer(foundIdx);
+      }
+    }
+  }, [feedKey, feed.loading, rows]);
+
+  // Intentional user navigation — updates BOTH position AND anchor atomically!
+  const goToIndex = useCallback(
+    (nextIdx: number) => {
+      const clamped = Math.max(0, Math.min(rows.length - 1, nextIdx));
+      setPosition(clamped);
+      if (clamped === 0) setNewer(0);
+      const target = rows[clamped];
+      if (target && feedKey) {
+        anchor.current = { key: feedKey, id: target.id };
+        savedPositions.current.set(feedKey, { index: clamped, id: target.id });
+      }
+    },
+    [rows, feedKey],
+  );
+
+  // Infinite pagination — preload next batch when within 4 articles of the end (fixes BUG-05!)
+  useEffect(() => {
+    if (!isReader || !feed.more || feed.loading || unreadOnly || rows.length === 0) return;
+    if (index >= rows.length - 4) {
+      feed.loadMore();
+    }
+  }, [isReader, index, rows.length, feed.more, feed.loading, unreadOnly, feed]);
 
   // Dwell-based read/view tracking (deduplicated)
   useEffect(() => {
@@ -389,7 +511,6 @@ export function NewsApp() {
     return () => window.clearTimeout(timer);
   }, [a?.id, isReader, panel]);
 
-  // Real unread count (never fabricated!)
   const realUnreadCount = useMemo(
     () => latest.items.filter((x) => !readIds.includes(x.id)).length,
     [latest.items, readIds],
@@ -401,9 +522,8 @@ export function NewsApp() {
   const topLocalImg =
     localFeed.items.find((x) => x.imageUrl && x.sensitivityFlag === "normal")?.imageUrl ||
     pressSlides[0]?.imageUrl;
-  const topReelImg = liveVideos[0]?.thumbnail || latest.items[1]?.imageUrl;
-  const topViralImg = [...latest.items].sort((x, y) => (y.shares + y.likes) - (x.shares + x.likes))[0]?.imageUrl;
-  const topJobsImg = localFeed.items[1]?.imageUrl || latest.items[2]?.imageUrl || topLocalImg;
+  const topReelImg = liveVideos[0]?.thumbnail || undefined;
+  const topViralImg = [...latest.items].sort((x, y) => y.shares + y.likes - (x.shares + x.likes))[0]?.imageUrl;
 
   const homeCovers: HomeCoverItem[] = [
     {
@@ -411,10 +531,10 @@ export function NewsApp() {
       num: 1,
       label: t("News", "న్యూస్"),
       caption: t("News", "న్యూస్"),
-      countLabel: t("of 6", "6 లో"),
+      countLabel: latest.items.length ? `${latest.items.length}${latest.more ? "+" : ""}` : t("of 6", "6 లో"),
       cta: t("For latest news...", "న్యూస్ కొరకు..."),
       img: topNewsImg,
-      onClick: () => go("all"),
+      onClick: () => go("all", { category: "", unread: false, viral: false }),
     },
     {
       id: "local",
@@ -444,9 +564,9 @@ export function NewsApp() {
       num: 4,
       label: t("Calendar", "క్యాలెండర్"),
       caption: t("Telugu Calendar", "తెలుగు క్యాలెండర్"),
-      countLabel: t("of 6", "6 లో"),
+      countLabel: t("Panchangam", "పంచాంగం"),
       cta: t("Today's panchangam...", "ఈరోజు పంచాంగం..."),
-      img: latest.items[3]?.imageUrl,
+      variant: "calendar",
       onClick: () => {
         setDeskTab(1);
         go("desk");
@@ -456,23 +576,20 @@ export function NewsApp() {
       id: "viral",
       num: 5,
       label: t("Viral", "వైరల్"),
-      caption: t("Trending", "వైరల్"),
-      countLabel: t("of 6", "6 లో"),
+      caption: t("Viral", "వైరల్"),
+      countLabel: t("Trending", "ట్రెండింగ్"),
       cta: t("Most shared...", "ఎక్కువ షేర్ అయినవి..."),
       img: topViralImg,
-      onClick: () => {
-        filter("");
-        go("all");
-      },
+      onClick: () => go("all", { category: "", unread: false, viral: true }),
     },
     {
       id: "jobs",
       num: 6,
       label: t("Jobs", "జాబ్స్"),
       caption: t("Local Jobs", "లోకల్ జాబ్స్"),
-      countLabel: t("of 6", "6 లో"),
+      countLabel: t("Verified", "ధృవీకరించబడినవి"),
       cta: t("Nearby openings...", "మీ దగ్గర్లో జాబ్స్..."),
-      img: topJobsImg,
+      variant: "jobs",
       onClick: () => {
         setDeskTab(0);
         go("desk");
@@ -502,7 +619,7 @@ export function NewsApp() {
   const showBottomTabs = page === "home" || page === "desk" || page === "post" || page === "settings";
 
   return (
-    <main className={"rn-shell" + (te ? " font-te" : "")} lang={lang}>
+    <main className={"rn-shell" + (te ? " font-te" : "") + (dark ? " dark" : "")} lang={lang}>
       {/* Brief clean white splash with centered AT@Newslo mark */}
       {!splashDone && (
         <div className={"rn-splash" + (ready ? " hide" : "")} aria-hidden={ready}>
@@ -515,371 +632,384 @@ export function NewsApp() {
         </div>
       )}
 
-      {/* === 02. HOME === */}
-      {page === "home" && (
-        <HomeView
-          lang={lang}
-          lite={lite}
-          place={place}
-          covers={homeCovers}
-          reels={liveVideos}
-          fallbackPhotos={latest.items.filter((x) => Boolean(x.imageUrl) && x.sensitivityFlag === "normal")}
-          latestItems={latest.items}
-          apImg={apFeed.items[0]?.imageUrl}
-          tsImg={tsFeed.items[0]?.imageUrl}
-          indiaImg={indiaFeed.items[0]?.imageUrl}
-          onOpenAccount={() => show("account")}
-          onOpenPost={() => go("post")}
-          onOpenStory={openStory}
-          onOpenReel={(idx) => {
-            setReelIndex(idx);
-            go("reels");
-          }}
-          onOpenEdition={(ed) => go(ed)}
-          onOpenArchive={() => show("archive")}
-        />
-      )}
-
-      {/* === 06. REELS PLAYER === */}
-      {page === "reels" && (
-        <ReelsPlayer
-          videos={liveVideos}
-          initialIndex={reelIndex}
-          lang={lang}
-          loading={videosLoading}
-          onBack={() => go("home")}
-          onOpenCategories={() => show("categories")}
-          onShare={(vid) => {
-            const url = vid.playType === "youtube" ? vid.watchUrl : window.location.href;
-            window.open(`https://wa.me/?text=${encodeURIComponent(`${vid.title}\n${url}`)}`, "_blank", "noopener,noreferrer");
-          }}
-        />
-      )}
-
-      {/* === 08. POST & HELP === */}
-      {page === "post" && (
-        <PostAndHelp
-          lang={lang}
-          signedIn={signedIn}
-          photoReporter={topLocalImg}
-          photoAdvertise={topNewsImg}
-          onHome={() => go("home")}
-        />
-      )}
-
-      {/* === LOCAL DESK (Jobs / Calendar / Events) === */}
-      {page === "desk" && (
-        <div className="rn-home-wrap">
-          <header className="rn-black-mast">
-            <button type="button" className="rn-mast-icon" onClick={() => show("account")} aria-label={t("Menu", "మెనూ")}>
-              <UserRound size={22} />
-            </button>
-            <strong style={{ fontSize: 15, fontWeight: 700 }}>{place} · {t("Local", "స్థానికం")}</strong>
-            <button type="button" className="rn-mast-plus" onClick={() => go("home")} aria-label={t("Home", "హోమ్")}>
-              <Home size={21} />
-            </button>
-          </header>
-          <LocalDesk
+      {/* Inert background surface while any modal/drawer/sheet is open (fixes BUG-18!) */}
+      <div className="rn-main-surface" inert={Boolean(panel)}>
+        {/* === 02. HOME === */}
+        {page === "home" && (
+          <HomeView
             lang={lang}
-            mandal={mandal}
+            lite={lite}
             place={place}
-            refresh={refresh}
-            retry={update}
-            pick={() => show("location")}
-            news={() => go("local")}
-            videos={() => {
-              setReelIndex(0);
+            covers={homeCovers}
+            reels={liveVideos}
+            fallbackPhotos={latest.items.filter((x) => Boolean(x.imageUrl) && x.sensitivityFlag === "normal")}
+            latestItems={latest.items}
+            apImg={apFeed.items[0]?.imageUrl}
+            tsImg={tsFeed.items[0]?.imageUrl}
+            indiaImg={indiaFeed.items[0]?.imageUrl}
+            onOpenAccount={() => show("account")}
+            onOpenPost={() => go("post")}
+            onOpenStory={openStory}
+            onOpenReel={(idx) => {
+              setReelIndex(idx);
               go("reels");
             }}
-            initialTab={deskTab}
+            onOpenEdition={(ed) => go(ed)}
+            onOpenArchive={() => show("archive")}
           />
-        </div>
-      )}
+        )}
 
-      {/* === SETTINGS PAGE === */}
-      {page === "settings" && (
-        <div className="rn-home-wrap">
-          <header className="rn-black-mast">
-            <button type="button" className="rn-mast-icon" onClick={() => go("home")} aria-label={t("Back", "వెనక్కి")}>
-              <ArrowLeft size={22} />
-            </button>
-            <strong style={{ fontSize: 15, fontWeight: 700 }}>{t("Settings", "సెట్టింగ్‌లు")}</strong>
-            <button type="button" className="rn-mast-plus" onClick={() => go("all")} aria-label={t("News", "న్యూస్")}>
-              <Newspaper size={20} />
-            </button>
-          </header>
-          <section className="rn-home-scroll no-scrollbar" style={{ padding: 14 }}>
-            <div className="rn-faq-card" style={{ margin: 0 }}>
-              <div className="rn-faq-row">
-                <button type="button" onClick={() => language(te ? "en" : "te")}>
-                  <span>{t("Language", "భాష")}</span>
-                  <strong style={{ color: "#06a8e4" }}>{te ? "తెలుగు → EN" : "English → తెలుగు"}</strong>
-                </button>
-              </div>
-              <div className="rn-faq-row">
-                <button type="button" onClick={() => show("location")}>
-                  <span>{t("Location", "ప్రాంతం")}</span>
-                  <span>{place} <ChevronRight size={15} style={{ display: "inline" }} /></span>
-                </button>
-              </div>
-              <div className="rn-faq-row">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = !large;
-                    enlarge(next);
-                    save("large", next);
-                  }}
-                >
-                  <span>{t("Large text", "పెద్ద అక్షరాలు")}</span>
-                  <strong>{large ? t("On", "ఆన్") : t("Off", "ఆఫ్")}</strong>
-                </button>
-              </div>
-              <div className="rn-faq-row">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = !lite;
-                    limitData(next);
-                    save("lite", next);
-                  }}
-                >
-                  <span>{t("Hide Home thumbnails", "చిన్న చిత్రాలు దాచండి")}</span>
-                  <strong>{lite ? t("On", "ఆన్") : t("Off", "ఆఫ్")}</strong>
-                </button>
-              </div>
-            </div>
-            <div style={{ marginTop: 12 }}>
-              <BrowserAlerts mandal={mandal} place={place} te={te} />
-            </div>
-            <div className="rn-faq-card" style={{ margin: "12px 0 0" }}>
-              {[
-                ["/privacy", t("Privacy policy", "గోప్యతా విధానం")],
-                ["/terms", t("Terms of use", "నిబంధనలు")],
-                ["/editorial-policy", t("Editorial policy", "సంపాదకీయ విధానం")],
-                ["/grievance", t("Help & complaints", "సహాయం, ఫిర్యాదులు")],
-                ["/delete-account", t("Delete account", "ఖాతా తొలగించండి")],
-                ["/login", signedIn ? t("Manage account", "ఖాతా నిర్వహణ") : t("Sign in", "లాగిన్")],
-              ].map(([href, text]) => (
-                <div key={href} className="rn-faq-row">
-                  <a
-                    href={href}
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      minHeight: 48,
-                      padding: "0 14px",
-                      fontSize: 13.5,
-                      color: "#1f2937",
-                      textDecoration: "none",
-                    }}
-                  >
-                    <span>{text}</span>
-                    <ChevronRight size={16} />
-                  </a>
-                </div>
-              ))}
-            </div>
-          </section>
-        </div>
-      )}
+        {/* === 06. REELS PLAYER === */}
+        {page === "reels" && (
+          <ReelsPlayer
+            videos={liveVideos}
+            initialIndex={reelIndex}
+            lang={lang}
+            loading={videosLoading}
+            onBack={() => go("home")}
+            onOpenCategories={() => show("categories")}
+            onRetry={update}
+            onShare={(vid) => {
+              const url = vid.playType === "youtube" ? vid.watchUrl : vid.mediaUrl;
+              window.open(`https://wa.me/?text=${encodeURIComponent(`${vid.title}\n${url}`)}`, "_blank", "noopener,noreferrer");
+            }}
+          />
+        )}
 
-      {/* === 01 & 07. FULL-SCREEN READER (Clean mode + Controls overlay on background tap) === */}
-      {isReader && (
-        <div className="rn-reader-wrap">
-          {page === "search" && (
-            <div style={{ padding: "8px 12px", background: "#fff", borderBottom: "1px solid #e5e7eb" }}>
-              <input
-                type="search"
-                value={query}
-                onChange={(e) => {
-                  type(e.target.value);
-                  submit(e.target.value.trim());
-                }}
-                placeholder={t("Search news and places...", "వార్తలు వెతకండి...")}
-                style={{ width: "100%", minHeight: 42, fontSize: 16, borderRadius: 8, border: "1px solid #d1d5db", padding: "0 12px" }}
-              />
-            </div>
-          )}
+        {/* === 08. POST & HELP === */}
+        {page === "post" && (
+          <PostAndHelp
+            lang={lang}
+            signedIn={signedIn}
+            photoReporter={topLocalImg}
+            photoAdvertise={topNewsImg}
+            onHome={() => go("home")}
+          />
+        )}
 
-          {newer > 0 && !controls && (
-            <button type="button" className="rn-latest-chip" onClick={() => setPosition(0)}>
-              {t("Latest stories", "తాజా వార్తలు")} ↑
-            </button>
-          )}
-
-          {/* Controls Mode — Translucent dark top strip */}
-          <div className={"rn-ctrl-top" + (controls ? "" : " hidden")}>
-            <button
-              type="button"
-              className="rn-ctrl-icon"
-              onClick={() => show("account")}
-              aria-label={t("Account and menu", "ఖాతా మరియు మెనూ")}
-            >
-              <UserRound size={22} />
-            </button>
-
-            <div className="rn-seg-pill" role="tablist">
-              {page === "local" ? (
-                <>
-                  <button type="button" aria-pressed="false" onClick={() => go("all")}>
-                    {t("News", "న్యూస్")}
-                  </button>
-                  <button type="button" aria-pressed="true" onClick={() => show("archive")}>
-                    {localNavLabel}
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    aria-pressed={!unreadOnly}
-                    onClick={() => {
-                      setUnreadOnly(false);
-                      go("all");
-                    }}
-                  >
-                    {t("News", "న్యూస్")}
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={unreadOnly}
-                    onClick={() => {
-                      setUnreadOnly(true);
-                      setPosition(0);
-                    }}
-                  >
-                    {t("Unread", "చదవనివి")}
-                    {realUnreadCount > 0 && <span className="rn-unread-badge">{realUnreadCount}</span>}
-                  </button>
-                </>
-              )}
-            </div>
-
-            <button
-              type="button"
-              className="rn-ctrl-icon rn-ctrl-plus"
-              onClick={() => go("post")}
-              aria-label={t("Post news", "వార్త పంపండి")}
-            >
-              <PlusSquare size={22} />
-            </button>
-          </div>
-
-          {a ? (
-            <FlipDeck
-              items={rows}
-              activeIndex={index}
-              onIndexChange={setPosition}
-              paused={Boolean(panel)}
-              onRefresh={update}
-              pullLabel={t("Pull to refresh", "రిఫ్రెష్ చేయండి")}
-              onBackgroundTap={() => setControls((v) => !v)}
-              renderCard={(item, i) => (
-                <Story
-                  a={item}
-                  active={i === index && !panel}
-                  lang={lang}
-                  large={large}
-                  bookmark={marks.includes(item.id)}
-                  toggle={toggleBookmark}
-                  open={(action: Action) => show(action)}
-                  pageIndex={i}
-                  totalCount={rows.length}
-                  hasMore={feed.more}
-                />
-              )}
+        {/* === LOCAL DESK (Jobs / Calendar / Events) === */}
+        {page === "desk" && (
+          <div className="rn-home-wrap">
+            <header className="rn-black-mast">
+              <button type="button" className="rn-mast-icon" onClick={() => show("account")} aria-label={t("Menu", "మెనూ")}>
+                <UserRound size={22} />
+              </button>
+              <strong style={{ fontSize: 15, fontWeight: 700 }}>{place} · {t("Local", "స్థానికం")}</strong>
+              <button type="button" className="rn-mast-plus" onClick={() => go("home")} aria-label={t("Home", "హోమ్")}>
+                <Home size={21} />
+              </button>
+            </header>
+            <LocalDesk
+              lang={lang}
+              mandal={mandal}
+              place={place}
+              refresh={refresh}
+              retry={update}
+              pick={() => show("location")}
+              news={() => go("local")}
+              videos={() => {
+                setReelIndex(0);
+                go("reels");
+              }}
+              initialTab={deskTab}
             />
-          ) : (
-            <div
-              style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, padding: 24, textAlign: "center" }}
-              onClick={() => setControls((v) => !v)}
-            >
-              {feed.loading || (page === "local" && checking) ? (
-                <RefreshCw className="animate-spin" size={26} color="#062356" />
-              ) : (
-                <>
-                  <BookOpen size={34} color="#6b7280" />
-                  <p style={{ margin: 0, fontSize: 14, color: "#374151" }}>
-                    {unreadOnly
-                      ? t("You’re all caught up on unread stories.", "చదవని వార్తలు లేవు.")
-                      : feed.error
-                        ? t("Couldn’t load stories. Check connection.", "వార్తలు లోడ్ కాలేదు.")
-                        : t("No stories in this section yet.", "ఈ విభాగంలో వార్తలు లేవు.")}
-                  </p>
+          </div>
+        )}
+
+        {/* === SETTINGS PAGE (with Dark Mode restored — fixes BUG-23!) === */}
+        {page === "settings" && (
+          <div className="rn-home-wrap">
+            <header className="rn-black-mast">
+              <button type="button" className="rn-mast-icon" onClick={() => go("home")} aria-label={t("Back", "వెనక్కి")}>
+                <ArrowLeft size={22} />
+              </button>
+              <strong style={{ fontSize: 15, fontWeight: 700 }}>{t("Settings", "సెట్టింగ్‌లు")}</strong>
+              <button type="button" className="rn-mast-plus" onClick={() => go("all")} aria-label={t("News", "న్యూస్")}>
+                <Newspaper size={20} />
+              </button>
+            </header>
+            <section className="rn-home-scroll no-scrollbar" style={{ padding: 14 }}>
+              <div className="rn-faq-card" style={{ margin: 0 }}>
+                <div className="rn-faq-row">
+                  <button type="button" onClick={() => language(te ? "en" : "te")}>
+                    <span>{t("Language", "భాష")}</span>
+                    <strong style={{ color: "#06a8e4" }}>{te ? "తెలుగు → EN" : "English → తెలుగు"}</strong>
+                  </button>
+                </div>
+                <div className="rn-faq-row">
+                  <button type="button" onClick={() => setDark((d) => !d)}>
+                    <span>{t("Dark mode", "డార్క్ మోడ్")}</span>
+                    <strong style={{ color: "#06a8e4" }}>{dark ? t("On", "ఆన్") : t("Off", "ఆఫ్")}</strong>
+                  </button>
+                </div>
+                <div className="rn-faq-row">
+                  <button type="button" onClick={() => show("location")}>
+                    <span>{t("Location", "ప్రాంతం")}</span>
+                    <span>{place} <ChevronRight size={15} style={{ display: "inline" }} /></span>
+                  </button>
+                </div>
+                <div className="rn-faq-row">
                   <button
                     type="button"
-                    onClick={() => (unreadOnly ? setUnreadOnly(false) : update())}
-                    style={{ background: "#062356", color: "#ffd000", border: 0, borderRadius: 8, padding: "10px 18px", fontWeight: 700 }}
+                    onClick={() => {
+                      const next = !large;
+                      enlarge(next);
+                      save("large", next);
+                    }}
                   >
-                    {unreadOnly ? t("Show all news", "అన్ని వార్తలు చూడండి") : t("Retry", "మళ్ళీ ప్రయత్నించండి")}
+                    <span>{t("Large text", "పెద్ద అక్షరాలు")}</span>
+                    <strong>{large ? t("On", "ఆన్") : t("Off", "ఆఫ్")}</strong>
                   </button>
-                </>
-              )}
-            </div>
-          )}
+                </div>
+                <div className="rn-faq-row">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !lite;
+                      limitData(next);
+                      save("lite", next);
+                    }}
+                  >
+                    <span>{t("Hide Home thumbnails", "చిన్న చిత్రాలు దాచండి")}</span>
+                    <strong>{lite ? t("On", "ఆన్") : t("Off", "ఆఫ్")}</strong>
+                  </button>
+                </div>
+              </div>
+              <div style={{ marginTop: 12 }}>
+                <BrowserAlerts mandal={mandal} place={place} te={te} />
+              </div>
+              <div className="rn-faq-card" style={{ margin: "12px 0 0" }}>
+                {[
+                  ["/privacy", t("Privacy policy", "గోప్యతా విధానం")],
+                  ["/terms", t("Terms of use", "నిబంధనలు")],
+                  ["/editorial-policy", t("Editorial policy", "సంపాదకీయ విధానం")],
+                  ["/grievance", t("Help & complaints", "సహాయం, ఫిర్యాదులు")],
+                  ["/delete-account", t("Delete account", "ఖాతా తొలగించండి")],
+                  ["/login", signedIn ? t("Manage account", "ఖాతా నిర్వహణ") : t("Sign in", "లాగిన్")],
+                ].map(([href, text]) => (
+                  <div key={href} className="rn-faq-row">
+                    <a
+                      href={href}
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        minHeight: 48,
+                        padding: "0 14px",
+                        fontSize: 13.5,
+                        color: "inherit",
+                        textDecoration: "none",
+                      }}
+                    >
+                      <span>{text}</span>
+                      <ChevronRight size={16} />
+                    </a>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </div>
+        )}
 
-          {/* Controls Mode — Translucent dark bottom bar (no Home tab bar on clean reader!) */}
-          <div className={"rn-ctrl-bot" + (controls ? "" : " hidden")}>
-            <button type="button" className="rn-ctrl-bot-btn" onClick={() => go("home")}>
-              <ArrowLeft size={20} />
+        {/* === 01 & 07. FULL-SCREEN READER === */}
+        {isReader && (
+          <div className="rn-reader-wrap">
+            {page === "search" && (
+              <div style={{ padding: "8px 12px", background: dark ? "#111827" : "#fff", borderBottom: "1px solid rgba(128,128,128,0.2)" }}>
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => {
+                    type(e.target.value);
+                    submit(e.target.value.trim());
+                  }}
+                  placeholder={t("Search news and places...", "వార్తలు వెతకండి...")}
+                  style={{ width: "100%", minHeight: 44, fontSize: 16, borderRadius: 8, border: "1px solid #d1d5db", padding: "0 12px", background: dark ? "#1e293b" : "#fff", color: dark ? "#f1f5f9" : "#111827" }}
+                />
+              </div>
+            )}
+
+            {newer > 0 && !controls && (
+              <button type="button" className="rn-latest-chip" onClick={() => goToIndex(0)}>
+                {t("Latest stories", "తాజా వార్తలు")} ↑
+              </button>
+            )}
+
+            {/* Controls Mode — Translucent dark top strip */}
+            <div className={"rn-ctrl-top" + (controls ? "" : " hidden")} inert={!controls}>
+              <button
+                type="button"
+                className="rn-ctrl-icon"
+                onClick={() => show("account")}
+                aria-label={t("Account and menu", "ఖాతా మరియు మెనూ")}
+              >
+                <UserRound size={22} />
+              </button>
+
+              <div className="rn-seg-pill" role="tablist">
+                {page === "local" ? (
+                  <>
+                    <button type="button" aria-pressed="false" onClick={() => go("all")}>
+                      {t("News", "న్యూస్")}
+                    </button>
+                    <button type="button" aria-pressed="true" onClick={() => show("archive")}>
+                      {localNavLabel}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      aria-pressed={!unreadOnly}
+                      onClick={() => go("all", { category: "", unread: false, viral: false })}
+                    >
+                      {t("News", "న్యూస్")}
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={unreadOnly}
+                      onClick={() => go("all", { category: "", unread: true, viral: false })}
+                    >
+                      {t("Unread", "చదవనివి")}
+                      {realUnreadCount > 0 && <span className="rn-unread-badge">{realUnreadCount}</span>}
+                    </button>
+                  </>
+                )}
+              </div>
+
+              <button
+                type="button"
+                className="rn-ctrl-icon rn-ctrl-plus"
+                onClick={() => go("post")}
+                aria-label={t("Post news", "వార్త పంపండి")}
+              >
+                <PlusSquare size={22} />
+              </button>
+            </div>
+
+            {a ? (
+              <FlipDeck
+                items={rows}
+                activeIndex={index}
+                onIndexChange={goToIndex}
+                paused={Boolean(panel)}
+                onRefresh={update}
+                pullLabel={t("Pull to refresh", "రిఫ్రెష్ చేయండి")}
+                onBackgroundTap={() => setControls((v) => !v)}
+                renderCard={(item, i) => (
+                  <Story
+                    a={item}
+                    active={i === index && !panel}
+                    lang={lang}
+                    large={large}
+                    bookmark={marks.includes(item.id)}
+                    toggle={toggleBookmark}
+                    open={(action: Action) => show(action)}
+                    pageIndex={i}
+                    totalCount={rows.length}
+                    hasMore={feed.more}
+                    controlsOpen={controls}
+                  />
+                )}
+              />
+            ) : (
+              <div
+                style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, padding: 24, textAlign: "center" }}
+                onClick={() => setControls((v) => !v)}
+              >
+                {feed.loading || (page === "local" && checking) ? (
+                  <RefreshCw className="animate-spin" size={26} color={dark ? "#ffd000" : "#062356"} />
+                ) : (
+                  <>
+                    <BookOpen size={34} color="#6b7280" />
+                    <p style={{ margin: 0, fontSize: 14 }}>
+                      {unreadOnly
+                        ? t("You’re all caught up on unread stories.", "చదవని వార్తలు లేవు.")
+                        : feed.error
+                          ? t("Couldn’t load stories. Check connection.", "వార్తలు లోడ్ కాలేదు.")
+                          : t("No stories in this section yet.", "ఈ విభాగంలో వార్తలు లేవు.")}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => (unreadOnly ? go("all", { unread: false }) : update())}
+                      style={{ background: "#062356", color: "#ffd000", border: 0, borderRadius: 8, padding: "10px 18px", minHeight: 44, fontWeight: 700 }}
+                    >
+                      {unreadOnly ? t("Show all news", "అన్ని వార్తలు చూడండి") : t("Retry", "మళ్ళీ ప్రయత్నించండి")}
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* Controls Mode — Translucent dark bottom bar */}
+            <div className={"rn-ctrl-bot" + (controls ? "" : " hidden")} inert={!controls}>
+              <button type="button" className="rn-ctrl-bot-btn" onClick={() => go("home")}>
+                <ArrowLeft size={20} />
+                <span>{t("Home", "హోమ్")}</span>
+              </button>
+              <button type="button" className="rn-ctrl-section-pill" onClick={() => show("categories")}>
+                <span>
+                  {viralOnly
+                    ? t("Viral", "వైరల్")
+                    : unreadOnly
+                      ? t("Unread", "చదవనివి")
+                      : page === "local"
+                        ? localNavLabel
+                        : category || label(page as Edition)}
+                </span>
+                <ChevronUp size={15} />
+              </button>
+              <button
+                type="button"
+                className="rn-ctrl-bot-btn"
+                onClick={() => {
+                  update();
+                  setControls(false);
+                }}
+              >
+                <RotateCw size={19} />
+                <span>{t("Reload", "రీలోడ్")}</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* === FIXED BLACK 5-TAB BOTTOM BAR (Home, Desk, Post, Settings ONLY) === */}
+        {showBottomTabs && (
+          <nav className="rn-bottom-nav" aria-label={t("Primary navigation", "ప్రధాన నావిగేషన్")}>
+            <button type="button" aria-current={page === "home" ? "page" : undefined} onClick={() => go("home")}>
+              <Home size={20} />
               <span>{t("Home", "హోమ్")}</span>
             </button>
-            <button type="button" className="rn-ctrl-section-pill" onClick={() => show("categories")}>
-              <span>{page === "local" ? localNavLabel : label(page as Edition)}</span>
-              <ChevronUp size={15} />
+            <button type="button" onClick={() => go("all")}>
+              <Newspaper size={20} />
+              <span>{t("News", "న్యూస్")}</span>
+            </button>
+            <button type="button" className="rn-nav-center-btn" onClick={() => show("categories")}>
+              <span className="rn-nav-grid-pill">
+                <LayoutGrid size={20} />
+              </span>
+              <span>{t("Categories", "కేటగిరీలు")}</span>
             </button>
             <button
               type="button"
-              className="rn-ctrl-bot-btn"
               onClick={() => {
-                update();
-                setControls(false);
+                setReelIndex(0);
+                go("reels");
               }}
             >
-              <RotateCw size={19} />
-              <span>{t("Reload", "రీలోడ్")}</span>
+              <Clapperboard size={20} />
+              <span>{t("Reels", "రీల్స్")}</span>
             </button>
-          </div>
-        </div>
-      )}
-
-      {/* === FIXED BLACK 5-TAB BOTTOM BAR (Home, LocalDesk, Post, Settings ONLY) === */}
-      {showBottomTabs && (
-        <nav className="rn-bottom-nav" aria-label={t("Primary navigation", "ప్రధాన నావిగేషన్")}>
-          <button type="button" aria-current={page === "home" ? "page" : undefined} onClick={() => go("home")}>
-            <Home size={20} />
-            <span>{t("Home", "హోమ్")}</span>
-          </button>
-          <button type="button" onClick={() => go("all")}>
-            <Newspaper size={20} />
-            <span>{t("News", "న్యూస్")}</span>
-          </button>
-          <button type="button" className="rn-nav-center-btn" onClick={() => show("categories")}>
-            <span className="rn-nav-grid-pill">
-              <LayoutGrid size={20} />
-            </span>
-            <span>{t("Categories", "కేటగిరీలు")}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setReelIndex(0);
-              go("reels");
-            }}
-          >
-            <Clapperboard size={20} />
-            <span>{t("Reels", "రీల్స్")}</span>
-          </button>
-          <button type="button" onClick={() => go("local")}>
-            <MapPin size={20} />
-            <span style={{ maxWidth: 68, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              {localNavLabel}
-            </span>
-          </button>
-        </nav>
-      )}
+            <button type="button" onClick={() => go("local")}>
+              <MapPin size={20} />
+              <span style={{ maxWidth: 68, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {localNavLabel}
+              </span>
+            </button>
+          </nav>
+        )}
+      </div>
 
       {/* === 03. LEFT ACCOUNT DRAWER === */}
       <AccountDrawer
@@ -890,14 +1020,9 @@ export function NewsApp() {
         onClose={closePanel}
         onReturnToNews={() => go(lastReaderPage.current)}
         onOpenSettings={() => go("settings")}
-        onOpenSearch={() => {
-          show("categories");
-        }}
+        onOpenSearch={() => show("categories")}
         onOpenLocation={() => show("location")}
-        onOpenCategory={(cat) => {
-          filter(cat);
-          go("all");
-        }}
+        onOpenCategory={(cat) => go("all", { category: cat, unread: false, viral: false })}
         onOpenVerify={() => show("verify")}
         onOpenSaved={() => go("saved")}
         onOpenReels={() => {
@@ -916,7 +1041,6 @@ export function NewsApp() {
         unreadCount={realUnreadCount}
         covers={homeCovers}
         localImg={topLocalImg}
-        jobsImg={topJobsImg}
         stories={latest.items}
         onClose={closePanel}
         onOpenLocation={() => show("location")}
@@ -926,22 +1050,9 @@ export function NewsApp() {
           save("selectedPlace", null);
           go("local");
         }}
-        onOpenAllNews={() => {
-          setUnreadOnly(false);
-          filter("");
-          go("all");
-        }}
-        onOpenUnread={() => {
-          setUnreadOnly(true);
-          filter("");
-          navigate("all");
-          show(null);
-        }}
-        onOpenCategory={(cat) => {
-          filter(cat);
-          setUnreadOnly(false);
-          go("all");
-        }}
+        onOpenAllNews={() => go("all", { category: "", unread: false, viral: false })}
+        onOpenUnread={() => go("all", { category: "", unread: true, viral: false })}
+        onOpenCategory={(cat) => go("all", { category: cat, unread: false, viral: false })}
         onOpenEdition={(ed) => go(ed)}
         onOpenLocalNews={() => go("local")}
         onOpenJobs={() => {
@@ -971,17 +1082,19 @@ export function NewsApp() {
         </Dialog>
       )}
 
-      {/* === LOCATION PICKER === */}
+      {/* === LOCATION PICKER (distance-checked GPS + outside-district edition switch!) === */}
       {panel === "location" && (
         <LocationPickerModal
           lang={lang}
           currentMandalId={mandal}
           onClose={closePanel}
+          onSwitchEdition={(ed) => go(ed)}
           onSelectMandal={(m, _, v) => {
             locate(m);
             choose(v?.placeId ? v : undefined);
             save("selectedPlace", v?.placeId ? v : null);
             setPosition(0);
+            anchor.current = null;
           }}
         />
       )}

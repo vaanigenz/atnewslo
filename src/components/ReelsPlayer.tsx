@@ -3,13 +3,13 @@ import React, { useEffect, useState } from "react";
 import {
   ArrowLeft,
   ArrowUpRight,
+  ChevronDown,
+  ChevronUp,
+  Copy,
   LayoutGrid,
-  MessageCircle,
-  MoreVertical,
   Play,
+  RefreshCw,
   Share2,
-  ThumbsDown,
-  ThumbsUp,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -24,6 +24,7 @@ export function ReelsPlayer({
   onBack,
   onOpenCategories,
   onShare,
+  onRetry,
 }: {
   videos: VideoFeedItem[];
   initialIndex?: number;
@@ -32,6 +33,7 @@ export function ReelsPlayer({
   onBack: () => void;
   onOpenCategories: () => void;
   onShare: (vid: VideoFeedItem) => void;
+  onRetry?: () => void;
 }) {
   const te = lang === "te";
   const t = (en: string, tel: string) => (te ? tel : en);
@@ -39,14 +41,20 @@ export function ReelsPlayer({
   const [muted, setMuted] = useState(true);
   const [paused, setPaused] = useState(false);
   const [docHidden, setDocHidden] = useState(false);
-  const [showControls, setShowControls] = useState(false);
+  const [mediaLoaded, setMediaLoaded] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [startY, setStartY] = useState<number | null>(null);
   const videoRef = React.useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
     setIdx(Math.max(0, Math.min(videos.length - 1, initialIndex)));
     setPaused(false);
+    setMediaLoaded(false);
   }, [initialIndex, videos.length]);
+
+  useEffect(() => {
+    setMediaLoaded(false);
+  }, [idx]);
 
   useEffect(() => {
     const onVis = () => setDocHidden(document.hidden);
@@ -61,12 +69,6 @@ export function ReelsPlayer({
     else void v.play().catch(() => {});
   }, [paused, docHidden, idx]);
 
-  useEffect(() => {
-    if (!showControls) return;
-    const timer = window.setTimeout(() => setShowControls(false), 2600);
-    return () => window.clearTimeout(timer);
-  }, [showControls]);
-
   const vid = videos[idx];
 
   const onSwipeStart = (e: React.PointerEvent) => {
@@ -77,11 +79,7 @@ export function ReelsPlayer({
     if (startY === null) return;
     const dy = e.clientY - startY;
     setStartY(null);
-    if (Math.abs(dy) < 55) {
-      setShowControls(true);
-      if (vid?.playType === "direct_mp4") setPaused((p) => !p);
-      return;
-    }
+    if (Math.abs(dy) < 50) return;
     if (dy < 0 && idx < videos.length - 1) setIdx((n) => n + 1);
     else if (dy > 0 && idx > 0) setIdx((n) => n - 1);
   };
@@ -102,14 +100,23 @@ export function ReelsPlayer({
     return (
       <section className="rn-reels-player rn-reels-empty">
         <p>{t("No reels available right now.", "ప్రస్తుతం రీల్స్ అందుబాటులో లేవు.")}</p>
-        <button type="button" onClick={onBack}>
-          {t("Back to Home", "హోమ్‌కు వెళ్ళండి")}
-        </button>
+        <div style={{ display: "flex", gap: 10 }}>
+          {onRetry && (
+            <button type="button" onClick={onRetry}>
+              <RefreshCw size={14} style={{ display: "inline", marginRight: 6 }} />
+              {t("Retry", "మళ్ళీ ప్రయత్నించండి")}
+            </button>
+          )}
+          <button type="button" onClick={onBack} style={{ background: "#1f2937" }}>
+            {t("Back to Home", "హోమ్‌కు వెళ్ళండి")}
+          </button>
+        </div>
       </section>
     );
   }
 
   const pct = videos.length > 0 ? ((idx + 1) / videos.length) * 100 : 0;
+  const shareUrl = vid.playType === "youtube" ? vid.watchUrl : vid.mediaUrl;
 
   return (
     <section
@@ -119,6 +126,23 @@ export function ReelsPlayer({
       aria-label={t("News Reels Player", "న్యూస్ రీల్స్ ప్లేయర్")}
     >
       <div className="rn-reel-stage">
+        {/* Thumbnail poster backdrop so screen is NEVER flat black while video/iframe loads */}
+        {vid.thumbnail && (
+          <img
+            src={vid.thumbnail}
+            alt=""
+            className="rn-reel-poster-bg"
+            aria-hidden
+          />
+        )}
+
+        {!mediaLoaded && (
+          <div className="rn-reel-loading-overlay">
+            <RefreshCw size={26} className="animate-spin" />
+            <span>{t("Loading video...", "వీడియో లోడ్ అవుతోంది...")}</span>
+          </div>
+        )}
+
         {vid.playType === "direct_mp4" ? (
           <video
             key={vid.id}
@@ -129,15 +153,18 @@ export function ReelsPlayer({
             muted={muted}
             loop
             autoPlay={!docHidden && !paused}
+            onLoadedData={() => setMediaLoaded(true)}
+            onClick={() => setPaused((p) => !p)}
             className="rn-reel-video"
           />
         ) : (
           <iframe
             key={vid.id}
-            src={docHidden ? "" : `${vid.embedUrl}&autoplay=1&mute=${muted ? 1 : 0}`}
+            src={docHidden ? "about:blank" : `${vid.embedUrl}&autoplay=1&mute=${muted ? 1 : 0}`}
             title={vid.title}
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
             allowFullScreen
+            onLoad={() => setMediaLoaded(true)}
             className="rn-reel-iframe"
           />
         )}
@@ -149,19 +176,41 @@ export function ReelsPlayer({
           <span style={{ color: "#06A8E4" }}>Newslo</span>
         </div>
 
-        {/* Transient tap play/mute overlay */}
-        {showControls && (
-          <div className="rn-reel-transient">
-            {vid.playType === "direct_mp4" && (
-              <button type="button" onClick={() => setPaused((p) => !p)} aria-label={paused ? "Play" : "Pause"}>
-                <Play size={26} fill={paused ? "currentColor" : "none"} />
-              </button>
-            )}
-            <button type="button" onClick={() => setMuted((m) => !m)} aria-label={muted ? "Unmute" : "Mute"}>
-              {muted ? <VolumeX size={22} /> : <Volume2 size={22} />}
+        {/* Side vertical controls for reliable switching even over YouTube iframes */}
+        <div className="rn-reel-side-nav">
+          <button
+            type="button"
+            disabled={idx <= 0}
+            onClick={() => setIdx((n) => Math.max(0, n - 1))}
+            aria-label={t("Previous reel", "మునుపటి వీడియో")}
+          >
+            <ChevronUp size={20} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setMuted((m) => !m)}
+            aria-label={muted ? t("Unmute", "సౌండ్ ఆన్") : t("Mute", "మ్యూట్")}
+          >
+            {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+          </button>
+          {vid.playType === "direct_mp4" && (
+            <button
+              type="button"
+              onClick={() => setPaused((p) => !p)}
+              aria-label={paused ? t("Play", "ప్లే") : t("Pause", "పాజ్")}
+            >
+              <Play size={17} fill={paused ? "currentColor" : "none"} />
             </button>
-          </div>
-        )}
+          )}
+          <button
+            type="button"
+            disabled={idx >= videos.length - 1}
+            onClick={() => setIdx((n) => Math.min(videos.length - 1, n + 1))}
+            aria-label={t("Next reel", "తదుపరి వీడియో")}
+          >
+            <ChevronDown size={20} />
+          </button>
+        </div>
 
         {/* Lower meta strip */}
         <div className="rn-reel-bottom-meta">
@@ -178,34 +227,39 @@ export function ReelsPlayer({
         </div>
       </div>
 
-      {/* Fixed black bottom action bar matching 00:54–01:01 */}
+      {/* Fixed black bottom action bar — ONLY real working actions */}
       <div className="rn-reel-actions">
         <button type="button" onClick={onBack} aria-label={t("Back", "వెనక్కి")}>
           <ArrowLeft size={21} />
         </button>
-        <div className="rn-reel-react-pair">
-          <button type="button" disabled aria-label={t("Like", "ఇష్టం")}>
-            <ThumbsDown size={19} opacity={0.55} />
-          </button>
-          <button type="button" disabled aria-label={t("Dislike", "ఇష్టం లేదు")}>
-            <ThumbsUp size={19} opacity={0.55} />
-          </button>
-        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            if (shareUrl) {
+              navigator.clipboard?.writeText(shareUrl).catch(() => {});
+              setCopied(true);
+              window.setTimeout(() => setCopied(false), 1600);
+            }
+          }}
+          aria-label={copied ? t("Link copied", "లింక్ కాపీ అయింది") : t("Copy link", "లింక్ కాపీ")}
+        >
+          <Copy size={19} />
+        </button>
+
         <button type="button" className="rn-reel-grid-btn" onClick={onOpenCategories} aria-label={t("Categories", "కేటగిరీలు")}>
           <LayoutGrid size={21} />
         </button>
-        <button type="button" disabled aria-label={t("Comments", "వ్యాఖ్యలు")}>
-          <MessageCircle size={19} opacity={0.55} />
-        </button>
-        {vid.playType === "youtube" ? (
-          <a href={vid.watchUrl} target="_blank" rel="noopener noreferrer" aria-label={t("Watch on YouTube", "యూట్యూబ్‌లో చూడండి")}>
-            <ArrowUpRight size={20} />
-          </a>
-        ) : (
-          <button type="button" disabled aria-label={t("More", "మరిన్ని")}>
-            <MoreVertical size={19} opacity={0.55} />
-          </button>
-        )}
+
+        <a
+          href={shareUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={t("Open original video", "యూట్యూబ్‌లో చూడండి")}
+        >
+          <ArrowUpRight size={20} />
+        </a>
+
         <button type="button" className="rn-reel-share-btn" onClick={() => onShare(vid)} aria-label={t("Share reel", "పంచుకోండి")}>
           <Share2 size={20} />
         </button>
