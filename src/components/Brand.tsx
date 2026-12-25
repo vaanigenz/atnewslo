@@ -58,7 +58,8 @@ export function BrandLogo({
       >
         <span className="font-black text-[#FF3939]">AT</span>
         <span className="font-black mx-[0.5px] text-[#FFD000]">@</span>
-        <span className="font-black text-[#06A8E4]">Newslo</span>
+        <span className="font-black text-[#06A8E4]">News</span>
+        <span className="font-black text-white">Lo</span>
       </div>
       {showTagline && (
         <span className="text-[8.5px] font-bold tracking-[0.2em] uppercase mt-1 text-slate-200/90">
@@ -82,7 +83,8 @@ export function WatermarkBadge({ size = "sm", shortCode }: { size?: "sm" | "xs";
         <span className="font-display italic font-black text-[10px] tracking-[-0.02em] leading-none">
           <span className="text-[#FF3939]">AT</span>
           <span className="text-[#FFD000]">@</span>
-          <span className="text-[#06A8E4]">Newslo</span>
+          <span className="text-[#06A8E4]">News</span>
+          <span className="text-white">Lo</span>
         </span>
       </span>
       {shortCode && (

@@ -16,17 +16,6 @@ import { FlipDeck } from "./FlipDeck";
 import type { Lang } from "@/lib/types";
 import type { VideoFeedItem } from "@/lib/video-feeds";
 
-function sendYtCommand(iframe: HTMLIFrameElement | null, func: string) {
-  try {
-    iframe?.contentWindow?.postMessage(
-      JSON.stringify({ event: "command", func, args: [] }),
-      "*",
-    );
-  } catch {
-    // Ignore cross-origin messaging errors before iframe finishes booting
-  }
-}
-
 export function ReelsPlayer({
   videos,
   initialIndex = 0,
@@ -51,25 +40,17 @@ export function ReelsPlayer({
   const te = lang === "te";
   const t = (en: string, tel: string) => (te ? tel : en);
   const [idx, setIdx] = useState(Math.max(0, Math.min(videos.length - 1, initialIndex)));
-  // Request sound ON when user opened Reels via a tap; initial iframe URL still boots muted=1 so
-  // autoplay never freezes on iOS Safari, then postMessage immediately sends unMute + playVideo!
   const [muted, setMuted] = useState(!initialUnmuted);
   const [paused, setPaused] = useState(false);
   const [docHidden, setDocHidden] = useState(false);
   const [copied, setCopied] = useState(false);
-  const activeIframeRef = useRef<HTMLIFrameElement | null>(null);
   const activeVideoRef = useRef<HTMLVideoElement | null>(null);
-
-  useEffect(() => {
-    setMuted(!initialUnmuted);
-  }, [initialUnmuted]);
 
   useEffect(() => {
     setIdx(Math.max(0, Math.min(Math.max(0, videos.length - 1), initialIndex)));
     setPaused(false);
   }, [initialIndex, videos.length]);
 
-  // Every swipe resets pause so the next Short autoplays immediately
   useEffect(() => {
     setPaused(false);
   }, [idx]);
@@ -80,27 +61,12 @@ export function ReelsPlayer({
     return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
 
-  // Sync mute state instantly via YouTube JS postMessage (no iframe reload / flicker!)
   useEffect(() => {
-    if (activeIframeRef.current) {
-      sendYtCommand(activeIframeRef.current, muted ? "mute" : "unMute");
-    }
-    if (activeVideoRef.current) {
-      activeVideoRef.current.muted = muted;
-    }
-  }, [muted, idx]);
-
-  // Sync play/pause state instantly
-  useEffect(() => {
-    const shouldPause = paused || docHidden;
-    if (activeIframeRef.current) {
-      sendYtCommand(activeIframeRef.current, shouldPause ? "pauseVideo" : "playVideo");
-    }
-    if (activeVideoRef.current) {
-      if (shouldPause) activeVideoRef.current.pause();
-      else void activeVideoRef.current.play().catch(() => {});
-    }
-  }, [paused, docHidden, idx]);
+    if (!activeVideoRef.current) return;
+    activeVideoRef.current.muted = muted;
+    if (paused || docHidden) activeVideoRef.current.pause();
+    else void activeVideoRef.current.play().catch(() => {});
+  }, [muted, paused, docHidden, idx]);
 
   const vid = videos[idx];
 
@@ -127,7 +93,7 @@ export function ReelsPlayer({
               {t("Retry", "మళ్ళీ ప్రయత్నించండి")}
             </button>
           )}
-          <button type="button" onClick={onBack} style={{ background: "#1f2937" }}>
+          <button type="button" onClick={onBack} style={{ background: "#062356" }}>
             {t("Back to Home", "హోమ్‌కు వెళ్ళండి")}
           </button>
         </div>
@@ -136,149 +102,129 @@ export function ReelsPlayer({
   }
 
   const shareUrl = vid.playType === "youtube" ? vid.watchUrl : vid.mediaUrl;
+  const pct = videos.length > 0 ? ((idx + 1) / videos.length) * 100 : 0;
 
   return (
     <section
       className="rn-reels-player"
       aria-label={t("News Shorts Player", "న్యూస్ షార్ట్స్ ప్లేయర్")}
     >
-      {/* Shared FlipDeck vertical swipe engine — autoplays active Short, swipes cleanly on top! */}
+      {/* Shared FlipDeck vertical swipe engine — unblocked YouTube iframe for iOS Safari autoplay! */}
       <FlipDeck
         items={videos}
         activeIndex={idx}
         onIndexChange={setIdx}
         onRefresh={() => onRetry?.()}
         pullLabel={t("Pull to refresh Shorts", "షార్ట్స్ రిఫ్రెష్ చేయండి")}
-        onBackgroundTap={() => setPaused((p) => !p)}
+        onBackgroundTap={() => {
+          if (vid.playType === "direct_mp4") setPaused((p) => !p);
+        }}
         className="rn-reel-deck"
         renderCard={(item, i) => {
           const isCurrent = i === idx;
-          const pct = videos.length > 0 ? ((i + 1) / videos.length) * 100 : 0;
-          const ytSrc =
-            item.playType === "youtube"
-              ? `${item.embedUrl}${item.embedUrl.includes("?") ? "&" : "?"}autoplay=1&mute=1&controls=0`
-              : "";
+          const isMp4 = item.playType === "direct_mp4";
+          // Highest iOS Safari autoplay compatibility: controls=1 + mute=1 + playsinline=1 + NO blocking overlay!
+          const ytSrc = !isMp4
+            ? `${item.embedUrl}${item.embedUrl.includes("?") ? "&" : "?"}autoplay=1&mute=1&controls=1`
+            : "";
 
           return (
             <div className="rn-reel-stage">
-              {/* Instant crisp poster behind video so swipe transitions NEVER flash black */}
-              {item.thumbnail && (
-                <img
-                  src={item.thumbnail}
-                  alt={item.title}
-                  className="rn-reel-poster-bg"
-                  draggable={false}
-                />
-              )}
-              <div className="rn-reel-facade-scrim" aria-hidden />
+              <div style={{ position: "relative", flex: 1, minHeight: 0, width: "100%" }}>
+                {item.thumbnail && (
+                  <img
+                    src={item.thumbnail}
+                    alt={item.title}
+                    className="rn-reel-poster-bg"
+                    draggable={false}
+                  />
+                )}
+                <div className="rn-reel-facade-scrim" aria-hidden />
 
-              {item.playType === "direct_mp4" ? (
-                <video
-                  key={item.id}
-                  src={item.mediaUrl}
-                  poster={item.thumbnail || undefined}
-                  playsInline
-                  muted={muted}
-                  loop
-                  autoPlay={isCurrent && !docHidden && !paused}
-                  ref={(el) => {
-                    if (isCurrent) activeVideoRef.current = el;
-                    if (!el) return;
-                    if (!isCurrent || paused || docHidden) el.pause();
-                    else void el.play().catch(() => {});
-                  }}
-                  className="rn-reel-video"
-                />
-              ) : isCurrent && !docHidden ? (
-                <iframe
-                  key={item.id}
-                  ref={(el) => {
-                    activeIframeRef.current = el;
-                  }}
-                  src={ytSrc}
-                  title={item.title}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                  className="rn-reel-iframe"
-                  onLoad={(e) => {
-                    const frame = e.currentTarget;
-                    const sync = () => {
-                      sendYtCommand(frame, muted ? "mute" : "unMute");
-                      if (!paused) sendYtCommand(frame, "playVideo");
-                    };
-                    sync();
-                    // YouTube JS API attaches ~100–250ms after iframe load; pulse once more cleanly
-                    window.setTimeout(sync, 180);
-                    window.setTimeout(sync, 520);
-                  }}
-                />
-              ) : null}
+                {isMp4 ? (
+                  <video
+                    key={item.id}
+                    src={item.mediaUrl}
+                    poster={item.thumbnail || undefined}
+                    playsInline
+                    muted={muted}
+                    loop
+                    autoPlay={isCurrent && !docHidden && !paused}
+                    ref={(el) => {
+                      if (isCurrent) activeVideoRef.current = el;
+                      if (!el) return;
+                      if (!isCurrent || paused || docHidden) el.pause();
+                      else void el.play().catch(() => {});
+                    }}
+                    className="rn-reel-video"
+                  />
+                ) : isCurrent && !docHidden ? (
+                  <iframe
+                    key={item.id}
+                    src={ytSrc}
+                    title={item.title}
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                    className="rn-reel-iframe"
+                  />
+                ) : null}
 
-              {/* Transparent swipe & tap layer over iframe so vertical swiping ALWAYS works! */}
-              <div className="rn-reel-gesture-layer" aria-hidden />
+                {/* Only direct MP4 clips use the full-screen transparent swipe layer; YouTube iframes stay tappable on iOS Safari */}
+                {isMp4 && <div className="rn-reel-gesture-layer" aria-hidden />}
 
-              {/* Subtle center indicator ONLY while user explicitly paused */}
-              {isCurrent && paused && (
-                <div className="rn-reel-paused-badge" aria-hidden>
-                  <Play size={30} fill="currentColor" style={{ marginLeft: 3 }} />
+                {isMp4 && (
+                  <button
+                    type="button"
+                    className="rn-reel-mute-pill"
+                    onClick={() => setMuted((m) => !m)}
+                    aria-label={muted ? t("Unmute", "సౌండ్ ఆన్") : t("Mute", "మ్యూట్")}
+                  >
+                    {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+                  </button>
+                )}
+
+                {/* Top-right AT@NewsLo badge */}
+                <div className="rn-reel-top-brand">
+                  <span style={{ color: "#FF3939" }}>AT</span>
+                  <span style={{ color: "#FFD000" }}>@</span>
+                  <span style={{ color: "#06A8E4" }}>News</span>
+                  <span style={{ color: "#FFFFFF" }}>Lo</span>
                 </div>
-              )}
-
-              {/* Top-left Mute pill (1 tap turns sound ON/OFF with zero reload) */}
-              <button
-                type="button"
-                className={"rn-reel-mute-pill" + (muted ? " is-muted" : "")}
-                onClick={() => {
-                  const next = !muted;
-                  setMuted(next);
-                  if (activeIframeRef.current) {
-                    sendYtCommand(activeIframeRef.current, next ? "mute" : "unMute");
-                    if (!paused) sendYtCommand(activeIframeRef.current, "playVideo");
-                  }
-                }}
-                aria-label={muted ? t("Unmute", "సౌండ్ ఆన్") : t("Mute", "మ్యూట్")}
-              >
-                {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
-              </button>
-
-              {/* Top-right brand badge */}
-              <div className="rn-reel-top-brand">
-                <span style={{ color: "#FF3939" }}>AT</span>
-                <span style={{ color: "#FFD000" }}>@</span>
-                <span style={{ color: "#06A8E4" }}>Newslo</span>
               </div>
 
-              {/* Clean bottom meta + progress bar */}
-              <div className="rn-reel-bottom-meta">
-                <div className="rn-reel-meta-row">
-                  <span className="rn-reel-channel">{te ? item.channelTe : item.channel}</span>
-                  <span className="rn-reel-pos">
-                    {i + 1} {t("of", "/")} {videos.length}
-                  </span>
-                </div>
-                <p className="rn-reel-title-text">{item.title}</p>
-                <div className="rn-reel-progress">
-                  <span style={{ width: `${pct}%` }} />
-                </div>
+              {/* Dedicated non-overlapping swipe handle zone BELOW the iframe — swipe up/down cleanly anytime! */}
+              <div className="rn-reel-swipe-rail">
+                <span style={{ fontWeight: 700, color: "#FFD000", flex: "none" }}>
+                  {te ? item.channelTe : item.channel}
+                </span>
+                <span>{item.title}</span>
+                <span style={{ flex: "none", opacity: 0.85 }}>
+                  {i + 1}/{videos.length}
+                </span>
+              </div>
+              <div className="rn-reel-progress" style={{ marginInline: 0 }}>
+                <span style={{ width: `${pct}%` }} />
               </div>
             </div>
           );
         }}
       />
 
-      {/* Fixed black bottom action bar */}
+      {/* Deep Navy bottom action bar */}
       <div className="rn-reel-actions">
         <button type="button" onClick={onBack} aria-label={t("Back", "వెనక్కి")}>
           <ArrowLeft size={21} />
         </button>
 
-        <button
-          type="button"
-          onClick={() => setPaused((p) => !p)}
-          aria-label={paused ? t("Play", "ప్లే") : t("Pause", "పాజ్")}
-        >
-          {paused ? <Play size={20} /> : <Pause size={20} />}
-        </button>
+        {vid.playType === "direct_mp4" && (
+          <button
+            type="button"
+            onClick={() => setPaused((p) => !p)}
+            aria-label={paused ? t("Play", "ప్లే") : t("Pause", "పాజ్")}
+          >
+            {paused ? <Play size={20} /> : <Pause size={20} />}
+          </button>
+        )}
 
         <button
           type="button"

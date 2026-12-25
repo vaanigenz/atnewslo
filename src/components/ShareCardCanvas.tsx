@@ -74,13 +74,15 @@ export function ShareCardModal({
       ctx.fillStyle = "#FFD000";
       ctx.fillRect(0, 128, 1080, 8);
 
-      ctx.fillStyle = "#FFFFFF";
+      ctx.fillStyle = "#FF3939";
       ctx.font = "800 50px sans-serif";
       ctx.fillText("AT", 56, 82);
       ctx.fillStyle = "#FFD000";
       ctx.fillText("@", 126, 82);
+      ctx.fillStyle = "#06A8E4";
+      ctx.fillText("News", 180, 82);
       ctx.fillStyle = "#FFFFFF";
-      ctx.fillText("Newslo", 180, 82);
+      ctx.fillText("Lo", 180 + ctx.measureText("News").width, 82);
 
       // Verification stamp top-right: #<shortCode>
       ctx.fillStyle = "#FFD000";
@@ -184,7 +186,7 @@ export function ShareCardModal({
       ctx.fillStyle = "#FFD000";
       ctx.font = "700 22px sans-serif";
       ctx.fillText(
-        te ? `ఏటీ న్యూస్‌లో · వార్త కోడ్ #${shortCode}` : `AT@Newslo · Voice of the Local · Verify: #${shortCode}`,
+        te ? `ఏటీ న్యూస్‌లో · వార్త కోడ్ #${shortCode}` : `AT@NewsLo · Voice of the Local · Verify: #${shortCode}`,
         56,
         1052,
       );
@@ -201,7 +203,7 @@ export function ShareCardModal({
         return;
       }
       const a = document.createElement("a");
-      a.download = `ATNewslo-${shortCode}.png`;
+      a.download = `ATNewsLo-${shortCode}.png`;
       a.href = canvas.toDataURL("image/png");
       a.click();
     } catch (e) {
@@ -212,7 +214,7 @@ export function ShareCardModal({
   };
 
   const shareWhatsApp = () => {
-    const msg = `${title}\n\n${summary}\n\nAT@Newslo (#${shortCode}): ${shareUrl}`;
+    const msg = `${title}\n\n${summary}\n\nAT@NewsLo (#${shortCode}): ${shareUrl}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
     onShared();
   };
@@ -246,7 +248,7 @@ export function ShareCardModal({
           <div className="rounded-xl overflow-hidden border border-slate-200 bg-white shadow-sm">
             <div className="bg-[#062356] px-4 py-2 flex items-center justify-between border-b-4 border-[#FFD000]">
               <span className="font-display font-extrabold text-white text-sm">
-                <span className="text-[#FF3939]">AT</span><span className="text-[#FFD000]">@</span><span className="text-[#06A8E4]">Newslo</span>
+                <span className="text-[#FF3939]">AT</span><span className="text-[#FFD000]">@</span><span className="text-[#06A8E4]">News</span><span className="text-white">Lo</span>
               </span>
               <span className="text-[10px] font-mono font-bold bg-[#FFD000] text-[#062356] px-2 py-0.5 rounded-full">
                 #{shortCode}

@@ -99,12 +99,13 @@ export function HomeView({
           type="button"
           className="rn-mast-wordmark"
           onClick={() => document.querySelector(".rn-home-scroll")?.scrollTo({ top: 0, behavior: "smooth" })}
-          aria-label="AT@Newslo"
+          aria-label="AT@NewsLo"
         >
           <span className="rn-wm-row">
             <span className="rn-wm-at">AT</span>
             <span className="rn-wm-amp">@</span>
-            <span className="rn-wm-news">Newslo</span>
+            <span className="rn-wm-news">News</span>
+            <span className="rn-wm-lo">Lo</span>
           </span>
           <small className="rn-wm-sub">{t("VOICE OF THE LOCAL", "వాయిస్ ఆఫ్ ది లోకల్")}</small>
         </button>

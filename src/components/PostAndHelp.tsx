@@ -6,7 +6,7 @@ import type { Lang } from "@/lib/types";
 const FAQS = [
   {
     qEn: "How do I submit a local news report?",
-    qTe: "AT@Newslo కు స్థానిక వార్తలను ఎలా పంపాలి?",
+    qTe: "AT@NewsLo కు స్థానిక వార్తలను ఎలా పంపాలి?",
     aEn: "Tap Submit News above, sign in, attach a clear photo and write a factual headline and short summary. Our editorial desk checks every submission before publication.",
     aTe: "పైన 'వార్త పంపండి' నొక్కి సైన్ ఇన్ చేసి, స్పష్టమైన ఫోటోతో సరైన శీర్షిక మరియు సంక్షిప్త సమాచారాన్ని పంపండి. ప్రతి వార్తను మా ఎడిటోరియల్ డెస్క్ పరిశీలించిన తర్వాత ప్రచురిస్తుంది.",
   },
@@ -23,7 +23,7 @@ const FAQS = [
     aTe: "అవును. కేటగిరీలు లేదా ఖాతా మెనూ ద్వారా ఎప్పుడైనా తెలుగు / ఇంగ్లీష్ భాషను మరియు మార్కాపురం జిల్లాలోని మీ మండలం లేదా గ్రామాన్ని మార్చుకోవచ్చు.",
   },
   {
-    qEn: "How can local businesses advertise on AT@Newslo?",
+    qEn: "How can local businesses advertise on AT@NewsLo?",
     qTe: "స్థానిక వ్యాపారాలు ప్రకటనలు ఎలా ఇవ్వగలవు?",
     aEn: "Tap the Local Advertising card above to send your business name, mandal, and preferred dates. Our team will follow up directly with available slots.",
     aTe: "పైన ఉన్న 'స్థానిక ప్రకటనలు' కార్డును నొక్కి మీ వ్యాపార పేరు, మండలం మరియు తేదీలను పంపండి. మా బృందం అందుబాటులో ఉన్న స్లాట్‌లతో సంప్రదిస్తుంది.",

@@ -736,13 +736,14 @@ export function NewsApp() {
 
   return (
     <main className={"rn-shell" + (te ? " font-te" : "") + (dark ? " dark" : "")} lang={lang}>
-      {/* Brief clean white splash with centered AT@Newslo mark */}
+      {/* Brief Deep Navy splash with AT@NewsLo mark (white Lo visible!) */}
       {!splashDone && (
         <div className={"rn-splash" + (ready ? " hide" : "")} aria-hidden={ready}>
           <div className="rn-splash-mark">
             <span className="rn-wm-at">AT</span>
             <span className="rn-wm-amp">@</span>
-            <span className="rn-wm-news">Newslo</span>
+            <span className="rn-wm-news">News</span>
+            <span className="rn-wm-lo">Lo</span>
           </div>
           <span className="rn-splash-sub">VOICE OF THE LOCAL</span>
         </div>

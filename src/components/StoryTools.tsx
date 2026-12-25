@@ -201,7 +201,7 @@ export function Story({
   function handleWhatsApp() {
     const headline = title(a, lang);
     const link = isExternal && a.sourceUrl ? a.sourceUrl : `${window.location.origin}/?story=${encodeURIComponent(a.slug)}`;
-    const text = `${headline}\n\n${link}\n— AT@Newslo`;
+    const text = `${headline}\n\n${link}\n— AT@NewsLo`;
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
     if (!isExternal) {
       void request("/api/articles/react", { articleId: a.id, kind: "share" }).catch(() => {});
@@ -222,7 +222,8 @@ export function Story({
             <span className="rn-wm-row">
               <span className="rn-wm-at">AT</span>
               <span className="rn-wm-amp">@</span>
-              <span className="rn-wm-news">Newslo</span>
+              <span className="rn-wm-news">News</span>
+              <span className="rn-wm-lo">Lo</span>
             </span>
           </div>
         )}
@@ -254,7 +255,8 @@ export function Story({
                 <span className="rn-brand-chip">
                   <span style={{ color: "#FF3939" }}>AT</span>
                   <span style={{ color: "#FFD000" }}>@</span>
-                  <span style={{ color: "#06A8E4" }}>Newslo</span>
+                  <span style={{ color: "#06A8E4" }}>News</span>
+                  <span style={{ color: "#FFFFFF" }}>Lo</span>
                 </span>
                 {a.isBreaking && (
                   <span className="rn-live-chip">
