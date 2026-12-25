@@ -44,6 +44,7 @@ import {
 } from "./reader-data";
 import { MARKAPUR_MANDALS } from "@/lib/markapur-data";
 import { getSupabaseBrowser } from "@/lib/supabase";
+import type { DistrictLink } from "@/lib/rss-parser";
 import type { Article, Lang, PincodeEntry } from "@/lib/types";
 
 const icons = { local: MapPin, ap: MapIcon, ts: Landmark, india: Compass };
@@ -142,7 +143,73 @@ export function NewsApp() {
   const india = useFeed(preview("india"), refresh, home);
   const front = { local, ap, ts, india };
   const breaking = useFeed(preview("breaking"), refresh, home);
-  const hero = local.items[0];
+  const [press, setPress] = useState<DistrictLink[]>([]);
+  const [checking, checkingPress] = useState(true);
+  const [pressError, failPress] = useState(false);
+  useEffect(() => {
+    if (!ready || (!home && page !== "local")) return;
+    const controller = new AbortController();
+    async function refreshLinks() {
+      try {
+        const response = await request("/api/district-links", undefined, controller.signal);
+        if (!controller.signal.aborted) {
+          setPress(response.items);
+          failPress(false);
+        }
+      } catch {
+        if (!controller.signal.aborted) failPress(true);
+      } finally {
+        if (!controller.signal.aborted) checkingPress(false);
+      }
+    }
+    void refreshLinks();
+    const timer = setInterval(refreshLinks, 900000);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+    };
+  }, [ready, home, page, refresh]);
+  const links = press
+    .filter((x) => !village && (mandal === "all" || x.mandal === mandal))
+    .sort((a, b) => Number(/[ఀ-౿]/.test(b.headline) === te) - Number(/[ఀ-౿]/.test(a.headline) === te));
+  const pressTitle = t("Markapur in the press", "ఇతర పత్రికల్లో మార్కాపురం");
+  function pressList(limit: number) {
+    return (
+      <>
+        <h2>{pressTitle}</h2>
+        <p className="press-info">
+          {t(
+            "External headlines via Google News. Open a headline to read at the publisher.",
+            "గూగుల్ న్యూస్ ద్వారా ఇతర పత్రికల శీర్షికలు. పూర్తి కథనం కోసం శీర్షికను నొక్కండి.",
+          )}
+        </p>
+        {links.slice(0, limit).map((item) => (
+          <a className="headline" key={item.url} href={item.url} target="_blank" rel="noopener noreferrer">
+            <span>
+              <small>
+                {item.outlet} ·{" "}
+                {new Date(item.published).toLocaleDateString(te ? "te-IN" : "en-IN", {
+                  month: "short",
+                  day: "numeric",
+                  timeZone: "Asia/Kolkata",
+                })}
+              </small>
+              <b lang={/[ఀ-౿]/.test(item.headline) ? "te" : "en"}>{item.headline}</b>
+            </span>
+            <ArrowUpRight size={19} className="shrink-0" />
+          </a>
+        ))}
+      </>
+    );
+  }
+  const regional = [...ap.items, ...ts.items, ...india.items]
+    .filter((x) => x.sensitivityFlag === "normal")
+    .sort(
+      (a, b) =>
+        Number(!!b.imageUrl) - Number(!!a.imageUrl) ||
+        Number(/[ఀ-౿]/.test(title(b, lang)) === te) - Number(/[ఀ-౿]/.test(title(a, lang)) === te),
+    );
+  const hero = local.items[0] || (!local.loading ? regional[0] : undefined);
   const top = breaking.items.find((a) => a.id !== hero?.id);
   const feedKey =
     !ready || home
@@ -157,9 +224,12 @@ export function NewsApp() {
             ? term
               ? "q=" + encodeURIComponent(term)
               : ""
-            : keyFor(page) + (category ? "&category=" + category : "");
+            : keyFor(page) + (category && category !== "press" ? "&category=" + category : "");
   const feed = useFeed(feedKey, refresh, false);
-  const rows = feedKey ? feed.items : [];
+  const pressView =
+    page === "local" &&
+    (category === "press" || (!category && !feed.items.length && !feed.loading && links.length > 0));
+  const rows = feedKey && !pressView ? feed.items : [];
   const a = rows[index];
   const pending = !!feedKey && feed.loading;
   const [readIds, read] = useState<string[]>([]);
@@ -311,7 +381,10 @@ export function NewsApp() {
             {hero ? (
               <>
                 <Photo key={hero.id} a={hero} lang={lang} open={() => show("photo")} />
-                <button className="lead-title" onClick={() => go("local")}>
+                <button
+                  className="lead-title"
+                  onClick={() => (local.items[0] ? go("local") : openStory(hero))}
+                >
                   <span className="kicker">
                     {hero.isBreaking ? label("breaking") : te ? hero.mandalNameTe : hero.mandalNameEn} ·{" "}
                     {time(hero, lang)}
@@ -366,11 +439,13 @@ export function NewsApp() {
                   <small>
                     {item
                       ? time(item, lang)
-                      : batch.loading
-                        ? "…"
-                        : batch.error
-                          ? t("Unavailable", "అందుబాటులో లేదు")
-                          : t("No stories yet", "వార్తలు లేవు")}
+                      : r === "local" && links.length
+                        ? t("Publisher headlines", "పత్రికల శీర్షికలు")
+                        : batch.loading
+                          ? "…"
+                          : batch.error
+                            ? t("Unavailable", "అందుబాటులో లేదు")
+                            : t("No stories yet", "వార్తలు లేవు")}
                   </small>
                 </button>
               );
@@ -406,6 +481,22 @@ export function NewsApp() {
               ))}
             </>
           )}
+          {links.length > 0 && (
+            <section>
+              {pressList(3)}
+              {links.length > 3 && (
+                <button
+                  className="row"
+                  onClick={() => {
+                    go("local");
+                    filter("press");
+                  }}
+                >
+                  {t("All district headlines", "అన్ని జిల్లా శీర్షికలు")} <ArrowRight size={16} />
+                </button>
+              )}
+            </section>
+          )}
           {ready && <LocalDesk lang={lang} mandal={mandal} refresh={refresh} />}
         </div>
       ) : (
@@ -423,6 +514,19 @@ export function NewsApp() {
           )}
           {(["all", "ap", "ts", "local", "india"] as Page[]).includes(page) && (
             <div className="topics no-scrollbar">
+              {page === "local" &&
+                !!links.length &&
+                (category === "press" || !!feed.items.length || !!category) && (
+                  <button
+                    aria-pressed={category === "press"}
+                    onClick={() => {
+                      turn(0);
+                      filter("press");
+                    }}
+                  >
+                    {t("In the press", "పత్రికల్లో")}
+                  </button>
+                )}
               {[
                 "",
                 "Civic",
@@ -469,7 +573,11 @@ export function NewsApp() {
               ))}
             </div>
           )}
-          {a ? (
+          {pressView && links.length ? (
+            <section className="home no-scrollbar" key={mandal}>
+              {pressList(24)}
+            </section>
+          ) : a ? (
             <>
               <FlipDeck
                 items={rows}
@@ -516,13 +624,17 @@ export function NewsApp() {
             </>
           ) : (
             <div className="empty">
-              {pending ? (
+              {pending || (page === "local" && checking) ? (
                 <RefreshCw className="animate-spin" />
               ) : (
                 <>
                   <BookOpen size={34} />
-                  <p>{feed.error && feedKey ? t("Can’t load stories", "వార్తలు లోడ్ కాలేదు") : empty}</p>
-                  {feedKey && feed.error ? (
+                  <p>
+                    {(feed.error && feedKey) || (page === "local" && pressError && !category)
+                      ? t("Can’t load stories", "వార్తలు లోడ్ కాలేదు")
+                      : empty}
+                  </p>
+                  {feedKey && (feed.error || (page === "local" && pressError && !category)) ? (
                     retry
                   ) : (
                     <button className="gold" onClick={() => go("home")}>

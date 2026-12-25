@@ -3,7 +3,13 @@ import { getSupabaseAdmin } from "@/lib/supabase";
 import { generateBilingualNewsDraft } from "@/lib/gemini";
 import { checkRateLimit, getClientIp, rateLimitResponse, requireEditorOrAdmin } from "@/lib/security";
 import { DEFAULT_DISTRICT_ID, DEFAULT_STATE_ID } from "@/lib/editorial-guards";
-import { normalizeHeadlineKey, parseRssItems, PUBLIC_FEEDS, type ParsedRssItem } from "@/lib/rss-parser";
+import {
+  normalizeHeadlineKey,
+  reviewFlag,
+  parseRssItems,
+  PUBLIC_FEEDS,
+  type ParsedRssItem,
+} from "@/lib/rss-parser";
 
 function makeShortCode(): string {
   const chars = "abcdefghijkmnpqrstuvwxyz23456789";
@@ -24,7 +30,7 @@ function makeSlug(title: string): string {
 export const maxDuration = 60;
 
 /**
- * Automated 6h cron & manual CMS ingest endpoint.
+ * Automated hourly cron & manual CMS ingest endpoint.
  *
  * Editorial Policy on auto-publish vs manual review:
  *  - Trusted `official_govt` / `partner_rss` items that are NON-local (`state`, `national`, `international`)
@@ -112,6 +118,7 @@ export async function GET(req: NextRequest) {
   let failed = 0;
   let withPhoto = 0;
   let aiDrafted = 0;
+  let attempts = 0;
   const MAX_PER_RUN = 60;
   const MAX_GEMINI_PER_RUN = 12;
   const GEMINI_BUDGET_MS = 45_000;
@@ -119,6 +126,15 @@ export async function GET(req: NextRequest) {
 
   for (const item of fetched) {
     if (inserted >= MAX_PER_RUN || Date.now() - startedAt > 45000) break;
+    if (
+      !/^https:\/\/[^/]+\//i.test(item.link) ||
+      !item.publishedAt ||
+      Date.parse(item.publishedAt) > Date.now() ||
+      Date.parse(item.publishedAt) < Date.now() - 72 * 3600000
+    ) {
+      skipped++;
+      continue;
+    }
     const titleKey = normalizeHeadlineKey(item.title);
     if ((item.link && existingUrls.has(item.link)) || (titleKey && existingTitles.has(titleKey))) {
       skipped++;
@@ -127,21 +143,26 @@ export async function GET(req: NextRequest) {
 
     let titleEn = item.title;
     let titleTe = item.title;
-    let summaryEn = item.description.slice(0, 480);
-    let summaryTe = item.description.slice(0, 480);
+    const headlineOnly = item.sourceName.startsWith("TV9 Telugu");
+    let summaryEn = headlineOnly
+      ? "Read the original report in Telugu at TV9 Telugu."
+      : item.description.slice(0, 240);
+    let summaryTe = headlineOnly ? "పూర్తి కథనాన్ని టీవీ9 తెలుగులో చదవండి." : summaryEn;
     let category = item.category;
     const scope = item.scope;
     let mandalId: string | null = item.mandalId;
-    let sensitivityFlag = "normal";
+    let sensitivityFlag: string = reviewFlag(item.title + " " + item.description);
+    let review = false;
 
     // Optional Gemini 60-word bilingual draft (capped + time-budgeted to avoid serverless timeouts)
     if (
       process.env.GEMINI_API_KEY &&
       item.description.length >= 25 &&
-      aiDrafted < MAX_GEMINI_PER_RUN &&
+      attempts < MAX_GEMINI_PER_RUN &&
       Date.now() - startedAt < GEMINI_BUDGET_MS
     ) {
       try {
+        attempts++;
         const draft = await generateBilingualNewsDraft(`${item.title}\n${item.description}`, item.sourceName);
         aiDrafted++;
         titleEn = draft.title_en;
@@ -151,15 +172,24 @@ export async function GET(req: NextRequest) {
         category = draft.category as ParsedRssItem["category"];
         // Keep source geography authoritative. AI cannot move an article into another edition.
         if (scope === "local") mandalId = item.mandalId || draft.mandal_id;
-        sensitivityFlag = draft.sensitivity_flag;
+        if (sensitivityFlag === "normal") sensitivityFlag = draft.sensitivity_flag;
+        const checks = draft.safety_ticks;
+        review =
+          !checks.source_grounded ||
+          !checks.defamation_clear ||
+          !checks.pocso_clear ||
+          checks.requires_human_l2_l3 ||
+          ["Crime", "Politics", "Health"].includes(category) ||
+          draft.scope === "local";
       } catch {
-        // Keep raw feed text if Gemini rate-limits or errors
+        // Keep the publisher attribution and rule-based review flag on model failure.
       }
     }
 
     const shouldAutoPublish =
       process.env.REVIEW_ALL_IMPORTS !== "true" &&
       scope !== "local" &&
+      !review &&
       sensitivityFlag === "normal" &&
       (item.sourceType === "official_govt" || item.sourceType === "partner_rss");
     const nowIso = new Date().toISOString();
@@ -179,12 +209,12 @@ export async function GET(req: NextRequest) {
       source_type: item.sourceType,
       source_name: item.sourceName,
       source_url: item.link || null,
-      image_url: item.imageUrl,
+      image_url: headlineOnly ? null : item.imageUrl,
       author_name: "AT@NewsLo Wire",
       author_verified: true,
       sensitivity_flag: sensitivityFlag,
       status: shouldAutoPublish ? "published" : "submitted",
-      published_at: shouldAutoPublish ? nowIso : null,
+      published_at: shouldAutoPublish ? item.publishedAt : null,
       l3_published_at: shouldAutoPublish ? nowIso : null,
     });
 
@@ -194,7 +224,7 @@ export async function GET(req: NextRequest) {
       inserted++;
       if (shouldAutoPublish) autoPublished++;
       else queuedForReview++;
-      if (item.imageUrl) withPhoto++;
+      if (!headlineOnly && item.imageUrl) withPhoto++;
       if (item.link) existingUrls.add(item.link);
       if (titleKey) existingTitles.add(titleKey);
     }

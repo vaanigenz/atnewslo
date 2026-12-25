@@ -138,3 +138,19 @@ test("Editorial stages cannot jump, reopen a withdrawn story or skip L1",()=>{
  assert.equal(canTransitionStatus("taken_down","published","normal").allowed,false);
  assert.equal(canTransitionStatus("published","taken_down","normal").allowed,true);
 });
+
+test("External district links are recent, attributed, relevant and unique",()=>{
+ const {districtLinks}=require("../../../.test-dist/rss-parser.js");
+ const now=Date.UTC(2026,11,25);
+ const item='<item><title>మార్కాపురం జిల్లా విద్యా ప్రదర్శన - HMTV</title><source url="https://www.hmtvlive.com">HMTV</source><link>https://news.google.com/rss/articles/abc?oc=5</link><pubDate>Thu, 24 Dec 2026 12:00:00 GMT</pubDate></item>';
+ assert.equal(districtLinks(item+item,now).length,1);
+ assert.equal(districtLinks(item,now)[0].headline,"మార్కాపురం జిల్లా విద్యా ప్రదర్శన");
+ for(const bad of [item.replace("news.google.com","news.google.com.invalid"),item.replace("www.hmtvlive.com","x.net"),item.replace("మార్కాపురం","ఢిల్లీ"),item.replace("ప్రదర్శన","హత్య"),item.replace("2026","2027")])assert.equal(districtLinks(bad,now).length,0);
+ assert.equal(districtLinks(item,now+8*86400000).length,0);
+});
+test("Importer reads source dates and detects sensitive subjects without a model",()=>{
+ const {reviewFlag}=require("../../../.test-dist/rss-parser.js");
+ const [item]=parseRssItems('<item><title>District library opening</title><pubDate><![CDATA[Thu, 24 Dec 2026 12:00:00 GMT]]></pubDate></item>', SAMPLE_HINDU_FEED);
+ assert.equal(item.publishedAt,"2026-12-24T12:00:00.000Z");
+ for(const headline of ["Police investigate fraud","ఆరోగ్య సమస్యలు","ఎన్నికలు","POCSO court"]) assert.notEqual(reviewFlag(headline),"normal");
+});

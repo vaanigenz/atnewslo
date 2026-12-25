@@ -665,3 +665,15 @@
     font-size: 11px;
   }
 }
+
+.press-info {
+  color: var(--ink-secondary);
+  font-size: 13px;
+  margin-bottom: 14px;
+}
+a.headline small {
+  color: var(--gold-ink);
+  font-weight: 600;
+  margin-bottom: 5px;
+}
+a.headline b { line-height: 1.55; }
