@@ -1,14 +1,23 @@
-name: Daily News Ingest & Supabase Keep-Alive
+name: Refresh live news
 
 on:
   schedule:
-    # Runs every hour UTC (continuous AP/TS/India photo news + Supabase keep-alive)
-    - cron: "0 * * * *"
+    # Offset from the top of the hour to reduce scheduled runner delays.
+    - cron: "13,43 * * * *"
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/daily-news-cron.yml"]
+
+permissions: {}
+concurrency:
+  group: news-import-production
+  cancel-in-progress: false
 
 jobs:
   ping-ingest:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Call AT@NewsLo Cron Endpoint
         env:
@@ -17,7 +26,8 @@ jobs:
         run: |
           if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
             echo "Add ATNEWSLO_APP_URL and CRON_SECRET in GitHub Repo Secrets to enable live cron."
-            exit 0
+            exit 1
           fi
-          curl -fsS -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/ingest-news"
-          curl -fsS -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/backfill-telugu" || true
+          curl --max-time 85 --connect-timeout 10 -fsS -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/ingest-news"
+          echo
+          curl --max-time 85 --connect-timeout 10 -fsS -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/backfill-telugu" || true
