@@ -21,7 +21,6 @@ function formatRelative(iso: string, te: boolean): string {
 
 export function LiveStateNews({
   te = true,
-  lite = false,
   limit = 10
 }: {
   te?: boolean;
@@ -33,6 +32,7 @@ export function LiveStateNews({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [attribution, setAttribution] = useState<LiveNewsResponse["attribution"]>(null);
+  const [brokenIds, setBrokenIds] = useState<Record<string, true>>({});
   const [nonce, setNonce] = useState(0);
 
   useEffect(() => {
@@ -44,7 +44,8 @@ export function LiveStateNews({
       .then((data: LiveNewsResponse) => {
         if (controller.signal.aborted) return;
         if (data?.ok && Array.isArray(data.articles)) {
-          setItems(data.articles);
+          setItems(data.articles.filter((a) => Boolean(a.image && /^https:\/\//i.test(a.image))));
+          setBrokenIds({});
           setAttribution(data.attribution || null);
         } else {
           setError(te ? "తాజా వార్తలు అందుబాటులో లేవు" : "Live Telugu news unavailable");
@@ -116,7 +117,9 @@ export function LiveStateNews({
         </div>
       ) : (
         <div className="space-y-3">
-          {items.map((art) => (
+          {items
+            .filter((art) => Boolean(art.image) && !brokenIds[art.id])
+            .map((art) => (
             <a
               key={art.id}
               href={art.url}
@@ -124,19 +127,17 @@ export function LiveStateNews({
               rel="noopener noreferrer"
               className="block rounded-xl border border-current/10 overflow-hidden hover:bg-current/5 transition-colors"
             >
-              {art.image && !lite ? (
-                <div className="w-full aspect-[16/9] bg-slate-900 overflow-hidden">
-                  <img
-                    src={art.image}
-                    alt={art.title}
-                    loading="lazy"
-                    onError={(e) => {
-                      e.currentTarget.parentElement?.remove();
-                    }}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-              ) : null}
+              <div className="w-full aspect-[16/9] bg-slate-900 overflow-hidden">
+                <img
+                  src={art.image!}
+                  alt={art.title}
+                  loading="lazy"
+                  onError={() => {
+                    setBrokenIds((prev) => (prev[art.id] ? prev : { ...prev, [art.id]: true }));
+                  }}
+                  className="w-full h-full object-cover"
+                />
+              </div>
               <div className="p-3 space-y-1">
                 <div className="flex items-center justify-between gap-2 text-[11px] opacity-70">
                   <div className="flex items-center gap-1.5 min-w-0">

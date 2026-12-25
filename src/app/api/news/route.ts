@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * GET /api/news?state=telangana|andhra|all&limit=20
- * Real-time Telugu state news from live regional RSS feeds (server-side only, 3-min cache),
+ * Real-time Telugu state news from live regional RSS feeds (server-side only, 60-sec cache),
  * with optional World News API fallback when WORLD_NEWS_API_KEY is configured.
  */
 export async function GET(req: NextRequest) {
@@ -29,8 +29,8 @@ export async function GET(req: NextRequest) {
     headers: {
       "Cache-Control": data.ok
         ? data.stale
-          ? "public, max-age=30, must-revalidate"
-          : "public, max-age=60, s-maxage=180, stale-while-revalidate=300"
+          ? "public, max-age=15, must-revalidate"
+          : "public, max-age=30, s-maxage=60, stale-while-revalidate=120"
         : "private, no-store"
     }
   });

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { cleanRssText, decodeHtmlEntities, normalizeHeadlineKey } from "./rss-parser";
+import { cleanRssText, decodeHtmlEntities, normalizeHeadlineKey, upgradeImageResolution } from "./rss-parser";
 import { headlineSimilarity } from "./editorial-guards";
 
 export type NewsStateFilter = "telangana" | "andhra" | "all";
@@ -36,45 +36,35 @@ export interface LiveNewsResponse {
 }
 
 /**
- * Primary live Telugu RSS feeds (server-side only, zero delay, no daily quota).
- * Includes all requested URLs verbatim plus verified live News18 Telugu state feeds
- * (currently serving HTTP 200 with full Telugu UTF-8 & photos) so TS/AP stay populated
- * even when Samayam returns 404 or AndhraWatch returns 500.
+ * Primary live Telugu RSS feeds (server-side only, near-zero delay, no daily quota).
+ * Uses verified Vercel-friendly, photo-rich Telugu feeds so TS & AP stay populated
+ * fast without burning timeouts on dead (Samayam 404, AndhraWatch 500) or
+ * datacenter-blocked (News18 403) endpoints.
  */
 export const TELUGU_STATE_FEEDS: LiveNewsFeed[] = [
-  // Requested Telangana primary
   {
-    url: "https://telugu.samayam.com/telangana/rssfeeds/38217375.cms",
-    source: "Samayam Telugu (Telangana)",
+    url: "https://tv9telugu.com/telangana/feed",
+    source: "TV9 Telugu (Telangana)",
     state: "telangana"
   },
-  // Verified live Telangana feed (News18 Telugu — genuinely state-specific)
   {
-    url: "https://telugu.news18.com/commonfeeds/v1/tel/rss/telangana.xml",
-    source: "News18 Telugu (Telangana)",
-    state: "telangana"
-  },
-  // Requested Andhra Pradesh primary
-  {
-    url: "https://telugu.samayam.com/andhra-pradesh/rssfeeds/38217376.cms",
-    source: "Samayam Telugu (AP)",
+    url: "https://tv9telugu.com/andhra-pradesh/feed",
+    source: "TV9 Telugu (AP)",
     state: "andhra"
   },
-  // Verified live Andhra Pradesh feed (News18 Telugu — genuinely state-specific)
   {
-    url: "https://telugu.news18.com/commonfeeds/v1/tel/rss/andhra-pradesh.xml",
-    source: "News18 Telugu (AP)",
-    state: "andhra"
-  },
-  // Requested general Telugu state feeds (classified per article via keywords)
-  {
-    url: "https://ntvtelugu.com/feed",
-    source: "NTV Telugu",
+    url: "https://www.v6velugu.com/feed",
+    source: "V6 Velugu",
     state: "general"
   },
   {
-    url: "https://andhrawatch.com/feed",
-    source: "AndhraWatch",
+    url: "https://10tv.in/feed",
+    source: "10TV Telugu",
+    state: "general"
+  },
+  {
+    url: "https://ntvtelugu.com/feed",
+    source: "NTV Telugu",
     state: "general"
   },
   {
@@ -148,9 +138,13 @@ const AP_KEYWORDS = [
   "ongole"
 ];
 
-const PRIMARY_CACHE_TTL_MS = 3 * 60_000; // 3 minutes
+const PRIMARY_CACHE_TTL_MS = 60_000; // 60 seconds (near-zero delay)
 const FALLBACK_CACHE_TTL_MS = 30 * 60_000; // 30 minutes (protects 50 pts/day free limit)
-const FEED_TIMEOUT_MS = 6_000;
+const FEED_TIMEOUT_MS = 4_500;
+
+function hasHttpsImage(article: LiveNewsArticle): boolean {
+  return Boolean(article.image && /^https:\/\//i.test(article.image));
+}
 
 interface CacheEntry {
   expiresAt: number;
@@ -183,11 +177,11 @@ function getRawTag(block: string, tag: string): string {
 }
 
 function sanitizeImageUrl(raw: string): string | null {
-  const decoded = decodeHtmlEntities(raw.trim());
-  if (!/^https?:\/\//i.test(decoded)) return null;
+  const decoded = decodeHtmlEntities(raw.trim()).replace(/^http:\/\//i, "https://");
+  if (!/^https:\/\//i.test(decoded)) return null;
   // Skip tiny tracking pixels / avatar icons
   if (/1x1|pixel|gravatar|favicon/i.test(decoded)) return null;
-  return decoded;
+  return upgradeImageResolution(decoded);
 }
 
 export function extractNewsImage(block: string): string | null {
@@ -347,6 +341,7 @@ async function fetchSingleFeed(
   const timer = setTimeout(() => controller.abort(), FEED_TIMEOUT_MS);
   try {
     const res = await fetchFn(feed.url, {
+      cache: "no-store",
       headers: {
         "User-Agent": "Mozilla/5.0 (compatible; ATNewsLo-Newsroom/1.0)",
         Accept: "application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8"
@@ -422,7 +417,7 @@ export async function fetchWorldNewsFallback(
           id: n.id ? `wn-${n.id}` : makeStableId(url, n.title),
           title: cleanRssText(n.title).slice(0, 220),
           summary: cleanNewsSummary(n.summary || n.text || n.title),
-          image: n.image && /^https?:\/\//i.test(n.image) ? n.image : null,
+          image: sanitizeImageUrl(n.image || ""),
           url,
           source: "World News API",
           publishedAt: Number.isFinite(ts) ? new Date(ts).toISOString() : new Date(now).toISOString(),
@@ -436,7 +431,7 @@ export async function fetchWorldNewsFallback(
     }
   }
 
-  const normalized = dedupeAndSortNews(collected);
+  const normalized = dedupeAndSortNews(collected.filter(hasHttpsImage));
   if (normalized.length > 0) {
     fallbackCache.set(state, { expiresAt: now + FALLBACK_CACHE_TTL_MS, articles: normalized });
   }
@@ -453,7 +448,7 @@ export async function getLiveTeluguNews(
   const safeLimit = Math.max(1, Math.min(50, Math.floor(limit) || 20));
   const worldKey = opts?.worldNewsApiKey ?? process.env.WORLD_NEWS_API_KEY ?? "";
 
-  // 1. Fresh 3-minute in-memory cache hit
+  // 1. Fresh 60-second in-memory cache hit
   const cached = primaryCache.get(state);
   if (cached && cached.expiresAt > now) {
     return {
@@ -478,7 +473,10 @@ export async function getLiveTeluguNews(
     }
   });
 
-  const filteredPrimary = filterByRequestedState(dedupeAndSortNews(rawArticles), state);
+  const filteredPrimary = filterByRequestedState(
+    dedupeAndSortNews(rawArticles.filter(hasHttpsImage)),
+    state
+  );
 
   if (filteredPrimary.length > 0) {
     const response: LiveNewsResponse = {

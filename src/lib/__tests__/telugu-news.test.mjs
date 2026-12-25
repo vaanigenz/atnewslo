@@ -83,7 +83,7 @@ test("parseTeluguFeedXml normalizes contract, dedupes URLs and near-duplicate ti
   assert.equal(filterByRequestedState(result, "andhra").length, 1);
 });
 
-test("getLiveTeluguNews uses 3-min cache, gates World News API fallback, and restores stale cache", async () => {
+test("getLiveTeluguNews drops imageless items, uses 60s cache, gates World News API fallback, and restores stale cache", async () => {
   clearTeluguNewsCaches();
   let calls = 0;
   const mockOkFetch = async (url) => {
@@ -91,7 +91,10 @@ test("getLiveTeluguNews uses 3-min cache, gates World News API fallback, and res
     if (String(url).includes("ntvtelugu.com")) {
       return {
         ok: true,
-        text: async () => `<rss><channel><item><title>హైదరాబాద్ మెట్రో అప్‌డేట్</title><link>https://ntvtelugu.com/m1</link><description>తెలంగాణ వార్త</description><pubDate>Fri, 25 Dec 2026 12:00:00 GMT</pubDate></item></channel></rss>`
+        text: async () => `<rss><channel>
+          <item><title>హైదరాబాద్ మెట్రో అప్‌డేట్</title><link>https://ntvtelugu.com/m1</link><description>తెలంగాణ వార్త</description><media:content url="https://cdn.example.com/m1.jpg" width="1200" /><pubDate>Fri, 25 Dec 2026 12:00:00 GMT</pubDate></item>
+          <item><title>హైదరాబాద్ ఫోటో లేని వార్త</title><link>https://ntvtelugu.com/no-img</link><description>తెలంగాణ వార్త</description><pubDate>Fri, 25 Dec 2026 12:05:00 GMT</pubDate></item>
+        </channel></rss>`
       };
     }
     if (String(url).includes("worldnewsapi.com")) {
@@ -109,22 +112,24 @@ test("getLiveTeluguNews uses 3-min cache, gates World News API fallback, and res
   assert.equal(first.ok, true);
   assert.equal(first.sourceType, "rss");
   assert.equal(first.attribution, null);
+  assert.equal(first.articles.length, 1, "Imageless item must be filtered out");
+  assert.equal(first.articles[0].image, "https://cdn.example.com/m1.jpg");
   const callsAfterFirst = calls;
 
-  // Within 3-minute TTL: cache hit, zero extra upstream calls
+  // Within 60-second TTL: cache hit, zero extra upstream calls
   const second = await getLiveTeluguNews("telangana", 10, {
     fetchFn: mockOkFetch,
     worldNewsApiKey: "test-key",
-    now: t0 + 60_000
+    now: t0 + 30_000
   });
   assert.equal(second.ok, true);
   assert.equal(calls, callsAfterFirst);
 
-  // When all primary feeds fail after TTL: serve stale cache if no fallback returns
+  // When all primary feeds fail after 60s TTL: serve stale cache if no fallback returns
   const staleRes = await getLiveTeluguNews("telangana", 10, {
     fetchFn: async () => ({ ok: false, status: 500, text: async () => "" }),
     worldNewsApiKey: "",
-    now: t0 + 4 * 60_000
+    now: t0 + 75_000
   });
   assert.equal(staleRes.ok, true);
   assert.equal(staleRes.sourceType, "cache");

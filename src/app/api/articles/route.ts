@@ -121,6 +121,10 @@ export async function GET(req: NextRequest) {
       .order(published ? "published_at" : "created_at", { ascending: false })
       .order("id", { ascending: false });
     if (published) query = query.eq("status", "published").lte("published_at", new Date().toISOString());
+    // Public story feeds show only full-image cards (keeps lookups, search, saved & video intact).
+    if (published && f.edition !== "video" && !f.shortCode && !f.story && !f.ids && !f.q) {
+      query = query.not("image_url", "is", null).neq("image_url", "");
+    }
     // Filter before .range() so untranslated wire items cannot crowd out Telugu stories.
     if (published && f.lang === "te") {
       for (const field of ["title_te", "summary_te"])

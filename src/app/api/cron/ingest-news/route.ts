@@ -76,6 +76,7 @@ export async function GET(req: NextRequest) {
         return parseRssItems(xml, feed, 10);
       } catch {
         sourceErrors.push(`${feed.sourceName}: fetch failed`);
+        return [];
       } finally {
         clearTimeout(timer);
       }
@@ -122,6 +123,8 @@ export async function GET(req: NextRequest) {
   for (const item of fetched) {
     if (inserted >= MAX_PER_RUN || Date.now() - startedAt > 45000) break;
     if (
+      !item.imageUrl ||
+      !/^https:\/\//i.test(item.imageUrl) ||
       !/^https:\/\/[^/]+\//i.test(item.link) ||
       !item.publishedAt ||
       Date.parse(item.publishedAt) > Date.now() ||
