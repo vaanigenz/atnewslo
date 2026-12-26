@@ -11,7 +11,7 @@ import {
   LayoutGrid,
   MapPin,
   Newspaper,
-  PlusSquare,
+  Plus,
   RotateCw,
   UserRound,
   X,
@@ -623,10 +623,31 @@ export function NewsApp() {
     }
   }, [feedKey, feed.loading, rows]);
 
-  // Intentional user navigation — updates BOTH position AND anchor atomically!
+  // Shared helper: marks any story (internal DB or live RSS press:) read immediately & deduplicated
+  const markStoryRead = useCallback((story: Article | undefined) => {
+    if (!story) return;
+    if (!seen.current.has(story.id)) {
+      seen.current.add(story.id);
+      setReadIds((old) => {
+        if (old.includes(story.id)) return old;
+        const next = [story.id, ...old].slice(0, 400);
+        save("read.ids", next);
+        return next;
+      });
+      // Send DB view metric ONLY for internal Supabase articles (never fake views for external RSS URLs)
+      if (!story.slug.startsWith("press:")) {
+        void request("/api/articles/react", { articleId: story.id, kind: "view" }).catch(() => {});
+      }
+    }
+  }, []);
+
+  // Intentional user navigation — marks the outgoing story read LIVE (25 → 24 → 23) and updates position + anchor!
   const goToIndex = useCallback(
     (nextIdx: number) => {
       const clamped = Math.max(0, Math.min(rows.length - 1, nextIdx));
+      if (clamped !== index && rows[index]) {
+        markStoryRead(rows[index]);
+      }
       setPosition(clamped);
       if (clamped === 0) setNewer(0);
       const target = rows[clamped];
@@ -635,7 +656,7 @@ export function NewsApp() {
         savedPositions.current.set(feedKey, { index: clamped, id: target.id });
       }
     },
-    [rows, feedKey],
+    [rows, index, feedKey, markStoryRead],
   );
 
   // Infinite pagination — preload next batch when within 4 articles of the end (fixes BUG-05!)
@@ -646,31 +667,22 @@ export function NewsApp() {
     }
   }, [isReader, index, rows.length, feed.more, feed.loading, unreadOnly, feed]);
 
-  // Dwell-based read/view tracking (deduplicated across BOTH internal DB & live RSS press: items!)
+  // Dwell-based read/view tracking (1.2s) for the currently visible story even if the user doesn't swipe away yet
   useEffect(() => {
     if (!a || !isReader || panel) return;
-    const timer = window.setTimeout(() => {
-      if (!seen.current.has(a.id)) {
-        seen.current.add(a.id);
-        setReadIds((old) => {
-          if (old.includes(a.id)) return old;
-          const next = [a.id, ...old].slice(0, 400);
-          save("read.ids", next);
-          return next;
-        });
-        // Send DB view metric ONLY for internal Supabase articles (never fake views for external RSS URLs)
-        if (!a.slug.startsWith("press:")) {
-          void request("/api/articles/react", { articleId: a.id, kind: "view" }).catch(() => {});
-        }
-      }
-    }, 1500);
+    const timer = window.setTimeout(() => markStoryRead(a), 1200);
     return () => window.clearTimeout(timer);
-  }, [a?.id, a?.slug, isReader, panel]);
+  }, [a?.id, a?.slug, isReader, panel, markStoryRead]);
 
-  const realUnreadCount = useMemo(
-    () => countUnreadStories(mergedLatest, readIds),
-    [mergedLatest, readIds],
-  );
+  // Count unread live across the active feed pool (deduped mergedLatest + rows) so every swipe drops the count!
+  const realUnreadCount = useMemo(() => {
+    const byId = new Map<string, { id: string }>();
+    for (const item of mergedLatest) byId.set(item.id, item);
+    if (isReader) {
+      for (const item of rows) byId.set(item.id, item);
+    }
+    return countUnreadStories(Array.from(byId.values()), readIds);
+  }, [mergedLatest, isReader, rows, readIds]);
 
   // Real 6 primary Home covers in EXACT reference order:
   // 1. News | 2. Local (Markapuram) | 3. News Reels | 4. Telugu Calendar | 5. Viral | 6. Local Jobs
@@ -1037,7 +1049,7 @@ export function NewsApp() {
               </button>
             )}
 
-            {/* Controls Mode — Translucent dark top strip */}
+            {/* Controls Mode — Unified Navy & Gold broadcast top bar matching Home */}
             <div className={"rn-ctrl-top" + (controls ? "" : " hidden")} inert={!controls}>
               <button
                 type="button"
@@ -1045,7 +1057,9 @@ export function NewsApp() {
                 onClick={() => show("account")}
                 aria-label={t("Account and menu", "ఖాతా మరియు మెనూ")}
               >
-                <UserRound size={22} />
+                <span className="rn-mast-badge is-profile">
+                  <UserRound size={20} strokeWidth={2.5} />
+                </span>
               </button>
 
               <div className="rn-seg-pill" role="tablist">
@@ -1085,7 +1099,9 @@ export function NewsApp() {
                 onClick={() => go("post")}
                 aria-label={t("Post news", "వార్త పంపండి")}
               >
-                <PlusSquare size={22} />
+                <span className="rn-mast-badge is-post">
+                  <Plus size={22} strokeWidth={3.1} />
+                </span>
               </button>
             </div>
 
