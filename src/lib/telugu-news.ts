@@ -21,6 +21,12 @@ export interface LiveNewsArticle {
   source: string;
   publishedAt: string;
   state: ArticleState;
+  /** Number of distinct outlets covering this same story (auto-computed). */
+  sourceCount?: number;
+  /** True when 2+ outlets report the same event. */
+  trending?: boolean;
+  /** Attributed outlet list when clustered. */
+  sources?: string[];
 }
 
 export interface LiveNewsFeed {
@@ -44,9 +50,8 @@ export interface LiveNewsResponse {
 
 /**
  * Primary live Telugu RSS feeds (server-side only, near-zero delay, no daily quota).
- * Uses verified Vercel-friendly, photo-rich Telugu feeds so TS & AP stay populated
- * fast without burning timeouts on dead (Samayam 404, AndhraWatch 500) or
- * datacenter-blocked (News18 403) endpoints.
+ * Live-verified fast (<1.5s), photo-rich (~95-100% HTTPS images), Vercel-friendly Telugu publishers.
+ * Always keeps source attribution and direct `url` link-out.
  */
 export const TELUGU_STATE_FEEDS: LiveNewsFeed[] = [
   {
@@ -60,6 +65,26 @@ export const TELUGU_STATE_FEEDS: LiveNewsFeed[] = [
     state: "andhra"
   },
   {
+    url: "https://ntvtelugu.com/category/telangana/feed",
+    source: "NTV Telugu (Telangana)",
+    state: "telangana"
+  },
+  {
+    url: "https://ntvtelugu.com/category/andhra-pradesh/feed",
+    source: "NTV Telugu (AP)",
+    state: "andhra"
+  },
+  {
+    url: "https://www.ntnews.com/feed",
+    source: "Namasthe Telangana",
+    state: "telangana"
+  },
+  {
+    url: "https://www.hmtvlive.com/google_feeds.xml",
+    source: "HMTV Live",
+    state: "general"
+  },
+  {
     url: "https://www.v6velugu.com/feed",
     source: "V6 Velugu",
     state: "general"
@@ -70,13 +95,18 @@ export const TELUGU_STATE_FEEDS: LiveNewsFeed[] = [
     state: "general"
   },
   {
-    url: "https://ntvtelugu.com/feed",
-    source: "NTV Telugu",
+    url: "https://tv9telugu.com/national/feed",
+    source: "TV9 Telugu (India)",
     state: "general"
   },
   {
-    url: "https://telugu.telugubullet.com/feed",
-    source: "TeluguBullet",
+    url: "https://tv9telugu.com/sports/feed",
+    source: "TV9 Telugu (Sports)",
+    state: "general"
+  },
+  {
+    url: "https://tv9telugu.com/entertainment/feed",
+    source: "TV9 Telugu (Cinema)",
     state: "general"
   }
 ];
@@ -260,20 +290,39 @@ export function dedupeAndSortNews(items: LiveNewsArticle[]): LiveNewsArticle[] {
     (a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt)
   );
   const seenUrls = new Set<string>();
-  const seenKeys = new Set<string>();
+  const seenKeys = new Map<string, LiveNewsArticle>();
   const kept: LiveNewsArticle[] = [];
 
   for (const item of sorted) {
     if (seenUrls.has(item.url)) continue;
-    const normKey = normalizeHeadlineKey(item.title);
-    if (normKey && seenKeys.has(normKey)) continue;
-
-    const isNearDup = kept.some((prev) => headlineSimilarity(prev.title, item.title) >= 0.72);
-    if (isNearDup) continue;
-
     seenUrls.add(item.url);
-    if (normKey) seenKeys.add(normKey);
-    kept.push(item);
+
+    const normKey = normalizeHeadlineKey(item.title);
+    const exactMatch = normKey ? seenKeys.get(normKey) : undefined;
+    const match =
+      exactMatch || kept.find((prev) => headlineSimilarity(prev.title, item.title) >= 0.58);
+
+    if (match) {
+      // Cluster multi-outlet coverage of the same breaking event -> automatic TRENDING detection!
+      const list = match.sources || [match.source];
+      if (!list.includes(item.source)) {
+        list.push(item.source);
+        match.sources = list;
+        match.sourceCount = list.length;
+        match.trending = list.length >= 2;
+      }
+      if (!match.image && item.image) match.image = item.image;
+      continue;
+    }
+
+    const entry: LiveNewsArticle = {
+      ...item,
+      sourceCount: 1,
+      trending: false,
+      sources: [item.source],
+    };
+    if (normKey) seenKeys.set(normKey, entry);
+    kept.push(entry);
   }
 
   return kept;
