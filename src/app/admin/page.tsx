@@ -124,7 +124,7 @@ export default function AdminCmsPage() {
   const [pushCount, setPushCount] = useState(0);
   const [pushToday, setPushToday] = useState(0);
   const [grievances, setGrievances] = useState<GrievanceRow[]>([]);
-  const [authRequired, setAuthRequired] = useState(false);
+  const [authRequired, setAuthRequired] = useState(true);
 
   // Quick Add Forms
   const [jobForm, setJobForm] = useState({
@@ -681,15 +681,17 @@ export default function AdminCmsPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={runLiveIngest}
-              disabled={busy}
-              className="px-3 py-1.5 rounded-xl bg-[#FFD000] text-[#062356] text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-60"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${busy ? "animate-spin" : ""}`} />
-              <span className="hidden sm:inline">Run Ingest</span>
-            </button>
+            {!authRequired && (
+              <button
+                type="button"
+                onClick={runLiveIngest}
+                disabled={busy}
+                className="px-3 py-1.5 rounded-xl bg-[#FFD000] text-[#062356] text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${busy ? "animate-spin" : ""}`} />
+                <span className="hidden sm:inline">Run Ingest</span>
+              </button>
+            )}
             <Link
               href="/"
               className="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-[#062356] text-xs font-bold hover:bg-slate-50"
@@ -731,20 +733,34 @@ export default function AdminCmsPage() {
         </div>
 
         <main className="flex-1 max-w-6xl w-full mx-auto p-4 lg:p-6 space-y-5">
-          {authRequired && (
-            <div className="bg-red-50 border border-red-200 text-red-900 px-4 py-3 rounded-2xl text-xs flex flex-wrap items-center justify-between gap-3">
-              <span className="font-semibold">
-                Editor or Admin sign-in required to access moderation queues and protected actions.
-              </span>
-              <Link
-                href="/login?next=/admin"
-                className="px-4 py-2 rounded-xl bg-[#062356] text-[#FFD000] font-bold shrink-0"
-              >
-                Sign in to CMS
-              </Link>
+          {authRequired ? (
+            <div className="max-w-lg mx-auto my-10 bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-4 shadow-sm">
+              <div className="w-12 h-12 rounded-2xl bg-[#062356] text-[#FFD000] mx-auto flex items-center justify-center">
+                <ShieldAlert className="w-6 h-6" />
+              </div>
+              <h2 className="font-display font-extrabold text-xl text-[#062356]">
+                Editor / Admin Sign-In Required
+              </h2>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Protected CMS actions (moderation queue, live ingest, push broadcasts, local modules, and grievances) are hidden from guests and enforced server-side.
+              </p>
+              <div className="flex flex-wrap justify-center gap-2 pt-2">
+                <Link
+                  href="/login?next=/admin"
+                  className="px-5 py-2.5 rounded-xl bg-[#062356] text-[#FFD000] text-xs font-extrabold"
+                >
+                  Sign in to CMS →
+                </Link>
+                <Link
+                  href="/"
+                  className="px-5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs font-bold"
+                >
+                  Back to Live Reader
+                </Link>
+              </div>
             </div>
-          )}
-
+          ) : (
+            <>
           {bannerMsg && (
             <div className="bg-amber-50 border border-amber-200 text-amber-950 px-4 py-2.5 rounded-2xl text-xs font-semibold flex items-center justify-between gap-3">
               <span>{bannerMsg}</span>
@@ -1677,6 +1693,8 @@ export default function AdminCmsPage() {
                 ))
               )}
             </div>
+          )}
+            </>
           )}
         </main>
       </div>

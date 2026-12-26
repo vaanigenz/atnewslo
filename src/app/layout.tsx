@@ -3,15 +3,40 @@ import "./globals.css";
 import "./reader.css";
 import "./reader-v2.css";
 
+const SITE_URL = process.env.NEXT_PUBLIC_APP_URL || "https://atnewslo.vercel.app";
+
 export const metadata: Metadata = {
-  title: "AT@Newslo — Voice of the Local",
-  description: "మార్కాపురం, ఆంధ్రప్రదేశ్, తెలంగాణ, జాతీయ వార్తలు",
+  metadataBase: new URL(SITE_URL),
+  title: {
+    default: "AT@NewsLo — Voice of the Local | Markapuram, AP & Telangana News",
+    template: "%s | AT@NewsLo",
+  },
+  description:
+    "మార్కాపురం, ఆంధ్రప్రదేశ్, తెలంగాణ మరియు జాతీయ తాజా వార్తలు. Hyperlocal 60-word Telugu & English news, reels, jobs, and Panchangam.",
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    type: "website",
+    url: SITE_URL,
+    siteName: "AT@NewsLo",
+    title: "AT@NewsLo — Voice of the Local",
+    description:
+      "Verified 60-word hyperlocal news for Markapuram, Andhra Pradesh, Telangana & India in Telugu and English.",
+    locale: "te_IN",
+    alternateLocale: ["en_IN"],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "AT@NewsLo — Voice of the Local",
+    description: "Verified 60-word Telugu & English news for Markapuram, AP, Telangana & India.",
+  },
   icons: { apple: "/brand/apple-touch-icon.png" },
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "AT@Newslo",
+    title: "AT@NewsLo",
   },
 };
 

@@ -26,6 +26,46 @@ export const MARKAPUR_MANDALS: Mandal[] = [
   { id: "veligandla", divisionId: "kanigiri-div", nameEn: "Veligandla", nameTe: "వెలిగండ్ల", lat: 15.3519, lng: 79.3547 }
 ];
 
+/**
+ * Official India Post PIN codes for all 21 Markapuram district mandals (verified).
+ * Used as fallback when the Supabase `reader_places` village directory is empty.
+ */
+export const MANDAL_PINCODES: Record<string, string[]> = {
+  markapuram: ["523316"],
+  giddalur: ["523357"],
+  bestavaripeta: ["523334"],
+  racherla: ["523368"],
+  komarolu: ["523373"],
+  cumbum: ["523333"],
+  ardhaveedu: ["523335"],
+  yerragondapalem: ["523327"],
+  pullalacheruvu: ["523328"],
+  tripuranthakam: ["523326"],
+  dornala: ["523331"],
+  "pedda-araveedu": ["523320"],
+  tarlupadu: ["523332"],
+  podili: ["523240"],
+  konakanamitla: ["523241"],
+  kanigiri: ["523230"],
+  "cs-puram": ["523112"],
+  hanumanthunipadu: ["523227"],
+  pamuru: ["523108"],
+  pedacherlopalli: ["523117"],
+  veligandla: ["523241", "523224"],
+};
+
+export function isValidIndianPincode(value: string): boolean {
+  return /^[1-9][0-9]{5}$/.test(value.trim());
+}
+
+export function findMandalsByPincode(query: string): Mandal[] {
+  const digits = query.replace(/\D/g, "");
+  if (!digits || digits.length < 3) return [];
+  return MARKAPUR_MANDALS.filter((m) =>
+    (MANDAL_PINCODES[m.id] || []).some((pin) => pin.startsWith(digits)),
+  );
+}
+
 export function isValidMandalId(value: string) {
   return value === "all" || MARKAPUR_MANDALS.some(m => m.id === value);
 }

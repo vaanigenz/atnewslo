@@ -93,6 +93,7 @@ type Feed = {
   updated: number;
 };
 const blank: Feed = { key: "", items: [], error: false, loading: true, more: false, offset: 0, updated: 0 };
+const idle: Feed = { key: "", items: [], error: false, loading: false, more: false, offset: 0, updated: 0 };
 
 // Share fixed public previews + full feed results in memory for 5 min so Back navigation is INSTANT (0ms, zero reloads).
 const FEED_CACHE_TTL_MS = 300_000;
@@ -128,7 +129,11 @@ export function useFeed(rawKey: string, refresh: number, poll: boolean, lang: La
   latest.current = feed;
   const last = useRef({ key, refresh, next });
   useEffect(() => {
-    if (!key) return;
+    if (!key) {
+      set(idle);
+      latest.current = idle;
+      return;
+    }
     const isManualRefresh = last.current.refresh !== refresh;
     const append = last.current.key === key && last.current.refresh === refresh && last.current.next !== next;
     last.current = { key, refresh, next };
@@ -233,5 +238,5 @@ export function useFeed(rawKey: string, refresh: number, poll: boolean, lang: La
     };
   }, [key, memKey, rawKey, lang, refresh, next, poll, batch, group]);
   const cachedFallback = key ? feedMemoryCache.get(memKey)?.feed : undefined;
-  return { ...(key === feed.key ? feed : cachedFallback ?? blank), loadMore: () => more((v) => v + 1) };
+  return { ...(!key ? idle : key === feed.key ? feed : cachedFallback ?? blank), loadMore: () => more((v) => v + 1) };
 }

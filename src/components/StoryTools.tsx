@@ -303,11 +303,10 @@ export function Story({
         </small>
       )}
 
-      {/* White bottom action bar — mathematically centered green WhatsApp circle */}
+      {/* White bottom action bar — mathematically centered green WhatsApp button */}
       <div
-        className={"rn-story-actions" + (controlsOpen ? " occluded" : "")}
+        className={"rn-story-actions" + (controlsOpen ? " has-bar" : "")}
         data-control
-        inert={controlsOpen}
       >
         <div className="rn-act-group left">
           {isExternal ? (
@@ -423,7 +422,7 @@ export function Story({
             type="button"
             className="rn-act rn-act-share"
             aria-label={te ? "షేర్ కార్డ్" : "Share"}
-            onClick={() => (isExternal ? handleWhatsApp() : open("share"))}
+            onClick={() => open("share")}
           >
             <Share2 size={20} strokeWidth={2} />
           </button>

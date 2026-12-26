@@ -32,7 +32,7 @@ import { BrowserAlerts } from "./BrowserAlerts";
 import { clearFrontCache, labels, request, save, stored, summary, time, title, useFeed, type Edition } from "./reader-data";
 import { MARKAPUR_MANDALS } from "@/lib/markapur-data";
 import { getSupabaseBrowser } from "@/lib/supabase";
-import { districtHeadline, teluguName } from "@/lib/telugu";
+import { districtHeadline, newsTopics, teluguName } from "@/lib/telugu";
 import type { DistrictLink } from "@/lib/rss-parser";
 import type { LiveNewsArticle } from "@/lib/telugu-news";
 import type { VideoFeedItem } from "@/lib/video-feeds";
@@ -194,8 +194,9 @@ export function NewsApp() {
     return () => data.subscription.unsubscribe();
   }, []);
 
-  // Persist prefs
+  // Persist prefs & keep <html lang> synchronized with active locale (BUG-08!)
   useEffect(() => {
+    document.documentElement.lang = lang;
     if (!ready) return;
     save("at_lang", lang);
     try {
@@ -247,7 +248,7 @@ export function NewsApp() {
       lastReaderPage.current = next;
     }
     show(null);
-    setControls(false);
+    setControls(true);
 
     const nextCategory = opts?.category !== undefined ? opts.category : next === page ? category : "";
     const nextUnread = opts?.unread !== undefined ? opts.unread : false;
@@ -295,7 +296,7 @@ export function NewsApp() {
     }
     open(item.slug);
     show(null);
-    setControls(false);
+    setControls(true);
     setPosition(0);
     anchor.current = null;
     navigate("story");
@@ -468,9 +469,9 @@ export function NewsApp() {
           return {
             id: "live-" + item.id,
             slug: "press:" + item.url,
-            scope: "state" as const,
-            districtId: isTs ? "hyderabad" : "markapur",
-            stateId: isTs ? "ts" : "ap",
+            scope: (isTs || isAp ? "state" : "national") as "state" | "national",
+            districtId: isTs ? "hyderabad" : isAp ? "markapur" : "",
+            stateId: isTs ? "ts" : isAp ? "ap" : undefined,
             mandalId: null,
             mandalNameEn: isTs ? "Telangana" : isAp ? "Andhra Pradesh" : "Telugu States",
             mandalNameTe: isTs ? "తెలంగాణ" : isAp ? "ఆంధ్రప్రదేశ్" : "తెలుగు రాష్ట్రాలు",
@@ -532,6 +533,12 @@ export function NewsApp() {
       list = [...matchingLive, ...list].sort(
         (a, b) => Date.parse(b.publishedISO || "") - Date.parse(a.publishedISO || ""),
       );
+    }
+    // Defensive regional guard: never allow Telangana-only items in AP or AP-only items in TS (BUG-06!)
+    if (page === "ap") {
+      list = list.filter((x) => x.stateId !== "ts");
+    } else if (page === "ts") {
+      list = list.filter((x) => x.stateId !== "ap");
     }
     if (viralOnly && page === "all") {
       list.sort((a, b) => b.shares + b.likes - (a.shares + a.likes));
@@ -1035,24 +1042,56 @@ export function NewsApp() {
                 onClick={() => setControls((v) => !v)}
               >
                 {feed.loading || (page === "local" && checking) ? (
-                  <RefreshCw className="animate-spin" size={26} color={dark ? "#ffd000" : "#062356"} />
+                  <RefreshCw className="animate-spin" size={26} color={dark ? "#ffd000" : "#062356"} aria-label={t("Loading", "లోడ్ అవుతోంది")} />
                 ) : (
                   <>
-                    <BookOpen size={34} color="#6b7280" />
+                    <BookOpen size={34} color="#6b7280" aria-hidden />
                     <p style={{ margin: 0, fontSize: 14 }}>
-                      {unreadOnly
-                        ? t("You’re all caught up on unread stories.", "చదవని వార్తలు లేవు.")
-                        : feed.error
-                          ? t("Couldn’t load stories. Check connection.", "వార్తలు లోడ్ కాలేదు.")
-                          : t("No stories in this section yet.", "ఈ విభాగంలో వార్తలు లేవు.")}
+                      {page === "saved" && !feed.error
+                        ? t("No saved stories yet. Bookmark articles to read them anytime.", "సేవ్ చేసిన వార్తలు లేవు. వార్తలను బుక్‌మార్క్ చేసి ఇక్కడ చూడండి.")
+                        : unreadOnly
+                          ? t("You’re all caught up on unread stories.", "చదవని వార్తలు లేవు.")
+                          : feed.error
+                            ? t("Couldn’t load stories. Check connection and try again.", "వార్తలు లోడ్ కాలేదు. మళ్ళీ ప్రయత్నించండి.")
+                            : t("No stories in this section yet.", "ఈ విభాగంలో వార్తలు లేవు.")}
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => (unreadOnly ? go("all", { unread: false }) : update())}
-                      style={{ background: "#062356", color: "#ffd000", border: 0, borderRadius: 8, padding: "10px 18px", minHeight: 44, fontWeight: 700 }}
-                    >
-                      {unreadOnly ? t("Show all news", "అన్ని వార్తలు చూడండి") : t("Retry", "మళ్ళీ ప్రయత్నించండి")}
-                    </button>
+                    <div style={{ display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "center" }}>
+                      {page === "saved" && !feed.error ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => go("home")}
+                            style={{ background: "#062356", color: "#ffd000", border: 0, borderRadius: 10, padding: "10px 18px", minHeight: 44, fontWeight: 700 }}
+                          >
+                            {t("Home", "హోమ్")}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => go("all")}
+                            style={{ background: "transparent", color: dark ? "#f1f5f9" : "#062356", border: "1px solid #94a3b8", borderRadius: 10, padding: "10px 18px", minHeight: 44, fontWeight: 700 }}
+                          >
+                            {t("Browse News", "వార్తలు చూడండి")}
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => (unreadOnly ? go("all", { unread: false }) : update())}
+                            style={{ background: "#062356", color: "#ffd000", border: 0, borderRadius: 10, padding: "10px 18px", minHeight: 44, fontWeight: 700 }}
+                          >
+                            {unreadOnly ? t("Show all news", "అన్ని వార్తలు చూడండి") : t("Retry", "మళ్ళీ ప్రయత్నించండి")}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => go("home")}
+                            style={{ background: "transparent", color: dark ? "#f1f5f9" : "#062356", border: "1px solid #94a3b8", borderRadius: 10, padding: "10px 18px", minHeight: 44, fontWeight: 700 }}
+                          >
+                            {t("Home", "హోమ్")}
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </>
                 )}
               </div>
@@ -1072,17 +1111,19 @@ export function NewsApp() {
                       ? t("Unread", "చదవనివి")
                       : page === "local"
                         ? localNavLabel
-                        : category || label(page as Edition)}
+                        : category
+                          ? te
+                            ? newsTopics[category] || category
+                            : category
+                          : label(page as Edition)}
                 </span>
                 <ChevronUp size={15} />
               </button>
               <button
                 type="button"
                 className="rn-ctrl-bot-btn"
-                onClick={() => {
-                  update();
-                  setControls(false);
-                }}
+                onClick={() => update()}
+                aria-label={t("Reload news", "వార్తలు రీలోడ్ చేయండి")}
               >
                 <RotateCw size={19} />
                 <span>{t("Reload", "రీలోడ్")}</span>

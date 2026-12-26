@@ -2,12 +2,18 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { checkRateLimit, getClientIp, rateLimitResponse, requireEditorOrAdmin } from "@/lib/security";
-import { DEFAULT_DISTRICT_ID } from "@/lib/editorial-guards";
+import { DEFAULT_DISTRICT_ID, normalizeIndianPhone } from "@/lib/editorial-guards";
 
 const CreateAdSchema = z.object({
   businessName: z.string().trim().min(2).max(120),
   contactName: z.string().trim().min(2).max(80),
-  phone: z.string().trim().min(8).max(20),
+  phone: z
+    .string()
+    .trim()
+    .transform((v) => normalizeIndianPhone(v))
+    .refine((v): v is string => v !== null, {
+      message: "Enter a valid 10-digit Indian mobile number (e.g., 9876543210 or +91 9876543210).",
+    }),
   districtId: z.string().regex(/^[a-z0-9-]+$/).optional(),
   mandalId: z.string().regex(/^(all|[a-z0-9-]+)$/).default("all"),
   adFormat: z.enum(["card", "full_image", "video"]).default("card"),

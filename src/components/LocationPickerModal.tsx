@@ -2,7 +2,15 @@
 
 import React, { useMemo, useState } from "react";
 import { CheckCircle2, LocateFixed, MapPin, Search, X } from "lucide-react";
-import { findNearestMarkapurMandal, haversineKm, MARKAPUR_MANDALS, suggestOutsideRegion } from "@/lib/markapur-data";
+import {
+  findMandalsByPincode,
+  findNearestMarkapurMandal,
+  haversineKm,
+  isValidIndianPincode,
+  MANDAL_PINCODES,
+  MARKAPUR_MANDALS,
+  suggestOutsideRegion,
+} from "@/lib/markapur-data";
 import type { Lang, PincodeEntry } from "@/lib/types";
 
 const SPELLING_ALIASES: Record<string, string[]> = {
@@ -62,12 +70,31 @@ export function LocationPickerModal({
   }, [query, directory]);
 
   const mandalMatches = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.trim().normalize("NFC").replace(/\s+/g, " ").toLowerCase();
     if (!q) return MARKAPUR_MANDALS;
+    if (/^\d+$/.test(q.replace(/\s/g, ""))) {
+      return findMandalsByPincode(q);
+    }
     return MARKAPUR_MANDALS.filter((m) =>
-      matchesPlace(`${m.nameEn} ${m.nameTe}`.toLowerCase(), q, m.id)
+      matchesPlace(`${m.nameEn} ${m.nameTe} ${(MANDAL_PINCODES[m.id] || []).join(" ")}`.toLowerCase(), q, m.id)
     );
   }, [query]);
+
+  const pinHint = useMemo(() => {
+    const digits = query.trim().replace(/\s/g, "");
+    if (!/^\d+$/.test(digits)) return null;
+    if (digits.length >= 6 && !isValidIndianPincode(digits)) {
+      return lang === "te"
+        ? "చెల్లుబాటు అయ్యే 6 అంకెల భారత పిన్‌కోడ్ నమోదు చేయండి (ఉదా: 523333 లేదా 523316)."
+        : "Enter a valid 6-digit Indian PIN code (e.g. 523333 or 523316).";
+    }
+    if (digits.length === 6 && mandalMatches.length === 0 && pincodeMatches.length === 0) {
+      return lang === "te"
+        ? `పిన్‌కోడ్ ${digits} మార్కాపురం జిల్లాలో లేదు. రాష్ట్ర/జాతీయ వార్తలు ఎంచుకోండి లేదా మండలం పేరు వెతకండి.`
+        : `PIN code ${digits} is outside Markapuram district. Browse AP/TS/India news or search a mandal by name.`;
+    }
+    return null;
+  }, [query, mandalMatches.length, pincodeMatches.length, lang]);
 
   const tryGps = () => {
     setOutsideRegion(null);
@@ -224,6 +251,11 @@ export function LocationPickerModal({
             <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
               {lang==="te"?"మండలాలు":"Mandals"} ({mandalMatches.length})
             </div>
+            {pinHint && (
+              <p className="text-[11.5px] font-semibold px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800">
+                {pinHint}
+              </p>
+            )}
             <div className="grid grid-cols-2 gap-1.5">
               {mandalMatches.map((m) => (
                 <button
@@ -231,7 +263,7 @@ export function LocationPickerModal({
                   type="button"
                   onClick={() =>
                     setPendingConfirm({
-                      pincode: "Mandal",
+                      pincode: (MANDAL_PINCODES[m.id] || ["Mandal"])[0],
                       villageEn: m.nameEn,
                       villageTe: m.nameTe,
                       mandalId: m.id,
@@ -248,6 +280,11 @@ export function LocationPickerModal({
                 >
                   <MapPin className="w-3 h-3 inline mr-1 opacity-70" />
                   {lang === "te" ? m.nameTe : m.nameEn}
+                  {MANDAL_PINCODES[m.id]?.[0] && (
+                    <span className="block text-[9.5px] font-mono opacity-65 pl-4">
+                      {MANDAL_PINCODES[m.id][0]}
+                    </span>
+                  )}
                 </button>
               ))}
             </div>

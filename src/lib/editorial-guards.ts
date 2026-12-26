@@ -25,6 +25,27 @@ export function canTransitionStatus(from: string, to: string): boolean {
   return Object.hasOwn(transitions, from) && transitions[from].includes(to);
 }
 
+/**
+ * Normalizes an Indian mobile number (`9876543210`, `09876543210`, `+91 98765 43210`, `91-9876543210`)
+ * to canonical `+91XXXXXXXXXX`. Returns null for non-numeric or invalid numbers.
+ */
+export function normalizeIndianPhone(raw: string): string | null {
+  const cleaned = raw.trim().replace(/[\s().-]/g, "");
+  if (!/^\+?\d+$/.test(cleaned)) return null;
+  const digits = cleaned.replace(/^\+/, "");
+  let national = "";
+  if (digits.length === 10) {
+    national = digits;
+  } else if (digits.length === 11 && digits.startsWith("0")) {
+    national = digits.slice(1);
+  } else if (digits.length === 12 && digits.startsWith("91")) {
+    national = digits.slice(2);
+  } else {
+    return null;
+  }
+  return /^[6-9][0-9]{9}$/.test(national) ? `+91${national}` : null;
+}
+
 export function headlineSimilarity(a: string, b: string): number {
   const tokenize = (s: string) =>
     new Set(

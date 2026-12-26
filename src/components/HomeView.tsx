@@ -132,12 +132,12 @@ export function HomeView({
           onClick={() => document.querySelector(".rn-home-scroll")?.scrollTo({ top: 0, behavior: "smooth" })}
           aria-label="AT@NewsLo"
         >
-          <span className="rn-wm-row">
+          <h1 className="rn-wm-row" style={{ margin: 0, fontSize: "inherit" }}>
             <span className="rn-wm-at">AT</span>
             <span className="rn-wm-amp">@</span>
             <span className="rn-wm-news">News</span>
             <span className="rn-wm-lo">Lo</span>
-          </span>
+          </h1>
           <small className="rn-wm-sub">{t("VOICE OF THE LOCAL", "వాయిస్ ఆఫ్ ది లోకల్")}</small>
         </button>
 

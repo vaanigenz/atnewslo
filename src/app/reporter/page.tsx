@@ -440,8 +440,13 @@ export default function ReporterPortalPage() {
     <div className="min-h-screen bg-[#FAF9F6] text-[#111827]">
       <header className="bg-[#062356] text-white px-4 h-14 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <Link href="/" className="p-1 rounded-lg hover:bg-white/10">
-            <ArrowLeft className="w-5 h-5" />
+          <Link
+            href="/"
+            aria-label="Back to home"
+            title="Back to home"
+            className="p-2 min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-[#FFD000]"
+          >
+            <ArrowLeft className="w-5 h-5" aria-hidden />
           </Link>
           <BrandLogo inverted />
         </div>
@@ -569,6 +574,7 @@ export default function ReporterPortalPage() {
                 )}
               </div>
               <input
+                aria-label="Village, town, or landmark"
                 value={areaText}
                 onChange={(e) => setAreaText(e.target.value)}
                 placeholder="Village / Town / Landmark * (e.g. Markapur Bus Stand / మార్కాపురం)"

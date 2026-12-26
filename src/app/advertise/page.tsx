@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, CheckCircle2, Megaphone } from "lucide-react";
 import { MARKAPUR_MANDALS } from "@/lib/markapur-data";
+import { normalizeIndianPhone } from "@/lib/editorial-guards";
 
 const FORMATS = [
   { id: "card", en: "Feed News Card Ad", te: "న్యూస్ ఫీడ్ కార్డ్ ప్రకటన", price: 499 },
@@ -21,14 +22,29 @@ export default function AdvertisePage() {
   const [adFormat, setAdFormat] = useState<"card" | "full_image" | "video">("card");
   const [headline, setHeadline] = useState("");
   const [details, setDetails] = useState("");
+  const [phoneError, setPhoneError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [receiptId, setReceiptId] = useState<string | null>(null);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
 
   const selectedFormat = FORMATS.find((f) => f.id === adFormat) || FORMATS[0];
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    const normalizedPhone = normalizeIndianPhone(phone);
+    if (!normalizedPhone) {
+      setPhoneError(
+        te
+          ? "చెల్లుబాటు అయ్యే 10 అంకెల భారత మొబైల్ నంబర్ నమోదు చేయండి (ఉదా: 9876543210 లేదా +91 9876543210)."
+          : "Enter a valid 10-digit Indian mobile number (e.g., 9876543210 or +91 9876543210).",
+      );
+      return;
+    }
+    setPhoneError(null);
     setSubmitting(true);
     setError(null);
     try {
@@ -38,7 +54,7 @@ export default function AdvertisePage() {
         body: JSON.stringify({
           businessName: businessName.trim(),
           contactName: contactName.trim(),
-          phone: phone.trim(),
+          phone: normalizedPhone,
           mandalId,
           adFormat,
           headline: headline.trim(),
@@ -141,18 +157,36 @@ export default function AdvertisePage() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-[var(--ink-secondary)]">
+                <label htmlFor="ad-phone" className="mb-1 block text-xs font-bold uppercase tracking-wide text-[var(--ink-secondary)]">
                   {te ? "మొబైల్ నంబర్ *" : "WhatsApp / Phone *"}
                 </label>
                 <input
+                  id="ad-phone"
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
                   required
-                  minLength={8}
-                  maxLength={20}
+                  minLength={10}
+                  maxLength={16}
+                  pattern="(?:\+91|91|0)?(?: |-)?[6-9](?:[0-9]| |-){9,13}"
+                  aria-invalid={Boolean(phoneError)}
+                  aria-describedby={phoneError ? "ad-phone-error" : undefined}
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setPhone(val);
+                    if (phoneError && normalizeIndianPhone(val)) setPhoneError(null);
+                  }}
                   placeholder="98XXXXXXXX"
-                  className="w-full rounded-xl border border-[var(--hairline-strong)] bg-[var(--paper)] px-3 py-2.5 text-sm"
+                  className={`w-full rounded-xl border bg-[var(--paper)] px-3 py-2.5 text-sm ${
+                    phoneError ? "border-red-500" : "border-[var(--hairline-strong)]"
+                  }`}
                 />
+                {phoneError && (
+                  <p id="ad-phone-error" role="alert" className="mt-1 text-xs font-semibold text-red-600">
+                    {phoneError}
+                  </p>
+                )}
               </div>
             </div>
 

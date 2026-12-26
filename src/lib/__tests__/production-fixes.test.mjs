@@ -1,0 +1,91 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const { findMandalsByPincode, isValidIndianPincode, MARKAPUR_MANDALS, MANDAL_PINCODES } = require("../../../.test-dist/markapur-data.js");
+const { normalizeIndianPhone } = require("../../../.test-dist/editorial-guards.js");
+const { classifyTeluguState } = require("../../../.test-dist/telugu-news.js");
+const { newsTopics } = require("../../../.test-dist/telugu.js");
+const { attachPublisherPhotos, hasMismatchedPublisherUrl } = require("../../../.test-dist/rss-parser.js");
+
+test("BUG-05: 523333 maps to Cumbum and all 21 mandals have valid India Post PIN codes", () => {
+  assert.equal(isValidIndianPincode("523333"), true);
+  assert.equal(isValidIndianPincode("523316"), true);
+  assert.equal(isValidIndianPincode("000000"), false);
+  assert.equal(isValidIndianPincode("52333"), false);
+  assert.equal(isValidIndianPincode("abcdef"), false);
+
+  const cumbum = findMandalsByPincode("523333");
+  assert.equal(cumbum.length, 1);
+  assert.equal(cumbum[0].id, "cumbum");
+
+  const markapuram = findMandalsByPincode("523316");
+  assert.equal(markapuram.length, 1);
+  assert.equal(markapuram[0].id, "markapuram");
+
+  for (const m of MARKAPUR_MANDALS) {
+    const pins = MANDAL_PINCODES[m.id] || [];
+    assert.ok(pins.length >= 1, `Missing PIN for mandal ${m.id}`);
+    for (const p of pins) assert.equal(isValidIndianPincode(p), true, `Invalid PIN ${p} for ${m.id}`);
+  }
+});
+
+test("BUG-06: LB Nagar / Hyderabad stories classify strictly as telangana, never andhra", () => {
+  assert.equal(
+    classifyTeluguState("LB Nagar: బస్తీల్లోకే ఎమ్మెల్యే.. కొత్తపేటలో సుధీర్ రెడ్డి 'బస్తీ నిద్ర'! https://www.hmtvlive.com/telugu-news/hyderabad/lb-nagar-mla-230001"),
+    "telangana",
+  );
+  assert.equal(classifyTeluguState("ఎల్బీనగర్ కొత్తపేట డివిజన్‌లో పర్యటించిన ఎమ్మెల్యే"), "telangana");
+  assert.equal(classifyTeluguState("విజయవాడలో కొత్త రోడ్డు పనులు https://www.hmtvlive.com/telugu-news/andhra-pradesh/vijayawada-123"), "andhra");
+  assert.equal(classifyTeluguState("నేటి బంగారం వెండి ధరలు ఎలా ఉన్నాయంటే"), "both");
+});
+
+test("BUG-07: normalizeIndianPhone rejects alphabetic/invalid inputs and normalizes valid Indian numbers", () => {
+  assert.equal(normalizeIndianPhone("abcdefghij"), null);
+  assert.equal(normalizeIndianPhone("12345"), null);
+  assert.equal(normalizeIndianPhone("5123456789"), null);
+  assert.equal(normalizeIndianPhone("98765abc10"), null);
+  assert.equal(normalizeIndianPhone("+1 555 123 4567"), null);
+
+  assert.equal(normalizeIndianPhone("9876543210"), "+919876543210");
+  assert.equal(normalizeIndianPhone("+91 98765 43210"), "+919876543210");
+  assert.equal(normalizeIndianPhone("09876543210"), "+919876543210");
+  assert.equal(normalizeIndianPhone("91-9876543210"), "+919876543210");
+});
+
+test("BUG-09: Telugu category dictionary includes Business, Politics, Sports, Entertainment", () => {
+  assert.equal(newsTopics.Business, "వ్యాపారం");
+  assert.equal(newsTopics.Politics, "రాజకీయం");
+  assert.equal(newsTopics.Sports, "క్రీడలు");
+  assert.equal(newsTopics.Entertainment, "సినిమా");
+});
+
+test("BUG-10: contradictory Guntur URL slug is NOT attached to a Markapuram headline", () => {
+  const badUrl = "https://www.hmtvlive.com/telugu-news/guntur/plants-drying-up-due-to-neglect-at-guntur-ggh-premises-228076";
+  assert.equal(hasMismatchedPublisherUrl(badUrl, "markapuram"), true);
+  assert.equal(
+    hasMismatchedPublisherUrl(
+      "https://www.hmtvlive.com/telugu-news/ongole/markapuram-municipal-chairman-donates-for-ayyappa-annadanam-230399",
+      "markapuram",
+    ),
+    false,
+  );
+
+  const googleUrl = "https://news.google.com/rss/articles/CBMiTEST_MARKAPURAM";
+  const hmtvPage = `<div class="tp-list-wrapper"><a href="/telugu-news/guntur/plants-drying-up-due-to-neglect-at-guntur-ggh-premises-228076" class="tp-list-anchor"><img data-src='https://assets.hmtvlive.com/h-upload/2026/12/20/507111-markapuram-96.webp'/></a><span data-datestring="2026-12-20 12:09:44"></span><h2 class="news-title"><a href="/telugu-news/guntur/plants-drying-up-due-to-neglect-at-guntur-ggh-premises-228076">Markapuram: డాక్టర్ మన్నే రవీంద్రను కలిసిన మార్కాపురం జెడ్పీ చైర్మన్ కందుల రామిరెడ్డి!</a></h2></div>`;
+  const [result] = attachPublisherPhotos(
+    [
+      {
+        headline: "Markapuram: డాక్టర్ మన్నే రవీంద్రను కలిసిన మార్కాపురం జెడ్పీ చైర్మన్ కందుల రామిరెడ్డి!",
+        outlet: "HMTV",
+        url: googleUrl,
+        published: "2026-12-20T12:09:44.000Z",
+        mandal: "markapuram",
+      },
+    ],
+    [hmtvPage],
+  );
+  assert.equal(result.url, googleUrl);
+  assert.equal(result.imageUrl, "https://assets.hmtvlive.com/h-upload/2026/12/20/507111-markapuram-96.webp");
+});

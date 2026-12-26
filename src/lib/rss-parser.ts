@@ -414,12 +414,31 @@ export function publisherPhotos(html: string) {
   return cards;
 }
 
+const CONTRADICTORY_CITY_SLUGS =
+  /\/telugu-news\/(?:guntur|hyderabad|telangana|visakhapatnam|vijayawada|tirupati|warangal|nellore|anantapur|kadapa|chittoor|rajahmundry|kakinada|nizamabad|karimnagar|khammam|nalgonda|adilabad|srikakulam|vizianagaram|eluru)\//i;
+const LOCAL_SLUG_TERMS =
+  /markapur|giddalur|kanigiri|cumbum|dornala|podili|yerragondapalem|bestavaripeta|racherla|komarolu|tarlupadu|ardhaveedu|pullalacheruvu|tripuranthakam|konakanamitla|pamuru|veligandla|hanumanthunipadu|pedacherlopalli|cs-?puram/i;
+
+export function hasMismatchedPublisherUrl(url: string, mandal: string | null): boolean {
+  if (!mandal && !/\/telugu-news\//i.test(url)) return false;
+  return CONTRADICTORY_CITY_SLUGS.test(url) && !LOCAL_SLUG_TERMS.test(url);
+}
+
 export function attachPublisherPhotos(items: DistrictLink[], pages: string[]) {
   const photos = new Map(pages.flatMap((page) => Array.from(publisherPhotos(page))));
   return items.map((item) => {
     if (item.outlet !== "HMTV") return item;
     const photo = photos.get(item.headline.normalize().trim());
     if (!photo || Math.abs(Date.parse(item.published) - Date.parse(photo.published)) > 3600000) return item;
-    return { ...item, imageUrl: photo.imageUrl, url: photo.url };
+    // Guard against upstream publisher CMS reusing an unrelated city/topic URL slug
+    // (e.g. Markapuram headline mapped to /telugu-news/guntur/plants-drying-up...228076).
+    const safeUrl = hasMismatchedPublisherUrl(photo.url, item.mandal) ? item.url : photo.url;
+    const imageMatches =
+      !hasMismatchedPublisherUrl(photo.url, item.mandal) || LOCAL_SLUG_TERMS.test(photo.imageUrl);
+    return {
+      ...item,
+      ...(imageMatches ? { imageUrl: photo.imageUrl } : {}),
+      url: safeUrl,
+    };
   });
 }

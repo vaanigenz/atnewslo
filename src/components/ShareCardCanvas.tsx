@@ -34,7 +34,8 @@ export function ShareCardModal({
   onClose: () => void;
   onShared: () => void;
 }) {
-  const [failure, fail] = useState(false);
+  const [failure, fail] = useState<string | null>(null);
+  const [downloaded, setDownloaded] = useState(false);
   const [copied, setCopied] = useState(false);
   const [rendering, setRendering] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -47,8 +48,10 @@ export function ShareCardModal({
   const source = te ? teluguName(article.sourceName) : article.sourceName;
   const author = te ? teluguName(article.authorName) : article.authorName;
   const shortCode = article.shortCode || "";
-  const shareUrl =
-    typeof window !== "undefined"
+  const isExternal = article.slug.startsWith("press:") && Boolean(article.sourceUrl);
+  const shareUrl = isExternal
+    ? article.sourceUrl!
+    : typeof window !== "undefined"
       ? `${window.location.origin}/?story=${encodeURIComponent(article.slug)}`
       : "";
 
@@ -59,7 +62,8 @@ export function ShareCardModal({
     if (!ctx) return;
 
     setRendering(true);
-    fail(false);
+    fail(null);
+    setDownloaded(false);
     try {
       canvas.width = 1080;
       canvas.height = 1080;
@@ -191,23 +195,56 @@ export function ShareCardModal({
         1052,
       );
 
+      const safeCode = shortCode || article.id.replace(/[^a-zA-Z0-9-]/g, "").slice(0, 8) || "story";
+      const fileName = `ATNewsLo-${safeCode}.png`;
+
+      const blob = await new Promise<Blob | null>((resolve) => {
+        try {
+          canvas.toBlob(resolve, "image/png");
+        } catch {
+          resolve(null);
+        }
+      });
+
+      if (!blob) {
+        fail(
+          te
+            ? "ఈ మూల చిత్రం బ్రౌజర్ డౌన్‌లోడ్‌కు అనుమతి లేదు (CORS). 'వాట్సాప్' లేదా 'లింక్ కాపీ' ఉపయోగించండి."
+            : "Could not export PNG (source image blocked by CORS). Use WhatsApp or Copy Link instead.",
+        );
+        return;
+      }
+
       if (native && navigator.share) {
-        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
-        const files = blob ? [new File([blob], "story.png", { type: "image/png" })] : [];
-        const payload =
-          files.length && navigator.canShare?.({ files })
-            ? { files, title, text: title + " " + shareUrl }
-            : { title, text: title, url: shareUrl };
+        const files = [new File([blob], fileName, { type: "image/png" })];
+        const payload = navigator.canShare?.({ files })
+          ? { files, title, text: title + " " + shareUrl }
+          : { title, text: title, url: shareUrl };
         await navigator.share(payload);
         onShared();
         return;
       }
+
+      const objectUrl = URL.createObjectURL(blob);
       const a = document.createElement("a");
-      a.download = `ATNewsLo-${shortCode}.png`;
-      a.href = canvas.toDataURL("image/png");
+      a.href = objectUrl;
+      a.download = fileName;
+      a.rel = "noopener";
+      a.style.display = "none";
+      document.body.appendChild(a);
       a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+      setDownloaded(true);
+      onShared();
     } catch (e) {
-      if (!(e instanceof DOMException && e.name === "AbortError")) fail(true);
+      if (!(e instanceof DOMException && e.name === "AbortError")) {
+        fail(
+          te
+            ? "చిత్రాన్ని సేవ్ చేయలేకపోయాం. మళ్ళీ ప్రయత్నించండి."
+            : "Could not save image. Please try again.",
+        );
+      }
     } finally {
       setRendering(false);
     }
@@ -226,7 +263,7 @@ export function ShareCardModal({
       setTimeout(() => setCopied(false), 2000);
       onShared();
     } catch {
-      fail(true);
+      fail(te ? "లింక్ కాపీ కాలేదు." : "Could not copy link.");
     }
   };
 
@@ -282,11 +319,16 @@ export function ShareCardModal({
             </div>
           </div>
 
-          {failure && (
-            <p role="alert" className="text-red-700 text-sm">
-              {lang === "te" ? "మళ్ళీ ప్రయత్నించండి" : "Could not share. Copy this link instead."}
-              <input className="w-full" value={shareUrl} readOnly onFocus={(e) => e.target.select()} />
+          {downloaded && (
+            <p role="status" className="mt-2 rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-800">
+              {te ? "చిత్రం సేవ్ అయింది! డౌన్‌లోడ్స్‌లో చూడండి." : "Image saved! Check your Downloads folder."}
             </p>
+          )}
+          {failure && (
+            <div role="alert" className="mt-2 rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700 space-y-1">
+              <p className="font-semibold">{failure}</p>
+              <input aria-label={te ? "వార్త లింక్" : "Story link"} className="w-full rounded border border-red-200 bg-white px-2 py-1 text-[11px]" value={shareUrl} readOnly onFocus={(e) => e.target.select()} />
+            </div>
           )}
           {typeof navigator !== "undefined" && typeof navigator.share === "function" && (
             <button

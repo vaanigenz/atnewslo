@@ -78,18 +78,47 @@ export function CategoriesSheet({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
-  const q = query.trim().toLowerCase();
+  const norm = (s: string) => s.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
+  const q = norm(query);
+
+  const newsRows = [
+    { key: "all", icon: Newspaper, label: t("All News", "ఆల్ న్యూస్"), count: 0, terms: "all news latest news తాజా వార్తలు వార్తలు న్యూస్", onClick: onOpenAllNews },
+    { key: "unread", icon: EyeOff, label: t("Unread", "చదవనివి"), count: unreadCount, terms: "unread చదవనివి చదవని వార్తలు", onClick: onOpenUnread },
+    { key: "Politics", icon: Landmark, label: t("Politics", "రాజకీయాలు"), count: 0, terms: "politics political రాజకీయాలు రాజకీయం రాజకీయ", onClick: () => onOpenCategory("Politics") },
+    { key: "Entertainment", icon: Clapperboard, label: t("Cinema", "సినిమాలు"), count: 0, terms: "cinema movies entertainment సినిమాలు సినిమా వినోదం", onClick: () => onOpenCategory("Entertainment") },
+    { key: "Sports", icon: Trophy, label: t("Sports", "క్రీడలు"), count: 0, terms: "sports cricket క్రీడలు క్రికెట్", onClick: () => onOpenCategory("Sports") },
+    { key: "Business", icon: TrendingUp, label: t("Business", "వ్యాపారం"), count: 0, terms: "business economy finance వ్యాపారం ఆర్థికం", onClick: () => onOpenCategory("Business") },
+  ];
+
+  const searchableCategories = useMemo(
+    () => [
+      ...newsRows.map((r) => ({ id: r.key, icon: r.icon, label: r.label, terms: `${r.label} ${r.key} ${r.terms}`, onClick: r.onClick })),
+      { id: "local", icon: MapPin, label: t("Local News", "స్థానిక వార్తలు"), terms: `${place} local news district స్థానిక వార్తలు జిల్లా మార్కాపురం`, onClick: onOpenLocalNews },
+      { id: "jobs", icon: Briefcase, label: t("Local Jobs", "లోకల్ జాబ్స్"), terms: "jobs careers employment లోకల్ జాబ్స్ ఉద్యోగాలు జాబ్స్", onClick: onOpenJobs },
+      { id: "ap", icon: MapPin, label: t("Andhra Pradesh", "ఆంధ్రప్రదేశ్"), terms: "andhra pradesh ap ఆంధ్రప్రదేశ్ ఆంధ్ర", onClick: () => onOpenEdition("ap") },
+      { id: "ts", icon: MapPin, label: t("Telangana", "తెలంగాణ"), terms: "telangana ts hyderabad తెలంగాణ హైదరాబాద్", onClick: () => onOpenEdition("ts") },
+      { id: "india", icon: Newspaper, label: t("India", "జాతీయం"), terms: "india national bharat జాతీయం భారత్ దేశం", onClick: () => onOpenEdition("india") },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [lang, place, unreadCount],
+  );
+
+  const matchedCategories = useMemo(() => {
+    if (!q) return [];
+    return searchableCategories.filter((c) => norm(c.terms).includes(q)).slice(0, 8);
+  }, [q, searchableCategories]);
+
   const matchedMandals = useMemo(() => {
     if (!q) return [];
     return MARKAPUR_MANDALS.filter(
-      (m) => m.nameEn.toLowerCase().includes(q) || m.nameTe.toLowerCase().includes(q),
+      (m) => norm(m.nameEn).includes(q) || norm(m.nameTe).includes(q) || norm(m.id).includes(q),
     ).slice(0, 8);
   }, [q]);
 
   const matchedStories = useMemo(() => {
     if (!q) return [];
     return stories
-      .filter((s) => (s.titleTe + " " + s.titleEn + " " + s.category).toLowerCase().includes(q))
+      .filter((s) => norm(`${s.titleTe} ${s.titleEn} ${s.category}`).includes(q))
       .slice(0, 6);
   }, [q, stories]);
 
@@ -127,15 +156,6 @@ export function CategoriesSheet({
       sheetRef.current.style.transform = "translate3d(0,0,0)";
     }
   };
-
-  const newsRows = [
-    { key: "all", icon: Newspaper, label: t("All News", "ఆల్ న్యూస్"), count: 0, onClick: onOpenAllNews },
-    { key: "unread", icon: EyeOff, label: t("Unread", "చదవనివి"), count: unreadCount, onClick: onOpenUnread },
-    { key: "Politics", icon: Landmark, label: t("Politics", "రాజకీయాలు"), count: 0, onClick: () => onOpenCategory("Politics") },
-    { key: "Entertainment", icon: Clapperboard, label: t("Cinema", "సినిమాలు"), count: 0, onClick: () => onOpenCategory("Entertainment") },
-    { key: "Sports", icon: Trophy, label: t("Sports", "క్రీడలు"), count: 0, onClick: () => onOpenCategory("Sports") },
-    { key: "Business", icon: TrendingUp, label: t("Business", "వ్యాపారం"), count: 0, onClick: () => onOpenCategory("Business") },
-  ];
 
   return (
     <div className="rn-sheet-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label={t("Categories", "కేటగిరీలు")}>
@@ -175,6 +195,18 @@ export function CategoriesSheet({
           <div className="rn-sheet-body no-scrollbar">
             {q ? (
               <div className="rn-sheet-results">
+                {matchedCategories.length > 0 && (
+                  <>
+                    <h4>{t("Categories", "కేటగిరీలు")}</h4>
+                    {matchedCategories.map(({ id, icon: Icon, label, onClick }) => (
+                      <button key={id} type="button" className="rn-search-row" onClick={onClick}>
+                        <Icon size={16} />
+                        <span>{label}</span>
+                        <ChevronRight size={16} />
+                      </button>
+                    ))}
+                  </>
+                )}
                 {matchedMandals.length > 0 && (
                   <>
                     <h4>{t("Locations", "ప్రాంతాలు")}</h4>
@@ -199,7 +231,7 @@ export function CategoriesSheet({
                     ))}
                   </>
                 )}
-                {!matchedMandals.length && !matchedStories.length && (
+                {!matchedCategories.length && !matchedMandals.length && !matchedStories.length && (
                   <p className="rn-sheet-empty">{t("No matching results", "ఫలితాలు లేవు")}</p>
                 )}
               </div>
