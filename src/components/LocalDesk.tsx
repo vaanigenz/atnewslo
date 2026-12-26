@@ -172,7 +172,7 @@ export function LocalDesk({
     load();
     document.addEventListener("visibilitychange", load);
     const timer = setInterval(() => {
-      const waitMs = hasLiveCricketRef.current ? 120_000 : 300_000;
+      const waitMs = hasLiveCricketRef.current ? 60_000 : 180_000;
       if (Date.now() - lastLiveFetchRef.current >= waitMs) load();
     }, 30_000);
     return () => {

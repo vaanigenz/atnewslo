@@ -89,6 +89,110 @@ export function cricketMatchProgressScore(m: CricketCandidate): number {
   return innings.length * 1_000_000 + totalBalls * 1_000 + totalWickets * 10 + totalRuns;
 }
 
+export interface ParsedLiveCricketItem {
+  id: string;
+  name: string;
+  matchType: string;
+  status: string;
+  summary: string;
+  isLive: boolean;
+}
+
+function decodeXmlBasic(text: string): string {
+  return text
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function extractInningsRuns(side: string): number | null {
+  const m = side.match(/(\d+)(?:\/\d+)?/);
+  return m ? Number(m[1]) : null;
+}
+
+function stripScoreSuffix(side: string): string {
+  return side
+    .replace(/\s+\d+(?:\/\d+)?(?:\s*&\s*\d+(?:\/\d+)?)*\s*\*?\s*$/, "")
+    .replace(/\s*\*$/, "")
+    .trim();
+}
+
+function cricketPriorityScore(name: string, isLive: boolean): number {
+  const text = name.toLowerCase();
+  let pts = isLive ? 100 : 0;
+  if (/\bindia\b|\bind\b/.test(text)) pts += 30;
+  if (/andhra|telangana|hyderabad|sunrisers|\bsrh\b/.test(text)) pts += 20;
+  if (/\bipl\b|\bwpl\b/.test(text)) pts += 15;
+  if (/australia|england|south africa|new zealand|pakistan|sri lanka|west indies/.test(text)) pts += 8;
+  if (/women/.test(text)) pts += 4;
+  return pts;
+}
+
+/**
+ * Parses ESPNcricinfo's official free live scores RSS (`static.cricinfo.com/rss/livescores.xml`).
+ * Zero API key, zero 100-hits/day quota, updates continuously (<ttl>2</ttl>).
+ */
+export function parseCricinfoLiveRss(xml: string): ParsedLiveCricketItem[] {
+  const items: ParsedLiveCricketItem[] = [];
+  const itemMatches = xml.match(/<item\b[\s\S]*?<\/item>/gi) || [];
+
+  for (let i = 0; i < itemMatches.length; i++) {
+    const block = itemMatches[i];
+    const titleMatch = block.match(/<title>([\s\S]*?)<\/title>/i);
+    const linkMatch = block.match(/<link>([\s\S]*?)<\/link>/i);
+    const rawTitle = titleMatch ? decodeXmlBasic(titleMatch[1]) : "";
+    if (!rawTitle) continue;
+
+    const rawLink = linkMatch ? decodeXmlBasic(linkMatch[1]) : "";
+    const idMatch = rawLink.match(/\/match\/(\d+)\.html/i);
+    const id = idMatch ? `cricinfo-${idMatch[1]}` : `cricinfo-${i}-${rawTitle.slice(0, 16).replace(/\W+/g, "")}`;
+
+    const parts = rawTitle.split(/\s+v\s+/i);
+    if (parts.length !== 2) continue;
+
+    const [left, right] = parts;
+    const hasDigits = /\d/.test(rawTitle);
+    const hasStar = rawTitle.includes("*");
+    const isMultiInnings = rawTitle.includes("&");
+    const leftRuns = extractInningsRuns(left);
+    const rightRuns = extractInningsRuns(right);
+    const leftStar = left.includes("*");
+    const rightStar = right.includes("*");
+
+    // Skip upcoming matches with no score yet
+    if (!hasDigits && !hasStar) continue;
+
+    // Detect single-innings chases where the batting team (*) has already passed the target
+    let targetChased = false;
+    if (!isMultiInnings && leftRuns !== null && rightRuns !== null) {
+      if (rightStar && !leftStar && rightRuns > leftRuns) targetChased = true;
+      if (leftStar && !rightStar && leftRuns > rightRuns) targetChased = true;
+    }
+
+    const isLive = hasStar && !targetChased;
+    const teamA = stripScoreSuffix(left);
+    const teamB = stripScoreSuffix(right);
+    const matchName = teamA && teamB ? `${teamA} vs ${teamB}` : rawTitle.replace(/\s*\*\s*/g, " ").trim();
+    const status = targetChased ? "Result" : isLive ? "Live" : "In Progress";
+
+    items.push({
+      id,
+      name: matchName,
+      matchType: isLive ? "LIVE" : "",
+      status,
+      summary: rawTitle.replace(/\s*\*\s*/g, "* ").replace(/\s+/g, " ").trim(),
+      isLive,
+    });
+  }
+
+  return items.sort((a, b) => cricketPriorityScore(b.name, b.isLive) - cricketPriorityScore(a.name, a.isLive));
+}
+
 /** Counts unread stories across both internal DB stories and live RSS items. */
 export function countUnreadStories(items: Array<{ id: string }>, readIds: string[]): number {
   const seen = new Set(readIds);

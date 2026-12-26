@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const { findMandalsByPincode, isValidIndianPincode, MARKAPUR_MANDALS, MANDAL_PINCODES } = require("../../../.test-dist/markapur-data.js");
-const { normalizeIndianPhone, isLiveCricketMatch, cricketMatchProgressScore, countUnreadStories, filterUnreadStories, isValidReporterIdCode, initialSignupRole } = require("../../../.test-dist/editorial-guards.js");
+const { normalizeIndianPhone, isLiveCricketMatch, cricketMatchProgressScore, parseCricinfoLiveRss, countUnreadStories, filterUnreadStories, isValidReporterIdCode, initialSignupRole } = require("../../../.test-dist/editorial-guards.js");
 const { classifyTeluguState } = require("../../../.test-dist/telugu-news.js");
 const { newsTopics } = require("../../../.test-dist/telugu.js");
 const { attachPublisherPhotos, hasMismatchedPublisherUrl } = require("../../../.test-dist/rss-parser.js");
@@ -156,6 +156,30 @@ test("Cricket anti-regression: further-progressed 2nd-innings score beats stale 
   };
   assert.ok(cricketMatchProgressScore(fresherChase) > cricketMatchProgressScore(staleBreak));
   assert.ok(cricketMatchProgressScore(laterInnings) > cricketMatchProgressScore(fresherChase));
+});
+
+test("parseCricinfoLiveRss prioritizes live India matches and filters chased/upcoming matches", () => {
+  const sample = `<?xml version="1.0" encoding="UTF-8" ?>
+  <rss version="2.0"><channel>
+    <item><title>Perth Scorchers 148/8 * v Melbourne Stars 179/9 </title><link>http://www.cricinfo.com/ci/engine/match/1545510.html</link></item>
+    <item><title>Ahmedabad Lions 74/8  v Falcon Risers Hyderabad 76/5 *</title><link>http://www.cricinfo.com/ci/engine/match/1564802.html</link></item>
+    <item><title>South Africa Women 157/9  v India Women 0 *</title><link>http://www.cricinfo.com/ci/engine/match/1548868.html</link></item>
+    <item><title>Sydney Thunder v Melbourne Renegades</title><link>http://www.cricinfo.com/ci/engine/match/1545511.html</link></item>
+    <item><title>India 310/5 &amp; 45/1 * v Australia 280/10</title><link>http://www.cricinfo.com/ci/engine/match/1999999.html</link></item>
+  </channel></rss>`;
+  const parsed = parseCricinfoLiveRss(sample);
+  // Upcoming Sydney Thunder excluded
+  assert.equal(parsed.some((m) => m.name.includes("Sydney Thunder")), false);
+  // Chased match marked not live
+  const chased = parsed.find((m) => m.name.includes("Falcon Risers Hyderabad"));
+  assert.equal(chased?.isLive, false);
+  // Live India matches ranked at the top (India Women scores higher due to Women + South Africa priority)
+  assert.equal(parsed[0].isLive, true);
+  assert.ok(parsed[0].name.includes("India Women"));
+  assert.equal(parsed[1].isLive, true);
+  assert.ok(parsed[1].name.includes("India"));
+  // Multi-innings Test match stays live
+  assert.equal(parsed.find((m) => m.id === "cricinfo-1999999")?.isLive, true);
 });
 
 test("Items 4 & 5: unread count and filtering accurately exclude read DB and live RSS press: stories", () => {

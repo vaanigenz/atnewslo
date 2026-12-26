@@ -142,7 +142,7 @@ export function HomeView({
     load();
     document.addEventListener("visibilitychange", load);
     const timer = setInterval(() => {
-      const waitMs = hasLiveRef.current ? 120_000 : 300_000;
+      const waitMs = hasLiveRef.current ? 60_000 : 180_000;
       if (Date.now() - lastCricketFetchRef.current >= waitMs) load();
     }, 30_000);
     return () => {
@@ -238,9 +238,9 @@ export function HomeView({
             <span className="rn-home-cric-track">
               {[...liveCricket, ...liveCricket].map((m, idx) => (
                 <span key={`${m.id}-${idx}`} className="rn-home-cric-item">
-                  <b>{m.matchType || t("MATCH", "మ్యాచ్")}</b>
+                  {m.matchType && m.matchType !== "LIVE" && <b>{m.matchType}</b>}
                   <span>{m.summary || m.name}</span>
-                  {m.status && <em>· {m.status}</em>}
+                  {m.status && m.status !== "Live" && <em>· {m.status}</em>}
                   {cricketAgeLabel && <small className="rn-cric-age">({cricketAgeLabel})</small>}
                 </span>
               ))}
