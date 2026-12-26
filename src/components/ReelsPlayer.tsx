@@ -57,7 +57,23 @@ export function ReelsPlayer({
   const [paused, setPaused] = useState(false);
   const [docHidden, setDocHidden] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [loadedIds, setLoadedIds] = useState<Record<string, boolean>>({});
   const activeVideoRef = useRef<HTMLVideoElement | null>(null);
+  const loadTimersRef = useRef<number[]>([]);
+
+  const markMediaReady = (id: string, delayMs = 200) => {
+    const tId = window.setTimeout(() => {
+      setLoadedIds((prev) => (prev[id] ? prev : { ...prev, [id]: true }));
+    }, delayMs);
+    loadTimersRef.current.push(tId);
+  };
+
+  useEffect(() => {
+    return () => {
+      for (const tId of loadTimersRef.current) window.clearTimeout(tId);
+      loadTimersRef.current = [];
+    };
+  }, []);
 
   useEffect(() => {
     setIdx(Math.max(0, Math.min(Math.max(0, videos.length - 1), initialIndex)));
@@ -136,6 +152,7 @@ export function ReelsPlayer({
         renderCard={(item, i) => {
           const isCurrent = i === idx;
           const isMp4 = item.playType === "direct_mp4";
+          const isMediaReady = Boolean(loadedIds[item.id]);
           const ytSrc = !isMp4
             ? `${item.embedUrl}${item.embedUrl.includes("?") ? "&" : "?"}autoplay=1&mute=0&controls=1`
             : "";
@@ -157,17 +174,20 @@ export function ReelsPlayer({
                   key={item.id}
                   src={item.mediaUrl}
                   poster={item.thumbnail || undefined}
+                  preload={isCurrent ? "auto" : i === idx + 1 ? "metadata" : "none"}
                   playsInline
                   muted={muted}
                   loop
                   autoPlay={isCurrent && !docHidden && !paused}
+                  onPlaying={() => markMediaReady(item.id, 60)}
+                  onCanPlay={() => markMediaReady(item.id, 120)}
                   ref={(el) => {
                     if (isCurrent) activeVideoRef.current = el;
                     if (!el) return;
                     if (!isCurrent || paused || docHidden) el.pause();
                     else void el.play().catch(() => {});
                   }}
-                  className="rn-reel-video"
+                  className={"rn-reel-video" + (isMediaReady ? " is-loaded" : "")}
                 />
               ) : isCurrent && !docHidden ? (
                 <iframe
@@ -176,7 +196,7 @@ export function ReelsPlayer({
                   title={item.title}
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
                   allowFullScreen
-                  className="rn-reel-iframe"
+                  className={"rn-reel-iframe" + (isMediaReady ? " is-loaded" : "")}
                   onLoad={(e) => {
                     const frame = e.currentTarget;
                     try {
@@ -185,9 +205,20 @@ export function ReelsPlayer({
                     } catch {
                       // Ignore cross-origin errors
                     }
+                    // Wait briefly for the YouTube player frame to paint before dissolving the poster cover
+                    markMediaReady(item.id, 320);
                   }}
                 />
               ) : null}
+
+              {/* Dark poster cover sits over cross-origin iframe while loading so ZERO 1s white flash appears */}
+              {item.thumbnail && (
+                <div className={"rn-reel-poster-cover" + (isCurrent && isMediaReady ? " is-hidden" : "")} aria-hidden>
+                  <img src={item.thumbnail} alt="" draggable={false} />
+                  <div className="rn-reel-poster-dim" />
+                  {isCurrent && !isMediaReady && <span className="rn-reel-loading-ring" />}
+                </div>
+              )}
 
               {/* Full-screen swipe layer for direct MP4 clips; subtle edge swipe zones for YouTube iframes */}
               {isMp4 ? (

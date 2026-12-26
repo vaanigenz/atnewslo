@@ -807,7 +807,7 @@ export function NewsApp() {
 
         {/* === 06. REELS PLAYER === */}
         {page === "reels" && (
-          <div key="view-reels" className="rn-view-stage">
+          <div key="view-reels" className="rn-view-stage is-reel-enter">
             <ReelsPlayer
               videos={liveVideos}
               initialIndex={reelIndex}
@@ -961,7 +961,7 @@ export function NewsApp() {
 
         {/* === 01 & 07. FULL-SCREEN READER === */}
         {isReader && (
-          <div key={`view-reader-${page}`} className="rn-reader-wrap rn-view-stage">
+          <div key={`view-reader-${page}`} className="rn-reader-wrap rn-view-stage is-page-turn">
             {page === "search" && (
               <div style={{ padding: "8px 12px", background: dark ? "#111827" : "#fff", borderBottom: "1px solid rgba(128,128,128,0.2)" }}>
                 <input

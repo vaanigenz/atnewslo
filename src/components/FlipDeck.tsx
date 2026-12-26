@@ -74,7 +74,7 @@ export function FlipDeck<T extends { id: string }>({
         node.style.transform = k === 1 ? "translate3d(0,100%,0)" : "translate3d(0,0,0)";
         node.style.opacity = "1";
         node.style.zIndex = k === 1 ? "3" : k === 0 ? "2" : "1";
-        node.style.boxShadow = "";
+        node.classList.remove("is-moving");
         node.style.visibility = k === 0 ? "visible" : "hidden";
       }
       if (shadeEl) shadeEl.style.opacity = "0";
@@ -95,23 +95,24 @@ export function FlipDeck<T extends { id: string }>({
       const nextNode = map.get(1);
 
       if (dir > 0 && nextNode && currNode) {
-        // Incoming next article rises straight from bottom over current
+        // Incoming next page rises straight from bottom over receding current page (composite-only for 120FPS)
         currNode.style.visibility = "visible";
         currNode.style.zIndex = "2";
+        currNode.classList.remove("is-moving");
         currNode.style.transform = reduced
           ? "translate3d(0,0,0)"
-          : `translate3d(0,${(-progress * 3.5).toFixed(2)}%,0) scale(${(1 - progress * 0.032).toFixed(4)})`;
-        currNode.style.opacity = String(1 - progress * 0.22);
+          : `translate3d(0,${(-progress * 4.2).toFixed(2)}%,0) scale(${(1 - progress * 0.038).toFixed(4)})`;
+        currNode.style.opacity = String((1 - progress * 0.24).toFixed(3));
 
         nextNode.style.visibility = "visible";
         nextNode.style.zIndex = "4";
+        nextNode.classList.add("is-moving");
         nextNode.style.transform = `translate3d(0,${((1 - progress) * 100).toFixed(2)}%,0)`;
-        nextNode.style.boxShadow = "0 -10px 26px rgba(0,0,0,0.22)";
 
         if (prevNode) prevNode.style.visibility = "hidden";
         if (shadeEl) {
           shadeEl.style.zIndex = "3";
-          shadeEl.style.opacity = String((progress * 0.32).toFixed(3));
+          shadeEl.style.opacity = String((progress * 0.36).toFixed(3));
         }
         if (pullEl) pullEl.style.opacity = "0";
       } else if (dir < 0 && currNode) {
@@ -120,6 +121,7 @@ export function FlipDeck<T extends { id: string }>({
           const resist = Math.min(92, progress * height * 0.36);
           currNode.style.visibility = "visible";
           currNode.style.zIndex = "2";
+          currNode.classList.remove("is-moving");
           currNode.style.transform = `translate3d(0,${resist.toFixed(1)}px,0)`;
           currNode.style.opacity = "1";
           if (pullEl) {
@@ -129,23 +131,24 @@ export function FlipDeck<T extends { id: string }>({
           if (shadeEl) shadeEl.style.opacity = "0";
           return;
         }
-        // Pulling current card straight down to uncover previous article
+        // Pulling current page straight down to uncover previous page (composite-only for 120FPS)
         prevNode.style.visibility = "visible";
         prevNode.style.zIndex = "2";
+        prevNode.classList.remove("is-moving");
         prevNode.style.transform = reduced
           ? "translate3d(0,0,0)"
-          : `translate3d(0,${(-(1 - progress) * 3.5).toFixed(2)}%,0) scale(${(0.968 + progress * 0.032).toFixed(4)})`;
-        prevNode.style.opacity = String(0.78 + progress * 0.22);
+          : `translate3d(0,${(-(1 - progress) * 4.2).toFixed(2)}%,0) scale(${(0.962 + progress * 0.038).toFixed(4)})`;
+        prevNode.style.opacity = String((0.76 + progress * 0.24).toFixed(3));
 
         currNode.style.visibility = "visible";
         currNode.style.zIndex = "4";
+        currNode.classList.add("is-moving");
         currNode.style.transform = `translate3d(0,${(progress * 100).toFixed(2)}%,0)`;
-        currNode.style.boxShadow = "0 -10px 26px rgba(0,0,0,0.22)";
 
         if (nextNode) nextNode.style.visibility = "hidden";
         if (shadeEl) {
           shadeEl.style.zIndex = "3";
-          shadeEl.style.opacity = String(((1 - progress) * 0.32).toFixed(3));
+          shadeEl.style.opacity = String(((1 - progress) * 0.36).toFixed(3));
         }
         if (pullEl) pullEl.style.opacity = "0";
       }
@@ -156,13 +159,13 @@ export function FlipDeck<T extends { id: string }>({
       const to = commit ? 1 : 0;
       const targetDir = dir;
       const start = performance.now();
-      const duration = reduced ? 90 : commit ? 220 : 180;
+      const duration = reduced ? 120 : commit ? 340 : 240;
       cancelAnimationFrame(frame);
 
       function step(now: number) {
         const t = Math.min(1, (now - start) / duration);
-        // Smooth physical ease-out settle matching mobile news deck
-        const eased = 1 - Math.pow(1 - t, 3.4);
+        // Smooth physical page-turn deceleration curve tuned for 120Hz displays
+        const eased = 1 - Math.pow(1 - t, 3.8);
         dir = targetDir;
         paint(from + (to - from) * eased);
         if (t < 1) {
@@ -323,7 +326,7 @@ export function FlipDeck<T extends { id: string }>({
       }
       const d = Math.sign(e.deltaY);
       if (hasPage(d)) {
-        wheelUntil = Date.now() + 380;
+        wheelUntil = Date.now() + 420;
         dir = d;
         settle(true);
       }
