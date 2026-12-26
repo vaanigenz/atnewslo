@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isLiveCricketMatch } from "@/lib/editorial-guards";
 
 interface CricScore {
   r?: number;
@@ -92,31 +93,36 @@ export async function GET() {
         matchType: (m.matchType || "").toUpperCase(),
         status: m.status || "",
         summary: formatMatchSummary(m),
-        isLive: Boolean(m.matchStarted && !m.matchEnded),
+        isLive: isLiveCricketMatch(m),
       }))
       .sort((a, b) => Number(b.isLive) - Number(a.isLive))
       .slice(0, 8);
 
     const liveMatches = formatted.filter((m) => m.isLive);
-    const liveRaw = raw.filter((m) => m.matchStarted && !m.matchEnded);
+    const liveRaw = raw.filter((m) => isLiveCricketMatch(m));
     const topLive = pickTopMatch(liveRaw);
+    const hasLive = liveMatches.length > 0;
 
     const summary = topLive ? formatMatchSummary(topLive) : "";
     const statusTail = topLive?.status ? ` — ${topLive.status}` : "";
-    const tickerEn = topLive ? `CRICKET: ${summary || topLive.name}${statusTail}`.slice(0, 140) : "";
-    const tickerTe = topLive ? `క్రికెట్: ${summary || topLive.name}${statusTail}`.slice(0, 160) : "";
+    const tickerEn = topLive ? `${summary || topLive.name}${statusTail}`.slice(0, 140) : "";
+    const tickerTe = topLive ? `${summary || topLive.name}${statusTail}`.slice(0, 160) : "";
+
+    // Adaptive cache: fresher 6 min when a match is actively LIVE, longer 15 min when idle
+    // (comfortably inside CricketData's 100 hits/day free quota).
+    const cacheSec = hasLive ? 360 : 900;
 
     return NextResponse.json(
       {
         ok: true,
-        live: liveMatches.length > 0,
+        live: hasLive,
         liveCount: liveMatches.length,
         tickerEn,
         tickerTe,
         matches: formatted,
-        updatedAt: new Date().toISOString()
+        updatedAt: new Date().toISOString(),
       },
-      { headers: { "Cache-Control": "public, s-maxage=900, stale-while-revalidate=300" } }
+      { headers: { "Cache-Control": `public, s-maxage=${cacheSec}, stale-while-revalidate=180` } },
     );
   } catch {
     return NextResponse.json(

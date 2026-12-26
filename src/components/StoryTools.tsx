@@ -272,7 +272,7 @@ export function Story({
       {/* White-paper body directly below photograph */}
       <div className="rn-story-body" data-scrollable>
         <h2 className="rn-story-headline">{title(a, lang)}</h2>
-        <p className="rn-story-copy">{summary(a, lang)}</p>
+        {summary(a, lang) && <p className="rn-story-copy">{summary(a, lang)}</p>}
         {isExternal ? (
           <a
             href={a.sourceUrl}

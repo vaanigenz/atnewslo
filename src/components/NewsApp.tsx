@@ -12,7 +12,6 @@ import {
   MapPin,
   Newspaper,
   PlusSquare,
-  RefreshCw,
   RotateCw,
   UserRound,
   X,
@@ -32,6 +31,7 @@ import { BrowserAlerts } from "./BrowserAlerts";
 import { clearFrontCache, labels, request, save, stored, summary, time, title, useFeed, type Edition } from "./reader-data";
 import { MARKAPUR_MANDALS } from "@/lib/markapur-data";
 import { getSupabaseBrowser } from "@/lib/supabase";
+import { countUnreadStories, filterUnreadStories } from "@/lib/editorial-guards";
 import { districtHeadline, newsTopics, teluguName } from "@/lib/telugu";
 import type { DistrictLink } from "@/lib/rss-parser";
 import type { LiveNewsArticle } from "@/lib/telugu-news";
@@ -85,6 +85,7 @@ export function NewsApp() {
   const [signedIn, setSignedIn] = useState(false);
   const [code, check] = useState("");
   const [message, notify] = useState("");
+  const [reloading, setReloading] = useState(false);
   const [press, setPress] = useState<DistrictLink[]>([]);
   const [pressError, failPress] = useState(false);
   const [checking, checkingPress] = useState(false);
@@ -233,6 +234,13 @@ export function NewsApp() {
         : ""),
     [mandal, village?.placeId],
   );
+
+  // Auto-dismiss non-dialog status toasts cleanly after 2.6s (never stuck over bottom nav)
+  useEffect(() => {
+    if (!message || panel === "verify") return;
+    const timer = window.setTimeout(() => notify(""), 2600);
+    return () => window.clearTimeout(timer);
+  }, [message, panel]);
 
   // Helper navigation — atomic category / unread / viral updates (fixes BUG-09 & BUG-20 & BUG-30!)
   function go(next: Page, opts?: GoOpts) {
@@ -544,9 +552,9 @@ export function NewsApp() {
       list.sort((a, b) => b.shares + b.likes - (a.shares + a.likes));
     }
     if (unreadOnly && page === "all") {
-      // Snapshot read IDs at session start so active article NEVER vanishes mid-read (BUG-06!)
+      // Snapshot read IDs at session start (including press: RSS items) so active article never vanishes mid-read
       const snapshot = unreadSnapshot || new Set(readIds);
-      return list.filter((x) => !snapshot.has(x.id));
+      return filterUnreadStories(list, snapshot);
     }
     return list;
   }, [feedKey, feed.items, page, category, pressSlides, liveRssSlides, viralOnly, unreadOnly, unreadSnapshot, readIds]);
@@ -595,27 +603,29 @@ export function NewsApp() {
     }
   }, [isReader, index, rows.length, feed.more, feed.loading, unreadOnly, feed]);
 
-  // Dwell-based read/view tracking (deduplicated)
+  // Dwell-based read/view tracking (deduplicated across BOTH internal DB & live RSS press: items!)
   useEffect(() => {
     if (!a || !isReader || panel) return;
-    if (a.slug.startsWith("press:")) return;
     const timer = window.setTimeout(() => {
       if (!seen.current.has(a.id)) {
         seen.current.add(a.id);
         setReadIds((old) => {
           if (old.includes(a.id)) return old;
-          const next = [a.id, ...old].slice(0, 300);
+          const next = [a.id, ...old].slice(0, 400);
           save("read.ids", next);
           return next;
         });
-        void request("/api/articles/react", { articleId: a.id, kind: "view" }).catch(() => {});
+        // Send DB view metric ONLY for internal Supabase articles (never fake views for external RSS URLs)
+        if (!a.slug.startsWith("press:")) {
+          void request("/api/articles/react", { articleId: a.id, kind: "view" }).catch(() => {});
+        }
       }
     }, 1500);
     return () => window.clearTimeout(timer);
-  }, [a?.id, isReader, panel]);
+  }, [a?.id, a?.slug, isReader, panel]);
 
   const realUnreadCount = useMemo(
-    () => mergedLatest.filter((x) => !readIds.includes(x.id)).length,
+    () => countUnreadStories(mergedLatest, readIds),
     [mergedLatest, readIds],
   );
 
@@ -734,8 +744,16 @@ export function NewsApp() {
   }
 
   function update() {
+    if (reloading) return;
+    setReloading(true);
     clearFrontCache();
+    // Refresh unread snapshot when explicitly reloading the Unread tab so read stories clear immediately
+    if (unreadOnly) setUnreadSnapshot(new Set(readIds));
     setRefresh((n) => n + 1);
+    window.setTimeout(() => {
+      setReloading(false);
+      notify(t("Updated just now", "తాజా వార్తలు లోడ్ అయ్యాయి"));
+    }, 760);
   }
 
   const closePanel = () => show(null);
@@ -758,63 +776,71 @@ export function NewsApp() {
       <div className="rn-main-surface" inert={Boolean(panel)}>
         {/* === 02. HOME === */}
         {page === "home" && (
-          <HomeView
-            lang={lang}
-            lite={lite}
-            place={place}
-            covers={homeCovers}
-            reels={liveVideos}
-            fallbackPhotos={mergedLatest.filter((x) => Boolean(x.imageUrl) && x.sensitivityFlag === "normal")}
-            latestItems={mergedLatest}
-            updatedAt={liveUpdatedAt}
-            apImg={apFeed.items[0]?.imageUrl}
-            tsImg={tsFeed.items[0]?.imageUrl}
-            indiaImg={indiaFeed.items[0]?.imageUrl}
-            onOpenAccount={() => show("account")}
-            onOpenPost={() => go("post")}
-            onOpenStory={openStory}
-            onOpenReel={(idx) => openReels(idx)}
-            onOpenEdition={(ed) => go(ed)}
-            onOpenArchive={() => show("archive")}
-            onOpenCricket={() => {
-              setDeskTab(2);
-              go("desk");
-            }}
-          />
+          <div key="view-home" className="rn-view-stage">
+            <HomeView
+              lang={lang}
+              lite={lite}
+              place={place}
+              covers={homeCovers}
+              reels={liveVideos}
+              fallbackPhotos={mergedLatest.filter((x) => Boolean(x.imageUrl) && x.sensitivityFlag === "normal")}
+              latestItems={mergedLatest}
+              updatedAt={liveUpdatedAt}
+              apImg={apFeed.items[0]?.imageUrl}
+              tsImg={tsFeed.items[0]?.imageUrl}
+              indiaImg={indiaFeed.items[0]?.imageUrl}
+              onOpenAccount={() => show("account")}
+              onOpenPost={() => go("post")}
+              onOpenStory={openStory}
+              onOpenReel={(idx) => openReels(idx)}
+              onOpenEdition={(ed) => go(ed)}
+              onOpenArchive={() => show("archive")}
+              onOpenCricket={() => {
+                setDeskTab(2);
+                go("desk");
+              }}
+              onRefresh={update}
+              refreshing={reloading}
+            />
+          </div>
         )}
 
         {/* === 06. REELS PLAYER === */}
         {page === "reels" && (
-          <ReelsPlayer
-            videos={liveVideos}
-            initialIndex={reelIndex}
-            initialUnmuted={reelSoundOn}
-            lang={lang}
-            loading={videosLoading}
-            onBack={() => go("home")}
-            onOpenCategories={() => show("categories")}
-            onRetry={update}
-            onShare={(vid) => {
-              const url = vid.playType === "youtube" ? vid.watchUrl : vid.mediaUrl;
-              window.open(`https://wa.me/?text=${encodeURIComponent(`${vid.title}\n${url}`)}`, "_blank", "noopener,noreferrer");
-            }}
-          />
+          <div key="view-reels" className="rn-view-stage">
+            <ReelsPlayer
+              videos={liveVideos}
+              initialIndex={reelIndex}
+              initialUnmuted={reelSoundOn}
+              lang={lang}
+              loading={videosLoading}
+              onBack={() => go("home")}
+              onOpenCategories={() => show("categories")}
+              onRetry={update}
+              onShare={(vid) => {
+                const url = vid.playType === "youtube" ? vid.watchUrl : vid.mediaUrl;
+                window.open(`https://wa.me/?text=${encodeURIComponent(`${vid.title}\n${url}`)}`, "_blank", "noopener,noreferrer");
+              }}
+            />
+          </div>
         )}
 
         {/* === 08. POST & HELP === */}
         {page === "post" && (
-          <PostAndHelp
-            lang={lang}
-            signedIn={signedIn}
-            photoReporter={topLocalImg}
-            photoAdvertise={topNewsImg}
-            onHome={() => go("home")}
-          />
+          <div key="view-post" className="rn-view-stage">
+            <PostAndHelp
+              lang={lang}
+              signedIn={signedIn}
+              photoReporter={topLocalImg}
+              photoAdvertise={topNewsImg}
+              onHome={() => go("home")}
+            />
+          </div>
         )}
 
         {/* === LOCAL DESK (Jobs / Calendar / Events) === */}
         {page === "desk" && (
-          <div className="rn-home-wrap">
+          <div key="view-desk" className="rn-home-wrap rn-view-stage">
             <header className="rn-black-mast">
               <button type="button" className="rn-mast-icon" onClick={() => show("account")} aria-label={t("Menu", "మెనూ")}>
                 <UserRound size={22} />
@@ -840,7 +866,7 @@ export function NewsApp() {
 
         {/* === SETTINGS PAGE (with Dark Mode restored — fixes BUG-23!) === */}
         {page === "settings" && (
-          <div className="rn-home-wrap">
+          <div key="view-settings" className="rn-home-wrap rn-view-stage">
             <header className="rn-black-mast">
               <button type="button" className="rn-mast-icon" onClick={() => go("home")} aria-label={t("Back", "వెనక్కి")}>
                 <ArrowLeft size={22} />
@@ -935,7 +961,7 @@ export function NewsApp() {
 
         {/* === 01 & 07. FULL-SCREEN READER === */}
         {isReader && (
-          <div className="rn-reader-wrap">
+          <div key={`view-reader-${page}`} className="rn-reader-wrap rn-view-stage">
             {page === "search" && (
               <div style={{ padding: "8px 12px", background: dark ? "#111827" : "#fff", borderBottom: "1px solid rgba(128,128,128,0.2)" }}>
                 <input
@@ -1016,7 +1042,8 @@ export function NewsApp() {
                 onIndexChange={goToIndex}
                 paused={Boolean(panel)}
                 onRefresh={update}
-                pullLabel={t("Pull to refresh", "రిఫ్రెష్ చేయండి")}
+                refreshing={reloading}
+                pullLabel={reloading ? t("Refreshing...", "తాజా చేస్తోంది...") : t("Pull to refresh", "రిఫ్రెష్ చేయండి")}
                 onBackgroundTap={() => setControls((v) => !v)}
                 renderCard={(item, i) => (
                   <Story
@@ -1040,7 +1067,16 @@ export function NewsApp() {
                 onClick={() => setControls((v) => !v)}
               >
                 {feed.loading || (page === "local" && checking) ? (
-                  <RefreshCw className="animate-spin" size={26} color={dark ? "#ffd000" : "#062356"} aria-label={t("Loading", "లోడ్ అవుతోంది")} />
+                  <div className="rn-skeleton-story" role="status" aria-label={t("Loading stories", "వార్తలు లోడ్ అవుతున్నాయి")}>
+                    <div className="rn-skel-block rn-skel-media" />
+                    <div style={{ padding: "14px 13px", display: "flex", flexDirection: "column", gap: 10 }}>
+                      <div className="rn-skel-block" style={{ height: 22, width: "92%" }} />
+                      <div className="rn-skel-block" style={{ height: 22, width: "70%" }} />
+                      <div className="rn-skel-block" style={{ height: 15, width: "96%", marginTop: 8 }} />
+                      <div className="rn-skel-block" style={{ height: 15, width: "88%" }} />
+                      <div className="rn-skel-block" style={{ height: 15, width: "62%" }} />
+                    </div>
+                  </div>
                 ) : (
                   <>
                     <BookOpen size={34} color="#6b7280" aria-hidden />
@@ -1121,10 +1157,12 @@ export function NewsApp() {
                 type="button"
                 className="rn-ctrl-bot-btn"
                 onClick={() => update()}
+                disabled={reloading}
+                aria-busy={reloading}
                 aria-label={t("Reload news", "వార్తలు రీలోడ్ చేయండి")}
               >
-                <RotateCw size={19} />
-                <span>{t("Reload", "రీలోడ్")}</span>
+                <RotateCw size={19} className={reloading ? "rn-spin" : ""} />
+                <span>{reloading ? t("Loading", "లోడింగ్") : t("Reload", "రీలోడ్")}</span>
               </button>
             </div>
           </div>

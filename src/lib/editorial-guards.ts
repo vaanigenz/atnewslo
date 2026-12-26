@@ -46,6 +46,47 @@ export function normalizeIndianPhone(raw: string): string | null {
   return /^[6-9][0-9]{9}$/.test(national) ? `+91${national}` : null;
 }
 
+export interface CricketCandidate {
+  id?: string;
+  name?: string;
+  matchType?: string;
+  status?: string;
+  matchStarted?: boolean;
+  matchEnded?: boolean;
+  score?: Array<{ r?: number; w?: number; o?: number; inning?: string }>;
+}
+
+const FINISHED_STATUS_RE =
+  /\b(?:won by|match tied|no result|abandoned|drawn|postponed|cancelled|canceled|match over|result)\b/i;
+
+/** Returns true strictly for actively in-progress live cricket matches with real score or live status. */
+export function isLiveCricketMatch(m: CricketCandidate): boolean {
+  if (m.matchStarted !== true || m.matchEnded !== false) return false;
+  const status = (m.status || "").trim();
+  if (FINISHED_STATUS_RE.test(status)) return false;
+  const hasScore = Array.isArray(m.score) && m.score.length > 0;
+  return hasScore || /live|in progress|innings break|opt to|chose to|need \d+|trail|lead/i.test(status);
+}
+
+/** Counts unread stories across both internal DB stories and live RSS items. */
+export function countUnreadStories(items: Array<{ id: string }>, readIds: string[]): number {
+  const seen = new Set(readIds);
+  let count = 0;
+  for (const item of items) {
+    if (!seen.has(item.id)) count += 1;
+  }
+  return count;
+}
+
+/** Filters strictly unread stories, optionally keeping the currently active card visible mid-read. */
+export function filterUnreadStories<T extends { id: string }>(
+  items: T[],
+  snapshotReadIds: Set<string>,
+  activeId?: string,
+): T[] {
+  return items.filter((item) => !snapshotReadIds.has(item.id) || (activeId !== undefined && item.id === activeId));
+}
+
 export function headlineSimilarity(a: string, b: string): number {
   const tokenize = (s: string) =>
     new Set(

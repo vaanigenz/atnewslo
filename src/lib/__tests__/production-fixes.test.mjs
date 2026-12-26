@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const { findMandalsByPincode, isValidIndianPincode, MARKAPUR_MANDALS, MANDAL_PINCODES } = require("../../../.test-dist/markapur-data.js");
-const { normalizeIndianPhone } = require("../../../.test-dist/editorial-guards.js");
+const { normalizeIndianPhone, isLiveCricketMatch, countUnreadStories, filterUnreadStories } = require("../../../.test-dist/editorial-guards.js");
 const { classifyTeluguState } = require("../../../.test-dist/telugu-news.js");
 const { newsTopics } = require("../../../.test-dist/telugu.js");
 const { attachPublisherPhotos, hasMismatchedPublisherUrl } = require("../../../.test-dist/rss-parser.js");
@@ -88,4 +88,61 @@ test("BUG-10: contradictory Guntur URL slug is NOT attached to a Markapuram head
   );
   assert.equal(result.url, googleUrl);
   assert.equal(result.imageUrl, "https://assets.hmtvlive.com/h-upload/2026/12/20/507111-markapuram-96.webp");
+});
+
+test("Item 1: isLiveCricketMatch allows only actively live matches with score or live status", () => {
+  assert.equal(
+    isLiveCricketMatch({
+      matchStarted: true,
+      matchEnded: false,
+      status: "IND 142/3 (16.2) · Need 38 runs in 22 balls",
+      score: [{ r: 142, w: 3, o: 16.2 }],
+    }),
+    true,
+  );
+  assert.equal(
+    isLiveCricketMatch({
+      matchStarted: true,
+      matchEnded: true,
+      status: "Andhra won by 1 run",
+      score: [{ r: 287, w: 8, o: 50 }],
+    }),
+    false,
+  );
+  assert.equal(
+    isLiveCricketMatch({
+      matchStarted: true,
+      matchEnded: false,
+      status: "Match abandoned due to rain",
+      score: [],
+    }),
+    false,
+  );
+  assert.equal(
+    isLiveCricketMatch({
+      matchStarted: false,
+      matchEnded: false,
+      status: "Starts at 7:30 PM IST",
+      score: [],
+    }),
+    false,
+  );
+});
+
+test("Items 4 & 5: unread count and filtering accurately exclude read DB and live RSS press: stories", () => {
+  const stories = [
+    { id: "db-1" },
+    { id: "live-abc" },
+    { id: "live-def" },
+    { id: "db-2" },
+  ];
+  assert.equal(countUnreadStories(stories, []), 4);
+  assert.equal(countUnreadStories(stories, ["live-abc"]), 3);
+  assert.equal(countUnreadStories(stories, ["live-abc", "db-1"]), 2);
+
+  const filtered = filterUnreadStories(stories, new Set(["live-abc", "db-1"]));
+  assert.deepEqual(filtered.map((s) => s.id), ["live-def", "db-2"]);
+
+  const keepActive = filterUnreadStories(stories, new Set(["live-abc", "db-1"]), "live-abc");
+  assert.deepEqual(keepActive.map((s) => s.id), ["live-abc", "live-def", "db-2"]);
 });

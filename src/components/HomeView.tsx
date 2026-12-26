@@ -1,6 +1,6 @@
 "use client";
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowRight, Briefcase, CalendarDays, ChevronRight, Compass, Landmark, Map as MapIcon, Play, PlusSquare, UserRound } from "lucide-react";
+import { ArrowRight, Briefcase, CalendarDays, ChevronRight, Compass, Landmark, Map as MapIcon, Play, PlusSquare, RefreshCw, UserRound } from "lucide-react";
 import { LiveStateNews } from "./LiveStateNews";
 import { title, time } from "./reader-data";
 import type { Article, Lang } from "@/lib/types";
@@ -40,6 +40,8 @@ export function HomeView({
   onOpenEdition,
   onOpenArchive,
   onOpenCricket,
+  onRefresh,
+  refreshing = false,
 }: {
   lang: Lang;
   lite: boolean;
@@ -59,17 +61,56 @@ export function HomeView({
   onOpenEdition: (ed: "ap" | "ts" | "india") => void;
   onOpenArchive: () => void;
   onOpenCricket?: () => void;
+  onRefresh?: () => void;
+  refreshing?: boolean;
 }) {
   const te = lang === "te";
   const t = (en: string, tel: string) => (te ? tel : en);
   const primaryRef = useRef<HTMLDivElement>(null);
   const reelsRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const [slide, setSlide] = useState(0);
+  const [pullPx, setPullPx] = useState(0);
+  const [pullBusy, setPullBusy] = useState(false);
   const [liveCricket, setLiveCricket] = useState<
     Array<{ id: string; name: string; summary: string; status: string; matchType: string; isLive: boolean }>
   >([]);
+  const [cricketUpdatedAt, setCricketUpdatedAt] = useState<string>("");
 
-  // Fetch live cricket scores (15-min CDN cached server-side) and show ticker ONLY when a match is actively LIVE
+  // Home Pull-to-Refresh (smooth finger-following resistance + 720ms visible spin)
+  const pullStartY = useRef<number | null>(null);
+  const onHomeTouchStart = (e: React.TouchEvent) => {
+    const el = scrollRef.current;
+    if (!el || el.scrollTop > 2 || e.touches.length !== 1 || pullBusy) return;
+    if ((e.target as Element | null)?.closest("[data-hscroll]")) return;
+    pullStartY.current = e.touches[0].clientY;
+  };
+  const onHomeTouchMove = (e: React.TouchEvent) => {
+    if (pullStartY.current === null || !scrollRef.current || scrollRef.current.scrollTop > 2) return;
+    const dy = e.touches[0].clientY - pullStartY.current;
+    if (dy <= 0) {
+      setPullPx(0);
+      return;
+    }
+    setPullPx(Math.min(84, dy * 0.42));
+  };
+  const onHomeTouchEnd = () => {
+    if (pullStartY.current === null) return;
+    pullStartY.current = null;
+    if (pullPx >= 52 && onRefresh) {
+      setPullBusy(true);
+      setPullPx(56);
+      onRefresh();
+      window.setTimeout(() => {
+        setPullBusy(false);
+        setPullPx(0);
+      }, 760);
+    } else {
+      setPullPx(0);
+    }
+  };
+
+  // Fetch live cricket scores (adaptive server cache: 6 min when LIVE, 15 min idle)
   useEffect(() => {
     const c = new AbortController();
     const load = () => {
@@ -82,6 +123,7 @@ export function HomeView({
             ? d.matches.filter((m: { isLive?: boolean }) => m.isLive === true)
             : [];
           setLiveCricket(d.live && active.length > 0 ? active : []);
+          if (typeof d.updatedAt === "string") setCricketUpdatedAt(d.updatedAt);
         })
         .catch(() => {});
     };
@@ -93,7 +135,14 @@ export function HomeView({
       clearInterval(timer);
       c.abort();
     };
-  }, []);
+  }, [updatedAt]);
+
+  const cricketAgeLabel = (() => {
+    if (!cricketUpdatedAt) return "";
+    const mins = Math.max(0, Math.floor((Date.now() - Date.parse(cricketUpdatedAt)) / 60000));
+    if (mins < 1) return t("Just now", "ఇప్పుడే");
+    return te ? `${mins} ని. క్రితం` : `${mins}m ago`;
+  })();
 
   // Restore saved horizontal scroll offsets on return
   useEffect(() => {
@@ -161,15 +210,16 @@ export function HomeView({
         >
           <span className="rn-home-cric-pill">
             <i className="rn-home-cric-dot" aria-hidden />
-            {t("LIVE", "లైవ్")}
+            {t("LIVE · CRICKET", "లైవ్ · క్రికెట్")}
           </span>
           <span className="rn-home-cric-viewport">
             <span className="rn-home-cric-track">
               {[...liveCricket, ...liveCricket].map((m, idx) => (
                 <span key={`${m.id}-${idx}`} className="rn-home-cric-item">
-                  <b>{m.matchType || t("CRICKET", "క్రికెట్")}</b>
+                  <b>{m.matchType || t("MATCH", "మ్యాచ్")}</b>
                   <span>{m.summary || m.name}</span>
                   {m.status && <em>· {m.status}</em>}
+                  {cricketAgeLabel && <small className="rn-cric-age">({cricketAgeLabel})</small>}
                 </span>
               ))}
             </span>
@@ -178,7 +228,32 @@ export function HomeView({
         </button>
       )}
 
-      <div className="rn-home-scroll no-scrollbar">
+      <div
+        ref={scrollRef}
+        className="rn-home-scroll no-scrollbar"
+        onTouchStart={onHomeTouchStart}
+        onTouchMove={onHomeTouchMove}
+        onTouchEnd={onHomeTouchEnd}
+        onTouchCancel={onHomeTouchEnd}
+      >
+        {/* Smooth finger-following pull-to-refresh indicator */}
+        <div
+          className={"rn-home-ptr" + (pullBusy || refreshing ? " is-busy" : "")}
+          style={{
+            height: pullPx > 0 || refreshing ? Math.max(pullPx, refreshing ? 52 : 0) : 0,
+            opacity: pullPx > 6 || refreshing ? Math.min(1, Math.max(pullPx / 46, refreshing ? 1 : 0)) : 0,
+          }}
+          aria-hidden
+        >
+          <span className="rn-home-ptr-pill">
+            <RefreshCw size={14} className={pullBusy || refreshing ? "rn-spin" : ""} />
+            {pullBusy || refreshing
+              ? t("Refreshing...", "తాజా చేస్తోంది...")
+              : pullPx >= 52
+                ? t("Release to refresh", "రిఫ్రెష్ చేయడానికి వదలండి")
+                : t("Pull to refresh", "రిఫ్రెష్ చేయడానికి లాగండి")}
+          </span>
+        </div>
         {/* 6 Primary Numbered Covers: 212×282px (~55% width), 8px gaps, grayscale photo + gold ordinal */}
         <div
           ref={primaryRef}

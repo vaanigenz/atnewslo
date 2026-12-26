@@ -175,20 +175,145 @@
 }
 .rn-deck-pull {
   position: absolute;
-  top: calc(env(safe-area-inset-top) + 8px);
+  top: calc(env(safe-area-inset-top) + 10px);
   left: 50%;
-  margin-left: -68px;
-  width: 136px;
-  padding: 6px 10px;
+  margin-left: -82px;
+  min-width: 164px;
+  padding: 7px 14px;
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.8);
-  color: #fff;
+  background: #062356;
+  color: #ffd000;
+  border: 1px solid rgba(255, 208, 0, 0.35);
+  box-shadow: 0 8px 24px rgba(6, 35, 86, 0.28);
   font-size: 12px;
-  font-weight: 600;
-  text-align: center;
-  z-index: 6;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  z-index: 20;
   opacity: 0;
   pointer-events: none;
+}
+.rn-pull-spinner {
+  width: 13px;
+  height: 13px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 208, 0, 0.32);
+  border-top-color: #ffd000;
+  flex: none;
+}
+.rn-deck-pull.is-refreshing .rn-pull-spinner {
+  animation: rn-spin-kf 0.72s linear infinite;
+}
+@keyframes rn-spin-kf {
+  to { transform: rotate(360deg); }
+}
+.rn-spin {
+  animation: rn-spin-kf 0.72s linear infinite;
+}
+
+/* Smooth GPU-composited screen transition (no instant blink) */
+.rn-view-stage {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: rn-view-enter 250ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes rn-view-enter {
+  from {
+    opacity: 0.01;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* Home smooth pull-to-refresh slot */
+.rn-home-ptr {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  transition: height 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+}
+.rn-home-ptr-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: #062356;
+  color: #ffd000;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 6px 16px rgba(6, 35, 86, 0.18);
+}
+
+/* Sleek loading shimmer skeleton for initial story loads */
+.rn-skeleton-story {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  background: #f8f7f3;
+}
+.rn-skel-block {
+  background: linear-gradient(90deg, #e5e7eb 25%, #f3f4f6 50%, #e5e7eb 75%);
+  background-size: 200% 100%;
+  animation: rn-shimmer 1.25s ease-in-out infinite;
+  border-radius: 10px;
+}
+.rn-skel-media {
+  height: clamp(228px, 37dvh, 326px);
+  border-radius: 0;
+}
+@keyframes rn-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.rn-shell.dark .rn-skeleton-story {
+  background: #070d18;
+}
+.rn-shell.dark .rn-skel-block {
+  background: linear-gradient(90deg, #132138 25%, #1e3150 50%, #132138 75%);
+  background-size: 200% 100%;
+}
+
+/* Clean non-overlapping floating toast (safe-area aware, auto-dismiss) */
+.rn-shell .notice {
+  position: fixed;
+  left: 50%;
+  bottom: calc(84px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 95;
+  max-width: min(360px, calc(100vw - 32px));
+  padding: 9px 16px;
+  border-radius: 999px;
+  background: #062356;
+  color: #ffd000;
+  border: 1px solid rgba(255, 208, 0, 0.35);
+  box-shadow: 0 10px 26px rgba(6, 35, 86, 0.32);
+  font-size: 12.5px;
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: rn-toast-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes rn-toast-in {
+  from { opacity: 0; transform: translate(-50%, 10px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+.rn-cric-age {
+  color: rgba(255, 255, 255, 0.65);
+  font-size: 10.5px;
+  font-weight: 500;
 }
 
 /* Reader story card — Warm Ivory paper editorial layout (Option A) */
@@ -2880,6 +3005,11 @@
 
 /* Reduced motion */
 @media (prefers-reduced-motion: reduce) {
+  .rn-view-stage,
+  .rn-spin,
+  .rn-pull-spinner,
+  .rn-skel-block,
+  .rn-home-ptr,
   .rn-home-cric-dot,
   .rn-home-cric-track,
   .rn-drawer-panel,

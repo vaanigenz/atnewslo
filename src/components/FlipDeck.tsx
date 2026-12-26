@@ -20,6 +20,7 @@ export function FlipDeck<T extends { id: string }>({
   paused = false,
   onRefresh,
   pullLabel,
+  refreshing = false,
   onBackgroundTap,
   className = "",
 }: {
@@ -30,6 +31,7 @@ export function FlipDeck<T extends { id: string }>({
   paused?: boolean;
   onRefresh: () => void;
   pullLabel: string;
+  refreshing?: boolean;
   onBackgroundTap?: () => void;
   className?: string;
 }) {
@@ -255,9 +257,38 @@ export function FlipDeck<T extends { id: string }>({
       }
 
       const released = e.type === "pointerup";
-      if (released && dir < 0 && activeIndex === 0 && progress * height > 72) {
-        resetVisuals();
+      if (released && dir < 0 && activeIndex === 0 && progress * height > 68) {
+        // Smooth hold + spin animation instead of instant snap
+        const currNode = pages().get(0);
+        if (currNode) {
+          currNode.style.transition = reduced ? "none" : "transform 280ms cubic-bezier(0.22, 1, 0.36, 1)";
+          currNode.style.transform = "translate3d(0,56px,0)";
+        }
+        if (pullEl) {
+          pullEl.classList.add("is-refreshing");
+          pullEl.style.transition = reduced ? "none" : "transform 220ms ease, opacity 220ms ease";
+          pullEl.style.opacity = "1";
+          pullEl.style.transform = "translate3d(0,12px,0)";
+        }
         current.current.onRefresh();
+        window.setTimeout(() => {
+          if (currNode) {
+            currNode.style.transition = reduced ? "none" : "transform 340ms cubic-bezier(0.22, 1, 0.36, 1)";
+            currNode.style.transform = "translate3d(0,0,0)";
+          }
+          if (pullEl) {
+            pullEl.style.opacity = "0";
+            pullEl.style.transform = "translate3d(0,-100%,0)";
+            window.setTimeout(() => {
+              pullEl.classList.remove("is-refreshing");
+              if (currNode) currNode.style.transition = "";
+              pullEl.style.transition = "";
+            }, 340);
+          }
+        }, reduced ? 180 : 720);
+        progress = 0;
+        dir = 0;
+        axis = "";
         return;
       }
       const fastFlick = Math.abs(velocity) > 0.42 && Math.sign(velocity) === dir && progress > 0.04;
@@ -382,8 +413,9 @@ export function FlipDeck<T extends { id: string }>({
 
   return (
     <div className={`rn-deck ${className}`} ref={root}>
-      <div className="rn-deck-pull" aria-hidden>
-        {pullLabel}
+      <div className={"rn-deck-pull" + (refreshing ? " is-refreshing" : "")} aria-hidden>
+        <span className="rn-pull-spinner" />
+        <span>{pullLabel}</span>
       </div>
       <div className="rn-deck-shade" aria-hidden />
       {[-1, 0, 1].map((delta) => {
