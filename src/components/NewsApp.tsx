@@ -581,12 +581,22 @@ export function NewsApp() {
     );
   }, [lang, latest.items, liveRssSlides]);
 
+  const localEnFallback = useMemo(() => {
+    if (lang !== "en" || page !== "local") return false;
+    const hasLocalEn = feed.items.some((x) => hasEnglishHeadline(x));
+    return !hasLocalEn && apFeed.items.some((x) => hasEnglishHeadline(x));
+  }, [lang, page, feed.items, apFeed.items]);
+
   const rows: Article[] = useMemo(() => {
     if (!feedKey) return [];
     let list: Article[] = [...feed.items];
     if (lang === "en") {
       // English mode: show genuine English articles (exclude Telugu-only RSS feeds)
       list = list.filter((x) => hasEnglishHeadline(x));
+      // If a small Local mandal has zero English articles yet, fall back truthfully to English AP news
+      if (page === "local" && list.length === 0) {
+        list = apFeed.items.filter((x) => hasEnglishHeadline(x));
+      }
     } else if (page === "local") {
       const base = category === "press" ? [] : list;
       const seenUrls = new Set(base.map((x) => x.sourceUrl).filter(Boolean));
@@ -622,7 +632,7 @@ export function NewsApp() {
       return filterUnreadStories(list, snapshot);
     }
     return list;
-  }, [lang, feedKey, feed.items, page, category, pressSlides, liveRssSlides, viralOnly, unreadOnly, unreadSnapshot, readIds]);
+  }, [lang, feedKey, feed.items, apFeed.items, page, category, pressSlides, liveRssSlides, viralOnly, unreadOnly, unreadSnapshot, readIds]);
 
   // Safe current index
   const index = position < rows.length ? position : 0;
@@ -1149,6 +1159,15 @@ export function NewsApp() {
                 </span>
               </button>
             </div>
+
+            {localEnFallback && (
+              <div className="rn-fallback-bar" role="status">
+                <span>Showing AP English news ({place} press links are in Telugu)</span>
+                <button type="button" onClick={() => language("te")}>
+                  View Telugu
+                </button>
+              </div>
+            )}
 
             {a ? (
               <FlipDeck

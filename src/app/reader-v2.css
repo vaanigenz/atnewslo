@@ -3229,6 +3229,36 @@
   color: rgba(241, 245, 249, 0.72);
 }
 
+.rn-fallback-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  background: #edf2f9;
+  border-bottom: 1px solid rgba(6, 35, 86, 0.12);
+  color: #062356;
+  font-size: 11px;
+  font-weight: 600;
+}
+.rn-fallback-bar button {
+  flex: none;
+  border: 0;
+  border-radius: 999px;
+  background: #062356;
+  color: #ffd000;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.rn-shell.dark .rn-fallback-bar {
+  background: #10203a;
+  color: #f1f5f9;
+  border-bottom-color: rgba(255, 255, 255, 0.12);
+}
+
 /* Offline indicator, Audio listen button, Reading streak, Weather alert & Helplines (₹0 bundle) */
 .rn-offline-bar {
   flex: none;
