@@ -34,9 +34,11 @@ async function probeXmlFeed(
   const timer = setTimeout(() => c.abort(), 5000);
   try {
     const res = await fetch(url, {
-      cache: "no-store",
+      ...(isAtom ? { next: { revalidate: 300 } } : { cache: "no-store" }),
       headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; ATNewsLo-Health/1.0)",
+        "User-Agent": isAtom
+          ? "ATNewsLo-VideoDesk/1.0 (+https://atnewslo.vercel.app)"
+          : "Mozilla/5.0 (compatible; ATNewsLo-Health/1.0)",
         Accept: "application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8",
       },
       signal: c.signal,
