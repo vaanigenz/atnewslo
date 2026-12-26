@@ -1,6 +1,6 @@
 "use client";
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowRight, Briefcase, CalendarDays, ChevronRight, Compass, Landmark, Map as MapIcon, Plus, RefreshCw, UserRound } from "lucide-react";
+import { ArrowRight, Briefcase, CalendarDays, ChevronRight, CloudSun, Compass, Landmark, Map as MapIcon, Phone, Plus, RefreshCw, UserRound } from "lucide-react";
 import { LiveStateNews } from "./LiveStateNews";
 import { title, time } from "./reader-data";
 import type { Article, Lang } from "@/lib/types";
@@ -40,6 +40,8 @@ export function HomeView({
   onOpenEdition,
   onOpenArchive,
   onOpenCricket,
+  onOpenDeskInfo,
+  streak,
   onRefresh,
   refreshing = false,
 }: {
@@ -61,6 +63,8 @@ export function HomeView({
   onOpenEdition: (ed: "ap" | "ts" | "india") => void;
   onOpenArchive: () => void;
   onOpenCricket?: () => void;
+  onOpenDeskInfo?: () => void;
+  streak?: { date: string; count: number; days: number };
   onRefresh?: () => void;
   refreshing?: boolean;
 }) {
@@ -355,6 +359,34 @@ export function HomeView({
             />
           ))}
         </div>
+
+        {/* Quick Local Utility Row: Weather | Helplines | Streak (always 1 tap away on Home!) */}
+        <div className="rn-home-utils">
+          <button type="button" className="rn-util-chip" onClick={onOpenDeskInfo}>
+            <CloudSun size={16} aria-hidden />
+            <span>
+              <strong>{t("Weather", "వాతావరణం")}</strong>
+              <small>{t("Forecast & alerts", "వర్షం, ఎండ అలర్ట్స్")}</small>
+            </span>
+          </button>
+          <button type="button" className="rn-util-chip" onClick={onOpenDeskInfo}>
+            <Phone size={15} aria-hidden />
+            <span>
+              <strong>{t("Helplines", "సహాయ నంబర్లు")}</strong>
+              <small>112 · 108 · 100</small>
+            </span>
+          </button>
+        </div>
+
+        {streak && streak.days > 0 && (
+          <div className="rn-home-streak-wrap">
+            <span className="rn-streak-pill">
+              {te
+                ? `🔥 ${streak.days} రోజుల స్ట్రీక్ · ఈరోజు ${streak.count} వార్తలు చదివారు`
+                : `🔥 ${streak.days}-day streak · ${streak.count} read today`}
+            </span>
+          </div>
+        )}
 
         {/* Below-the-fold: State & National Editions (kept out of first 6 covers per video!) */}
         <div className="rn-section-rule">

@@ -885,6 +885,11 @@ export function NewsApp() {
                 setDeskTab(2);
                 go("desk");
               }}
+              onOpenDeskInfo={() => {
+                setDeskTab(2);
+                go("desk");
+              }}
+              streak={streak}
               onRefresh={update}
               refreshing={reloading}
             />

@@ -154,7 +154,12 @@ export function Story({
   const [error, setError] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [canSpeak, setCanSpeak] = useState(false);
   const [commentCount, setCommentCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    setCanSpeak(typeof window !== "undefined" && "speechSynthesis" in window);
+  }, []);
 
   // Stop audio readout automatically when leaving card or changing language
   useEffect(() => {
@@ -334,7 +339,7 @@ export function Story({
         <span>
           <Clock size={12} /> {time(a, lang)}
         </span>
-        {typeof window !== "undefined" && "speechSynthesis" in window && (
+        {canSpeak && (
           <button
             type="button"
             className={"rn-listen-btn" + (speaking ? " is-playing" : "")}

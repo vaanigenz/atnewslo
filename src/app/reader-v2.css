@@ -3182,6 +3182,53 @@
   to { transform: translateX(-50%); }
 }
 
+.rn-home-utils {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 12px 12px 0;
+}
+.rn-util-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  min-height: 50px;
+  border-radius: 13px;
+  background: #ffffff;
+  border: 1px solid rgba(6, 35, 86, 0.14);
+  box-shadow: 0 3px 10px rgba(6, 35, 86, 0.06);
+  color: #062356;
+  text-align: left;
+}
+.rn-util-chip svg {
+  color: #06a8e4;
+  flex: none;
+}
+.rn-util-chip strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.15;
+}
+.rn-util-chip small {
+  display: block;
+  font-size: 10.5px;
+  color: #4b5563;
+  line-height: 1.2;
+}
+.rn-home-streak-wrap {
+  padding: 10px 12px 0;
+}
+.rn-shell.dark .rn-util-chip {
+  background: #10203a;
+  border-color: rgba(255, 255, 255, 0.15);
+  color: #f1f5f9;
+}
+.rn-shell.dark .rn-util-chip small {
+  color: rgba(241, 245, 249, 0.72);
+}
+
 /* Offline indicator, Audio listen button, Reading streak, Weather alert & Helplines (₹0 bundle) */
 .rn-offline-bar {
   flex: none;
