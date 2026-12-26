@@ -2,8 +2,9 @@ name: Refresh live news
 
 on:
   schedule:
-    # Offset from the top of the hour to reduce scheduled runner delays.
-    - cron: "13,43 * * * *"
+    # Peak Telugu news hours (6:30 AM–11:20 PM IST): every 10 min; overnight: every 30 min.
+    - cron: "*/10 1-17 * * *"
+    - cron: "13,43 0,18-23 * * *"
   workflow_dispatch:
   push:
     branches: [main]
