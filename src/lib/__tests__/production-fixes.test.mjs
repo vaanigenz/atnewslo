@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const { findMandalsByPincode, isValidIndianPincode, MARKAPUR_MANDALS, MANDAL_PINCODES } = require("../../../.test-dist/markapur-data.js");
-const { normalizeIndianPhone, isLiveCricketMatch, countUnreadStories, filterUnreadStories } = require("../../../.test-dist/editorial-guards.js");
+const { normalizeIndianPhone, isLiveCricketMatch, countUnreadStories, filterUnreadStories, isValidReporterIdCode, initialSignupRole } = require("../../../.test-dist/editorial-guards.js");
 const { classifyTeluguState } = require("../../../.test-dist/telugu-news.js");
 const { newsTopics } = require("../../../.test-dist/telugu.js");
 const { attachPublisherPhotos, hasMismatchedPublisherUrl } = require("../../../.test-dist/rss-parser.js");
@@ -145,4 +145,18 @@ test("Items 4 & 5: unread count and filtering accurately exclude read DB and liv
 
   const keepActive = filterUnreadStories(stories, new Set(["live-abc", "db-1"]), "live-abc");
   assert.deepEqual(keepActive.map((s) => s.id), ["live-abc", "live-def", "db-2"]);
+});
+
+test("Reporter verification: ID code validation & signup never auto-grants elevated role", () => {
+  assert.equal(isValidReporterIdCode("AP-PRK-2026-104"), true);
+  assert.equal(isValidReporterIdCode("PC/2026/88"), true);
+  assert.equal(isValidReporterIdCode("ab"), false);
+  assert.equal(isValidReporterIdCode("bad id with spaces"), false);
+  assert.equal(isValidReporterIdCode("<script>"), false);
+
+  // Critical security invariant: self-service signup always starts as "reader"
+  assert.equal(initialSignupRole("reporter"), "reader");
+  assert.equal(initialSignupRole("admin"), "reader");
+  assert.equal(initialSignupRole("citizen"), "reader");
+  assert.equal(initialSignupRole(undefined), "reader");
 });

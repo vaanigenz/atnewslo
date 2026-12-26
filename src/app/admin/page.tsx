@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   Activity,
   ArrowUpRight,
+  BadgeCheck,
   Bell,
   Briefcase,
   CheckCircle2,
@@ -33,6 +34,7 @@ import type { Article } from "@/lib/types";
 type AdminSection =
   | "overview"
   | "queue"
+  | "reporters"
   | "health"
   | "ai"
   | "live"
@@ -40,6 +42,21 @@ type AdminSection =
   | "modules"
   | "push"
   | "grievances";
+
+interface ReporterAppRow {
+  id: string;
+  user_id: string;
+  full_name: string;
+  email: string;
+  reporter_id_code: string;
+  organization?: string | null;
+  mandal_id: string;
+  phone: string;
+  details?: string | null;
+  status: "pending" | "approved" | "rejected";
+  review_note?: string | null;
+  created_at: string;
+}
 
 interface JobRow {
   id: string;
@@ -124,6 +141,7 @@ export default function AdminCmsPage() {
   const [pushCount, setPushCount] = useState(0);
   const [pushToday, setPushToday] = useState(0);
   const [grievances, setGrievances] = useState<GrievanceRow[]>([]);
+  const [reporterApps, setReporterApps] = useState<ReporterAppRow[]>([]);
   const [authRequired, setAuthRequired] = useState(true);
 
   // Quick Add Forms
@@ -253,6 +271,18 @@ export default function AdminCmsPage() {
     }
   }, []);
 
+  const loadReporterApps = useCallback(async () => {
+    try {
+      const auth = await getAuthHeaders();
+      const r = await fetch("/api/reporter-applications", { headers: auth });
+      if (r.status === 401 || r.status === 403) return;
+      const d = await r.json();
+      if (d?.ok && Array.isArray(d.items)) setReporterApps(d.items as ReporterAppRow[]);
+    } catch {
+      // Ignore transient error
+    }
+  }, []);
+
   const loadHealthSummary = useCallback(async () => {
     try {
       const r = await fetch("/api/health/feeds");
@@ -268,8 +298,47 @@ export default function AdminCmsPage() {
     void loadQueue();
     void loadModules();
     void loadGrievances();
+    void loadReporterApps();
     void loadHealthSummary();
-  }, [loadQueue, loadModules, loadGrievances, loadHealthSummary]);
+  }, [loadQueue, loadModules, loadGrievances, loadReporterApps, loadHealthSummary]);
+
+  const pendingReporterApps = useMemo(
+    () => reporterApps.filter((a) => a.status === "pending").length,
+    [reporterApps],
+  );
+
+  const reviewReporterApp = async (id: string, decision: "approved" | "rejected") => {
+    let reviewNote = "";
+    if (decision === "rejected") {
+      reviewNote = window.prompt("Optional rejection reason shown to applicant:") || "";
+    }
+    setBusy(true);
+    try {
+      const auth = await getAuthHeaders();
+      const r = await fetch("/api/reporter-applications", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", ...auth },
+        body: JSON.stringify({ id, decision, reviewNote }),
+      });
+      const d = await r.json();
+      if (d?.ok) {
+        setReporterApps((prev) =>
+          prev.map((row) =>
+            row.id === id ? { ...row, status: decision, review_note: reviewNote || null } : row,
+          ),
+        );
+        setBannerMsg(
+          decision === "approved"
+            ? "Reporter approved and granted verified reporter role."
+            : "Reporter application declined.",
+        );
+      } else {
+        setBannerMsg(d?.error || "Could not update reporter request.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const pendingDrafts = useMemo(
     () => drafts.filter((d) => !["published", "rejected"].includes(d.status)),
@@ -572,6 +641,13 @@ export default function AdminCmsPage() {
       icon: ShieldAlert,
       badge: pendingDrafts.length || undefined,
       badgeTone: sensitiveCount > 0 ? "red" : "gold",
+    },
+    {
+      key: "reporters",
+      label: "Reporter Requests",
+      icon: BadgeCheck,
+      badge: pendingReporterApps || undefined,
+      badgeTone: "gold",
     },
     { key: "health", label: "Feed Health", icon: Activity },
     { key: "ai", label: "AI Draft Desk", icon: Sparkles },
@@ -1556,6 +1632,102 @@ export default function AdminCmsPage() {
               >
                 <Bell className="w-4 h-4" /> Send Push Broadcast
               </button>
+            </div>
+          )}
+
+          {/* ============ REPORTER VERIFICATION REQUESTS ============ */}
+          {section === "reporters" && (
+            <div className="space-y-4">
+              <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-display font-bold text-base text-[#062356]">
+                    Reporter Verification Requests ({reporterApps.length})
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Review Reporter ID details before granting verified Reporter role.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void loadReporterApps()}
+                  className="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold hover:bg-slate-50"
+                >
+                  Refresh
+                </button>
+              </div>
+
+              {reporterApps.length === 0 ? (
+                <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-xs text-slate-500">
+                  No reporter applications yet.
+                </div>
+              ) : (
+                reporterApps.map((app) => (
+                  <div key={app.id} className="bg-white border border-slate-200 rounded-2xl p-4 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-sm text-[#062356]">{app.full_name}</div>
+                        <div className="text-xs text-slate-500">
+                          {app.email} · {app.phone}
+                        </div>
+                      </div>
+                      <span
+                        className={`text-[10.5px] font-bold uppercase px-2.5 py-0.5 rounded-full ${
+                          app.status === "approved"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : app.status === "rejected"
+                              ? "bg-red-100 text-red-700"
+                              : "bg-amber-100 text-amber-800"
+                        }`}
+                      >
+                        {app.status}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs bg-[#F8F7F3] p-3 rounded-xl">
+                      <div>
+                        <span className="text-slate-500 block text-[10px] font-bold uppercase">Reporter ID</span>
+                        <span className="font-mono font-bold text-[#062356]">{app.reporter_id_code}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block text-[10px] font-bold uppercase">Organization</span>
+                        <span>{app.organization || "—"}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block text-[10px] font-bold uppercase">Mandal</span>
+                        <span>{MARKAPUR_MANDALS.find((m) => m.id === app.mandal_id)?.nameEn || app.mandal_id}</span>
+                      </div>
+                    </div>
+                    {app.details && <p className="text-xs text-slate-600">{app.details}</p>}
+                    {app.review_note && (
+                      <p className="text-xs text-red-700 bg-red-50 rounded-lg px-2.5 py-1.5">
+                        Note: {app.review_note}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                      <span className="text-[11px] text-slate-400">
+                        Submitted {new Date(app.created_at).toLocaleDateString("en-IN")}
+                      </span>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          disabled={busy || app.status === "approved"}
+                          onClick={() => void reviewReporterApp(app.id, "approved")}
+                          className="px-3.5 py-1.5 rounded-lg bg-[#15803D] text-white text-xs font-bold disabled:opacity-40"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy || app.status === "rejected"}
+                          onClick={() => void reviewReporterApp(app.id, "rejected")}
+                          className="px-3.5 py-1.5 rounded-lg border border-red-300 text-red-700 text-xs font-bold hover:bg-red-50 disabled:opacity-40"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
           )}
 

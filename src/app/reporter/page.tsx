@@ -77,6 +77,11 @@ export default function ReporterPortalPage() {
   }, []);
   const [edition, setEdition] = useState("local");
   const [identity, profile] = useState<{ name: string; ref: string; verified: boolean; role: string }>();
+  const [repApp, setRepApp] = useState<{
+    status: "pending" | "approved" | "rejected";
+    reporter_id_code: string;
+    review_note?: string | null;
+  } | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [mandalId, setMandalId] = useState("markapuram");
   const [category, setCategory] = useState("Civic");
@@ -109,6 +114,13 @@ export default function ReporterPortalPage() {
       })
       .catch(() => {})
       .finally(() => setAuthChecked(true));
+    getSessionAuthHeader()
+      .then((headers) => (headers.Authorization ? fetch("/api/reporter-applications?mine=1", { headers }) : null))
+      .then((r) => (r && r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.ok && d.application) setRepApp(d.application);
+      })
+      .catch(() => {});
     getSessionAuthHeader()
       .then((headers) => fetch("/api/articles?status=mine&limit=50", { headers }))
       .then((r) => r.json())
@@ -900,17 +912,42 @@ export default function ReporterPortalPage() {
                 className="h-28 w-auto object-contain"
               />
             </div>
-            <div className="p-5 space-y-2">
+            <div className="p-5 space-y-2.5">
               {identity ? (
                 <>
-                  <h3>{identity.name || identity.role}</h3>
-                  <p>
+                  <h3 className="font-bold text-base text-[#062356]">{identity.name || identity.role}</h3>
+                  <p className="text-xs text-slate-500">
                     {identity.role} · {identity.ref}
                   </p>
-                  <p>{identity.verified ? "Identity verified" : "Identity not verified"}</p>
+                  {repApp?.status === "approved" || identity.verified ? (
+                    <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-bold text-emerald-800">
+                      Verified Reporter ✓{repApp?.reporter_id_code ? ` · ${repApp.reporter_id_code}` : ""}
+                    </div>
+                  ) : repApp?.status === "pending" ? (
+                    <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-semibold text-amber-900">
+                      Reporter ID under verification ({repApp.reporter_id_code}) — our team will review and approve soon.
+                    </div>
+                  ) : repApp?.status === "rejected" ? (
+                    <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-800 space-y-1">
+                      <div className="font-bold">Verification declined</div>
+                      {repApp.review_note && <div>{repApp.review_note}</div>}
+                      <Link href="/login?mode=register&apply=reporter" className="inline-block underline font-bold">
+                        Resubmit details →
+                      </Link>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-xs text-slate-700 space-y-1">
+                      <div className="font-bold text-[#062356]">Citizen Member</div>
+                      <Link href="/login?mode=register&apply=reporter" className="inline-block text-[#06A8E4] font-bold hover:underline">
+                        Apply to become a Verified Reporter →
+                      </Link>
+                    </div>
+                  )}
                 </>
               ) : (
-                <Link href="/login">Sign in with a newsroom account</Link>
+                <Link href="/login?next=/reporter" className="text-sm font-bold text-[#062356] underline">
+                  Sign in or register
+                </Link>
               )}
             </div>
           </div>

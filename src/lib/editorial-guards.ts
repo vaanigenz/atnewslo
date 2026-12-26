@@ -87,6 +87,19 @@ export function filterUnreadStories<T extends { id: string }>(
   return items.filter((item) => !snapshotReadIds.has(item.id) || (activeId !== undefined && item.id === activeId));
 }
 
+/** Validates a Reporter ID / Press Card reference (3–40 safe alphanumeric/dash/slash chars). */
+export function isValidReporterIdCode(raw: string): boolean {
+  return /^[A-Za-z0-9][A-Za-z0-9/_-]{2,39}$/.test(raw.trim());
+}
+
+/**
+ * Security invariant: self-service signup MUST always initialize as "reader".
+ * Elevated roles ("reporter", editors, "admin") can ONLY be granted by an admin approval.
+ */
+export function initialSignupRole(_requestedRole?: string | null): "reader" {
+  return "reader";
+}
+
 export function headlineSimilarity(a: string, b: string): number {
   const tokenize = (s: string) =>
     new Set(
