@@ -103,13 +103,6 @@ export const PUBLIC_FEEDS: FeedDefinition[] = [
     category: "Civic",
   },
   {
-    url: "https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3",
-    sourceName: "PIB India (Official)",
-    sourceType: "official_govt",
-    scope: "national",
-    category: "Civic",
-  },
-  {
     url: "https://www.thehindu.com/sport/feeder/default.rss",
     sourceName: "The Hindu (Sports)",
     sourceType: "partner_rss",

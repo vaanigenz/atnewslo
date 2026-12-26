@@ -18,6 +18,7 @@ interface FeedCheckResult {
   items: number;
   withImage: number;
   latestAt: string | null;
+  note?: string;
   error?: string;
 }
 
@@ -28,24 +29,35 @@ async function probeXmlFeed(
   group: FeedCheckResult["group"],
   url: string,
   isAtom: boolean,
+  fallbackUrl?: string,
 ): Promise<FeedCheckResult> {
   const started = Date.now();
   const c = new AbortController();
   const timer = setTimeout(() => c.abort(), 5000);
+  const headers = {
+    "User-Agent": isAtom
+      ? "ATNewsLo-VideoDesk/1.0 (+https://atnewslo.vercel.app)"
+      : "Mozilla/5.0 (compatible; ATNewsLo-Health/1.0)",
+    Accept: "application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8",
+  };
   try {
-    const res = await fetch(url, {
+    let activeUrl = url;
+    let res = await fetch(activeUrl, {
       ...(isAtom ? { next: { revalidate: 300 } } : { cache: "no-store" }),
-      headers: {
-        "User-Agent": isAtom
-          ? "ATNewsLo-VideoDesk/1.0 (+https://atnewslo.vercel.app)"
-          : "Mozilla/5.0 (compatible; ATNewsLo-Health/1.0)",
-        Accept: "application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8",
-      },
+      headers,
       signal: c.signal,
     });
+    if (!res.ok && fallbackUrl) {
+      activeUrl = fallbackUrl;
+      res = await fetch(activeUrl, {
+        ...(isAtom ? { next: { revalidate: 300 } } : { cache: "no-store" }),
+        headers,
+        signal: c.signal,
+      });
+    }
     const latencyMs = Date.now() - started;
     if (!res.ok) {
-      return { name, group, url, status: "error", httpStatus: res.status, latencyMs, items: 0, withImage: 0, latestAt: null, error: `HTTP ${res.status}` };
+      return { name, group, url: activeUrl, status: "error", httpStatus: res.status, latencyMs, items: 0, withImage: 0, latestAt: null, error: `HTTP ${res.status}` };
     }
     const xml = await res.text();
     const blocks = isAtom
@@ -66,7 +78,18 @@ async function probeXmlFeed(
     const isStale = Boolean(latestAt && Date.now() - parsedTs > STALE_MS);
 
     const status: HealthStatus = blocks.length === 0 ? "empty" : isStale ? "stale" : "ok";
-    return { name, group, url, status, httpStatus: res.status, latencyMs, items: blocks.length, withImage, latestAt };
+    return {
+      name,
+      group,
+      url: activeUrl,
+      status,
+      httpStatus: res.status,
+      latencyMs,
+      items: blocks.length,
+      withImage,
+      latestAt,
+      ...(activeUrl !== url ? { note: "channel_feed_fallback" } : {}),
+    };
   } catch (err) {
     return {
       name,
@@ -115,6 +138,7 @@ export async function GET() {
           "shorts",
           `https://www.youtube.com/feeds/videos.xml?playlist_id=${encodeURIComponent(toYouTubeShortsPlaylistId(ch.channelId))}`,
           true,
+          `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(ch.channelId)}`,
         ),
       ),
     ),
