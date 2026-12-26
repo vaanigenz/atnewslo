@@ -169,6 +169,12 @@ export function NewsApp() {
       navigate(reqPage);
     } else {
       navigate("home"); // Default cold launch opens Home
+      try {
+        window.history.replaceState({ rnPage: "home", rnDepth: 0 }, "");
+        window.history.pushState({ rnPage: "home", rnDepth: 0, rnGuard: 1 }, "");
+      } catch {
+        // Ignore history restrictions
+      }
     }
     start(true);
     const timer = window.setTimeout(() => setSplashDone(true), 420);
@@ -208,21 +214,52 @@ export function NewsApp() {
     }
   }, [lang, mandal, ready]);
 
-  // Android Back / Browser popstate closes top overlay first, then returns to prior view
+  // Real navigation stack so Android/mobile Back steps screen-by-screen back to Home instead of exiting
+  const navStackRef = useRef<Page[]>(["home"]);
+  const lastBackExitRef = useRef<number>(0);
+
+  // Android Back / Browser popstate closes top overlay first, then pops navigation stack back to Home
   useEffect(() => {
     const onPop = () => {
       if (panel) {
         show(null);
-      } else if (controls) {
-        setControls(false);
-      } else if (page !== "home") {
-        const target = prevPage.current === page ? "home" : prevPage.current;
-        navigate(target);
+        return;
+      }
+      if (navStackRef.current.length > 1) {
+        navStackRef.current.pop();
+        const prev = navStackRef.current[navStackRef.current.length - 1] || "home";
+        prevPage.current = navStackRef.current[navStackRef.current.length - 2] || "home";
+        navigate(prev);
+        if (prev === "all" || prev === "local" || prev === "ap" || prev === "ts" || prev === "india") {
+          setControls(true);
+        }
+        return;
+      }
+      if (page !== "home") {
+        navStackRef.current = ["home"];
+        navigate("home");
+        try {
+          window.history.pushState({ rnPage: "home", rnDepth: 0 }, "");
+        } catch {
+          // Ignore history restrictions
+        }
+        return;
+      }
+      // On Home: guard accidental single Back exit with 2s double-back toast
+      const now = Date.now();
+      if (now - lastBackExitRef.current > 2000) {
+        lastBackExitRef.current = now;
+        try {
+          window.history.pushState({ rnPage: "home", rnDepth: 0 }, "");
+        } catch {
+          // Ignore history restrictions
+        }
+        notify(t("Press Back again to exit", "యాప్ నుండి బయటకు వెళ్లడానికి మళ్ళీ వెనక్కి నొక్కండి"));
       }
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, [panel, controls, page, show]);
+  }, [panel, page, show]);
 
   // Feed keys
   const keyFor = useCallback(
@@ -246,8 +283,14 @@ export function NewsApp() {
   function go(next: Page, opts?: GoOpts) {
     if (next !== page) {
       prevPage.current = page;
+      if (next === "home") {
+        navStackRef.current = ["home"];
+      } else if (navStackRef.current[navStackRef.current.length - 1] !== next) {
+        navStackRef.current.push(next);
+        if (navStackRef.current.length > 20) navStackRef.current.shift();
+      }
       try {
-        window.history.pushState({ rnPage: next }, "");
+        window.history.pushState({ rnPage: next, rnDepth: navStackRef.current.length - 1 }, "");
       } catch {
         // Ignore history restrictions
       }
@@ -843,11 +886,15 @@ export function NewsApp() {
           <div key="view-desk" className="rn-home-wrap rn-view-stage">
             <header className="rn-black-mast">
               <button type="button" className="rn-mast-icon" onClick={() => show("account")} aria-label={t("Menu", "మెనూ")}>
-                <UserRound size={22} />
+                <span className="rn-mast-badge is-profile">
+                  <UserRound size={20} strokeWidth={2.5} />
+                </span>
               </button>
-              <strong style={{ fontSize: 15, fontWeight: 700 }}>{place} · {t("Local", "స్థానికం")}</strong>
+              <strong className="rn-mast-title">{place} · {t("Local", "స్థానికం")}</strong>
               <button type="button" className="rn-mast-plus" onClick={() => go("home")} aria-label={t("Home", "హోమ్")}>
-                <Home size={21} />
+                <span className="rn-mast-badge is-post">
+                  <Home size={20} strokeWidth={2.4} />
+                </span>
               </button>
             </header>
             <LocalDesk
@@ -868,12 +915,19 @@ export function NewsApp() {
         {page === "settings" && (
           <div key="view-settings" className="rn-home-wrap rn-view-stage">
             <header className="rn-black-mast">
-              <button type="button" className="rn-mast-icon" onClick={() => go("home")} aria-label={t("Back", "వెనక్కి")}>
-                <ArrowLeft size={22} />
+              <button type="button" className="rn-mast-icon" onClick={() => {
+                if (navStackRef.current.length > 1) window.history.back();
+                else go("home");
+              }} aria-label={t("Back", "వెనక్కి")}>
+                <span className="rn-mast-badge is-profile">
+                  <ArrowLeft size={20} strokeWidth={2.6} />
+                </span>
               </button>
-              <strong style={{ fontSize: 15, fontWeight: 700 }}>{t("Settings", "సెట్టింగ్‌లు")}</strong>
+              <strong className="rn-mast-title">{t("Settings", "సెట్టింగ్‌లు")}</strong>
               <button type="button" className="rn-mast-plus" onClick={() => go("all")} aria-label={t("News", "న్యూస్")}>
-                <Newspaper size={20} />
+                <span className="rn-mast-badge is-post">
+                  <Newspaper size={20} strokeWidth={2.3} />
+                </span>
               </button>
             </header>
             <section className="rn-home-scroll no-scrollbar" style={{ padding: 14 }}>

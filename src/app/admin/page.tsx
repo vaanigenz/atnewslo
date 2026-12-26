@@ -10,8 +10,12 @@ import {
   Briefcase,
   CheckCircle2,
   ExternalLink,
+  Eye,
+  EyeOff,
   FileWarning,
+  KeyRound,
   LayoutDashboard,
+  Lock,
   Megaphone,
   Radio,
   RefreshCw,
@@ -143,6 +147,68 @@ export default function AdminCmsPage() {
   const [grievances, setGrievances] = useState<GrievanceRow[]>([]);
   const [reporterApps, setReporterApps] = useState<ReporterAppRow[]>([]);
   const [authRequired, setAuthRequired] = useState(true);
+  const [adminKeyInput, setAdminKeyInput] = useState("");
+  const [showAdminKey, setShowAdminKey] = useState(false);
+  const [keyBusy, setKeyBusy] = useState(false);
+  const [keyError, setKeyError] = useState<string | null>(null);
+  const [keyUnlocked, setKeyUnlocked] = useState(false);
+
+  const unlockWithSecretKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setKeyError(null);
+    const trimmed = adminKeyInput.trim();
+    if (!trimmed) {
+      setKeyError("Enter the admin secret key.");
+      return;
+    }
+    setKeyBusy(true);
+    try {
+      const r = await fetch("/api/admin-key", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: trimmed }),
+      });
+      const d = await r.json();
+      if (!r.ok || !d?.ok) {
+        setKeyError(d?.error || "Invalid admin secret key.");
+        return;
+      }
+      setAdminKeyInput("");
+      setKeyUnlocked(true);
+      setAuthRequired(false);
+      setBannerMsg("CMS unlocked with Admin Secret Key.");
+      void loadQueue(0);
+      void loadGrievances();
+      void loadReporterApps();
+      void loadModules();
+    } catch {
+      setKeyError("Network error. Try again.");
+    } finally {
+      setKeyBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    fetch("/api/admin-key")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.unlocked) setKeyUnlocked(true);
+      })
+      .catch(() => {});
+  }, []);
+
+  const lockAdminSession = async () => {
+    try {
+      await fetch("/api/admin-key", { method: "DELETE" });
+    } catch {
+      // Ignore network errors
+    }
+    setKeyUnlocked(false);
+    setAuthRequired(true);
+    setDrafts([]);
+    setGrievances([]);
+    setReporterApps([]);
+  };
 
   // Quick Add Forms
   const [jobForm, setJobForm] = useState({
@@ -758,15 +824,27 @@ export default function AdminCmsPage() {
 
           <div className="flex items-center gap-2">
             {!authRequired && (
-              <button
-                type="button"
-                onClick={runLiveIngest}
-                disabled={busy}
-                className="px-3 py-1.5 rounded-xl bg-[#FFD000] text-[#062356] text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-60"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${busy ? "animate-spin" : ""}`} />
-                <span className="hidden sm:inline">Run Ingest</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={runLiveIngest}
+                  disabled={busy}
+                  className="px-3 py-1.5 rounded-xl bg-[#FFD000] text-[#062356] text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${busy ? "animate-spin" : ""}`} />
+                  <span className="hidden sm:inline">Run Ingest</span>
+                </button>
+                {keyUnlocked && (
+                  <button
+                    type="button"
+                    onClick={lockAdminSession}
+                    className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 hover:bg-slate-50"
+                  >
+                    <Lock className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Lock</span>
+                  </button>
+                )}
+              </>
             )}
             <Link
               href="/"
@@ -820,12 +898,55 @@ export default function AdminCmsPage() {
               <p className="text-xs text-slate-600 leading-relaxed">
                 Protected CMS actions (moderation queue, live ingest, push broadcasts, local modules, and grievances) are hidden from guests and enforced server-side.
               </p>
-              <div className="flex flex-wrap justify-center gap-2 pt-2">
+
+              <form onSubmit={unlockWithSecretKey} className="text-left space-y-2.5 pt-2 border-t border-slate-100">
+                <label htmlFor="admin-secret-key" className="block text-[11px] font-bold text-[#062356]">
+                  Admin Secret Key
+                </label>
+                <div className="relative">
+                  <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="admin-secret-key"
+                    type={showAdminKey ? "text" : "password"}
+                    value={adminKeyInput}
+                    onChange={(e) => setAdminKeyInput(e.target.value)}
+                    autoComplete="off"
+                    placeholder="Enter server ADMIN_ACCESS_KEY"
+                    className="w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-300 bg-[#F8F7F3] text-sm focus:bg-white focus:border-[#062356] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowAdminKey((s) => !s)}
+                    aria-label={showAdminKey ? "Hide secret key" : "Show secret key"}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-[#062356]"
+                  >
+                    {showAdminKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                {keyError && (
+                  <p className="text-[11px] font-semibold text-red-600">{keyError}</p>
+                )}
+                <button
+                  type="submit"
+                  disabled={keyBusy}
+                  className="w-full py-2.5 rounded-xl bg-[#062356] text-[#FFD000] text-xs font-extrabold disabled:opacity-60"
+                >
+                  {keyBusy ? "Verifying..." : "Unlock Admin CMS"}
+                </button>
+              </form>
+
+              <div className="flex items-center gap-3 text-[11px] text-slate-400">
+                <span className="flex-1 h-px bg-slate-200" />
+                <span>or</span>
+                <span className="flex-1 h-px bg-slate-200" />
+              </div>
+
+              <div className="flex flex-wrap justify-center gap-2">
                 <Link
                   href="/login?next=/admin"
-                  className="px-5 py-2.5 rounded-xl bg-[#062356] text-[#FFD000] text-xs font-extrabold"
+                  className="px-5 py-2.5 rounded-xl bg-[#06A8E4] text-white text-xs font-extrabold"
                 >
-                  Sign in to CMS →
+                  Sign in with Account →
                 </Link>
                 <Link
                   href="/"

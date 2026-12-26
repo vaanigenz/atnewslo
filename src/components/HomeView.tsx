@@ -1,6 +1,6 @@
 "use client";
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowRight, Briefcase, CalendarDays, ChevronRight, Compass, Landmark, Map as MapIcon, Play, Plus, RefreshCw, UserRound } from "lucide-react";
+import { ArrowRight, Briefcase, CalendarDays, ChevronRight, Compass, Landmark, Map as MapIcon, Plus, RefreshCw, UserRound } from "lucide-react";
 import { LiveStateNews } from "./LiveStateNews";
 import { title, time } from "./reader-data";
 import type { Article, Lang } from "@/lib/types";
@@ -26,8 +26,8 @@ export function HomeView({
   lite,
   place,
   covers,
-  reels,
-  fallbackPhotos,
+  reels: _reels,
+  fallbackPhotos: _fallbackPhotos,
   latestItems,
   updatedAt = 0,
   apImg,
@@ -36,7 +36,7 @@ export function HomeView({
   onOpenAccount,
   onOpenPost,
   onOpenStory,
-  onOpenReel,
+  onOpenReel: _onOpenReel,
   onOpenEdition,
   onOpenArchive,
   onOpenCricket,
@@ -354,68 +354,6 @@ export function HomeView({
               }}
             />
           ))}
-        </div>
-
-        {/* Centered NEWS REELS section header between thin horizontal rules */}
-        <div className="rn-section-rule">
-          <span>{t("NEWS REELS", "న్యూస్ రీల్స్")}</span>
-        </div>
-
-        {/* Second independent horizontal rail: 160×236px full-color portrait reels */}
-        <div
-          ref={reelsRef}
-          className="rn-reels-rail no-scrollbar"
-          data-hscroll
-          onScroll={(e) => {
-            savedScroll.reels = e.currentTarget.scrollLeft;
-          }}
-        >
-          {reels.length > 0
-            ? reels.map((vid, idx) => (
-                <button key={vid.id} type="button" className="rn-reel-card" onClick={() => onOpenReel(idx)}>
-                  {!lite && vid.thumbnail && (
-                    <img
-                      src={vid.thumbnail}
-                      alt=""
-                      loading="lazy"
-                      onError={(e) => (e.currentTarget.hidden = true)}
-                    />
-                  )}
-                  <div className="rn-reel-scrim" />
-                  <span className="rn-reel-brand">
-                    <span style={{ color: "#FF3939" }}>AT</span>
-                    <span style={{ color: "#FFD000" }}>@</span>
-                  </span>
-                  <span className="rn-reel-play" aria-hidden>
-                    <Play size={14} fill="currentColor" />
-                  </span>
-                  <span className="rn-reel-caption">
-                    <small>{te ? vid.channelTe : vid.channel}</small>
-                    <strong>{vid.title}</strong>
-                  </span>
-                </button>
-              ))
-            : fallbackPhotos.slice(0, 6).map((item) => (
-                <button key={item.id} type="button" className="rn-reel-card" onClick={() => onOpenStory(item)}>
-                  {!lite && item.imageUrl && (
-                    <img
-                      src={item.imageUrl}
-                      alt=""
-                      loading="lazy"
-                      onError={(e) => (e.currentTarget.hidden = true)}
-                    />
-                  )}
-                  <div className="rn-reel-scrim" />
-                  <span className="rn-reel-brand">
-                    <span style={{ color: "#FF3939" }}>AT</span>
-                    <span style={{ color: "#FFD000" }}>@</span>
-                  </span>
-                  <span className="rn-reel-caption">
-                    <small>{time(item, lang)}</small>
-                    <strong>{title(item, lang)}</strong>
-                  </span>
-                </button>
-              ))}
         </div>
 
         {/* Below-the-fold: State & National Editions (kept out of first 6 covers per video!) */}

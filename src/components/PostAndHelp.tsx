@@ -62,15 +62,15 @@ export function PostAndHelp({
   return (
     <section className="rn-post-page no-scrollbar">
       <div className="rn-post-header">
-        <div className="rn-post-avatar">
-          <UserRound size={20} />
+        <div className="rn-post-avatar rn-mast-badge is-profile">
+          <UserRound size={20} strokeWidth={2.5} />
         </div>
         <div className="rn-post-user">
           <strong>{t("Welcome", "స్వాగతం")}</strong>
           <small>{signedIn ? t("Verified Account", "సైన్-ఇన్ ఖాతా") : t("Guest User", "అతిథి పాఠకులు")}</small>
         </div>
-        <button type="button" className="rn-post-home-btn" onClick={onHome} aria-label={t("Home", "హోమ్")}>
-          <Home size={20} />
+        <button type="button" className="rn-post-home-btn rn-mast-badge is-post" onClick={onHome} aria-label={t("Home", "హోమ్")}>
+          <Home size={20} strokeWidth={2.4} />
         </button>
       </div>
 

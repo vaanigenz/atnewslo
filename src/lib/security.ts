@@ -1,6 +1,58 @@
+import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "./supabase";
 import { isAuthorizedEditorRole } from "./editorial-guards";
+
+export const ADMIN_KEY_COOKIE = "at_admin_key";
+const ADMIN_KEY_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+
+function safeEqual(a: string, b: string): boolean {
+  const ab = Buffer.from(a);
+  const bb = Buffer.from(b);
+  if (ab.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ab, bb);
+}
+
+export function isValidAdminSecretKey(candidate?: string | null): boolean {
+  const configured = process.env.ADMIN_ACCESS_KEY?.trim();
+  if (!configured || configured.length < 8 || !candidate) return false;
+  return safeEqual(candidate.trim(), configured);
+}
+
+export function signAdminKeyCookie(expiresAt: number): string | null {
+  const configured = process.env.ADMIN_ACCESS_KEY?.trim();
+  if (!configured || configured.length < 8) return null;
+  const payload = String(expiresAt);
+  const sig = crypto.createHmac("sha256", configured).update(`atnewslo-admin:${payload}`).digest("base64url");
+  return `${payload}.${sig}`;
+}
+
+export function hasValidAdminKeyAccess(req: NextRequest): boolean {
+  const configured = process.env.ADMIN_ACCESS_KEY?.trim();
+  if (!configured || configured.length < 8) return false;
+  const headerKey = req.headers.get("x-admin-key");
+  if (headerKey && isValidAdminSecretKey(headerKey)) return true;
+
+  const cookieVal = req.cookies.get(ADMIN_KEY_COOKIE)?.value || "";
+  const dot = cookieVal.indexOf(".");
+  if (dot <= 0) return false;
+  const payload = cookieVal.slice(0, dot);
+  const sig = cookieVal.slice(dot + 1);
+  const exp = Number(payload);
+  if (!Number.isFinite(exp) || exp <= Date.now()) return false;
+  const expected = crypto.createHmac("sha256", configured).update(`atnewslo-admin:${payload}`).digest("base64url");
+  return safeEqual(sig, expected);
+}
+
+export function adminKeyCookieOptions(expiresAt = Date.now() + ADMIN_KEY_TTL_MS) {
+  return {
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    expires: new Date(expiresAt),
+  };
+}
 
 interface Bucket {
   count: number;
@@ -101,6 +153,8 @@ export async function getAuthenticatedUser(req: NextRequest): Promise<AuthContex
 
 // Automation credentials are checked only by the two scheduled routes.
 async function authorize(req: NextRequest, reporter: boolean) {
+  // Server-verified Admin Secret Key (ADMIN_ACCESS_KEY env var, HttpOnly HMAC cookie or header)
+  if (hasValidAdminKeyAccess(req)) return null;
   const user = await getAuthenticatedUser(req);
   if (!user) return NextResponse.json({ ok: false, error: "Please sign in." }, { status: 401 });
   if (isAuthorizedEditorRole(user.role) || (reporter && user.role === "reporter")) return null;

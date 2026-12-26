@@ -60,6 +60,41 @@ if (existsSync(main)) {
   const build = readFileSync(gradle, "utf8");
   if (!/versionCode \d+/.test(build)) throw Error("Missing Android versionCode");
   writeFileSync(gradle, build.replace(/versionCode \d+/, "versionCode " + version));
+
+  // 6. Wire Android hardware/gesture Back to WebView history so screens pop back cleanly before exiting
+  const mainAct = path.join(main, "java/in/atnewslo/app/MainActivity.java");
+  if (existsSync(path.dirname(mainAct))) {
+    writeFileSync(
+      mainAct,
+      `package in.atnewslo.app;
+
+import android.os.Bundle;
+import android.webkit.WebView;
+import androidx.activity.OnBackPressedCallback;
+import com.getcapacitor.BridgeActivity;
+
+public class MainActivity extends BridgeActivity {
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+                if (webView != null && webView.canGoBack()) {
+                    webView.goBack();
+                } else {
+                    setEnabled(false);
+                    getOnBackPressedDispatcher().onBackPressed();
+                    setEnabled(true);
+                }
+            }
+        });
+    }
+}
+`,
+    );
+  }
 }
 
 // 6. If iOS project exists (on macOS CI), install exact 1024x1024 App Store icon too

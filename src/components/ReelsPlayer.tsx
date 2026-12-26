@@ -6,11 +6,13 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  Hand,
   LayoutGrid,
   Pause,
   Play,
   RefreshCw,
   Share2,
+  SlidersHorizontal,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -58,8 +60,19 @@ export function ReelsPlayer({
   const [docHidden, setDocHidden] = useState(false);
   const [copied, setCopied] = useState(false);
   const [loadedIds, setLoadedIds] = useState<Record<string, boolean>>({});
+  const [ytInteractiveId, setYtInteractiveId] = useState<string | null>(null);
+  const ytPausedRef = useRef(false);
+  const [tapBadge, setTapBadge] = useState<"" | "play" | "pause">("");
   const activeVideoRef = useRef<HTMLVideoElement | null>(null);
+  const activeFrameRef = useRef<HTMLIFrameElement | null>(null);
   const loadTimersRef = useRef<number[]>([]);
+  const badgeTimerRef = useRef<number | null>(null);
+
+  const flashBadge = (kind: "play" | "pause") => {
+    setTapBadge(kind);
+    if (badgeTimerRef.current) window.clearTimeout(badgeTimerRef.current);
+    badgeTimerRef.current = window.setTimeout(() => setTapBadge(""), 650);
+  };
 
   const markMediaReady = (id: string, delayMs = 200) => {
     const tId = window.setTimeout(() => {
@@ -72,6 +85,7 @@ export function ReelsPlayer({
     return () => {
       for (const tId of loadTimersRef.current) window.clearTimeout(tId);
       loadTimersRef.current = [];
+      if (badgeTimerRef.current) window.clearTimeout(badgeTimerRef.current);
     };
   }, []);
 
@@ -82,6 +96,8 @@ export function ReelsPlayer({
 
   useEffect(() => {
     setPaused(false);
+    ytPausedRef.current = false;
+    setYtInteractiveId(null);
   }, [idx]);
 
   useEffect(() => {
@@ -146,7 +162,30 @@ export function ReelsPlayer({
         onRefresh={() => onRetry?.()}
         pullLabel={t("Pull to refresh Shorts", "షార్ట్స్ రిఫ్రెష్ చేయండి")}
         onBackgroundTap={() => {
-          if (vid.playType === "direct_mp4") setPaused((p) => !p);
+          if (vid.playType === "direct_mp4") {
+            setPaused((p) => {
+              flashBadge(p ? "play" : "pause");
+              return !p;
+            });
+          } else {
+            const next = !ytPausedRef.current;
+            ytPausedRef.current = next;
+            try {
+              activeFrameRef.current?.contentWindow?.postMessage(
+                JSON.stringify({ event: "command", func: next ? "pauseVideo" : "playVideo", args: [] }),
+                "*",
+              );
+              if (!next) {
+                activeFrameRef.current?.contentWindow?.postMessage(
+                  JSON.stringify({ event: "command", func: "unMute", args: [] }),
+                  "*",
+                );
+              }
+            } catch {
+              // Ignore cross-origin errors
+            }
+            flashBadge(next ? "pause" : "play");
+          }
         }}
         className="rn-reel-deck"
         renderCard={(item, i) => {
@@ -192,6 +231,7 @@ export function ReelsPlayer({
               ) : isCurrent && !docHidden ? (
                 <iframe
                   key={item.id}
+                  ref={activeFrameRef}
                   src={ytSrc}
                   title={item.title}
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
@@ -220,17 +260,19 @@ export function ReelsPlayer({
                 </div>
               )}
 
-              {/* Full-screen swipe layer for direct MP4 clips; subtle edge swipe zones for YouTube iframes */}
-              {isMp4 ? (
+              {/* Full-screen transparent swipe layer across ENTIRE reel (center + edges!) */}
+              {(isMp4 || ytInteractiveId !== item.id) && (
                 <div className="rn-reel-gesture-layer" aria-hidden />
-              ) : (
-                <>
-                  <div className="rn-reel-edge-swipe left" aria-hidden />
-                  <div className="rn-reel-edge-swipe right" aria-hidden />
-                </>
               )}
 
-              {isMp4 && (
+              {/* Transient center Play/Pause badge after tap */}
+              {isCurrent && tapBadge && (
+                <div className="rn-reel-paused-badge" aria-hidden>
+                  {tapBadge === "pause" ? <Pause size={26} fill="currentColor" /> : <Play size={26} fill="currentColor" />}
+                </div>
+              )}
+
+              {isMp4 ? (
                 <button
                   type="button"
                   className="rn-reel-mute-pill"
@@ -238,6 +280,19 @@ export function ReelsPlayer({
                   aria-label={muted ? t("Unmute", "సౌండ్ ఆన్") : t("Mute", "మ్యూట్")}
                 >
                   {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className={"rn-reel-mute-pill" + (ytInteractiveId === item.id ? " is-active" : "")}
+                  onClick={() => setYtInteractiveId((curr) => (curr === item.id ? null : item.id))}
+                  aria-label={
+                    ytInteractiveId === item.id
+                      ? t("Enable full-screen swipe", "స్వైప్ మోడ్ ఆన్")
+                      : t("Player controls", "ప్లేయర్ కంట్రోల్స్")
+                  }
+                >
+                  {ytInteractiveId === item.id ? <Hand size={17} /> : <SlidersHorizontal size={17} />}
                 </button>
               )}
 

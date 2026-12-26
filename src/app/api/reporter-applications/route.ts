@@ -166,9 +166,6 @@ export async function PATCH(req: NextRequest) {
   if (denied) return denied;
 
   const reviewer = await getAuthenticatedUser(req);
-  if (!reviewer) {
-    return NextResponse.json({ ok: false, error: "Please sign in." }, { status: 401 });
-  }
 
   const admin = getSupabaseAdmin();
   if (!admin) {
@@ -193,7 +190,7 @@ export async function PATCH(req: NextRequest) {
       .update({
         status: body.decision,
         review_note: body.reviewNote || null,
-        reviewed_by: reviewer.userId,
+        reviewed_by: reviewer?.userId || null,
         reviewed_at: now,
         updated_at: now,
       })
