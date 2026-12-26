@@ -76,6 +76,8 @@ export function HomeView({
     Array<{ id: string; name: string; summary: string; status: string; matchType: string; isLive: boolean }>
   >([]);
   const [cricketUpdatedAt, setCricketUpdatedAt] = useState<string>("");
+  const lastCricketUpdatedRef = useRef<number>(0);
+  const [, setClockTick] = useState(0);
 
   // Home Pull-to-Refresh (smooth finger-following resistance + 720ms visible spin)
   const pullStartY = useRef<number | null>(null);
@@ -112,31 +114,50 @@ export function HomeView({
 
   // Fetch live cricket scores (adaptive polling: 2 min while a match is LIVE, 5 min idle)
   const hasLiveCricket = liveCricket.length > 0;
+  const hasLiveRef = useRef(false);
+  hasLiveRef.current = hasLiveCricket;
+  const lastCricketFetchRef = useRef(0);
   useEffect(() => {
     const c = new AbortController();
     const load = () => {
       if (document.hidden) return;
-      fetch("/api/cricket", { signal: c.signal })
+      lastCricketFetchRef.current = Date.now();
+      fetch("/api/cricket", { cache: "no-store", signal: c.signal })
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
           if (c.signal.aborted || !d) return;
           const active = Array.isArray(d.matches)
             ? d.matches.filter((m: { isLive?: boolean }) => m.isLive === true)
             : [];
+          if (typeof d.updatedAt === "string") {
+            const ts = Date.parse(d.updatedAt);
+            if (Number.isFinite(ts) && ts < lastCricketUpdatedRef.current) return;
+            if (Number.isFinite(ts)) lastCricketUpdatedRef.current = ts;
+            setCricketUpdatedAt(d.updatedAt);
+          }
           setLiveCricket(d.live && active.length > 0 ? active : []);
-          if (typeof d.updatedAt === "string") setCricketUpdatedAt(d.updatedAt);
         })
         .catch(() => {});
     };
     load();
     document.addEventListener("visibilitychange", load);
-    const timer = setInterval(load, hasLiveCricket ? 120_000 : 300_000);
+    const timer = setInterval(() => {
+      const waitMs = hasLiveRef.current ? 120_000 : 300_000;
+      if (Date.now() - lastCricketFetchRef.current >= waitMs) load();
+    }, 30_000);
     return () => {
       document.removeEventListener("visibilitychange", load);
       clearInterval(timer);
       c.abort();
     };
-  }, [updatedAt, hasLiveCricket]);
+  }, [updatedAt]);
+
+  // Keep "(Xm ago)" label accurate while a match is live
+  useEffect(() => {
+    if (!hasLiveCricket) return;
+    const tId = setInterval(() => setClockTick((n) => n + 1), 30_000);
+    return () => clearInterval(tId);
+  }, [hasLiveCricket]);
 
   const cricketAgeLabel = (() => {
     if (!cricketUpdatedAt) return "";

@@ -68,6 +68,27 @@ export function isLiveCricketMatch(m: CricketCandidate): boolean {
   return hasScore || /live|in progress|innings break|opt to|chose to|need \d+|trail|lead/i.test(status);
 }
 
+/**
+ * Computes a monotonic progress value for a live cricket match so out-of-order/stale
+ * upstream API shards (e.g., reverting from 2nd innings back to "Innings Break") never
+ * overwrite a newer score.
+ */
+export function cricketMatchProgressScore(m: CricketCandidate): number {
+  const innings = Array.isArray(m.score) ? m.score : [];
+  let totalBalls = 0;
+  let totalRuns = 0;
+  let totalWickets = 0;
+  for (const s of innings) {
+    const ov = typeof s.o === "number" && Number.isFinite(s.o) ? Math.max(0, s.o) : 0;
+    const whole = Math.floor(ov);
+    const balls = Math.min(5, Math.round((ov - whole) * 10));
+    totalBalls += whole * 6 + balls;
+    if (typeof s.r === "number" && Number.isFinite(s.r)) totalRuns += Math.max(0, s.r);
+    if (typeof s.w === "number" && Number.isFinite(s.w)) totalWickets += Math.max(0, s.w);
+  }
+  return innings.length * 1_000_000 + totalBalls * 1_000 + totalWickets * 10 + totalRuns;
+}
+
 /** Counts unread stories across both internal DB stories and live RSS items. */
 export function countUnreadStories(items: Array<{ id: string }>, readIds: string[]): number {
   const seen = new Set(readIds);

@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const { findMandalsByPincode, isValidIndianPincode, MARKAPUR_MANDALS, MANDAL_PINCODES } = require("../../../.test-dist/markapur-data.js");
-const { normalizeIndianPhone, isLiveCricketMatch, countUnreadStories, filterUnreadStories, isValidReporterIdCode, initialSignupRole } = require("../../../.test-dist/editorial-guards.js");
+const { normalizeIndianPhone, isLiveCricketMatch, cricketMatchProgressScore, countUnreadStories, filterUnreadStories, isValidReporterIdCode, initialSignupRole } = require("../../../.test-dist/editorial-guards.js");
 const { classifyTeluguState } = require("../../../.test-dist/telugu-news.js");
 const { newsTopics } = require("../../../.test-dist/telugu.js");
 const { attachPublisherPhotos, hasMismatchedPublisherUrl } = require("../../../.test-dist/rss-parser.js");
@@ -127,6 +127,35 @@ test("Item 1: isLiveCricketMatch allows only actively live matches with score or
     }),
     false,
   );
+});
+
+test("Cricket anti-regression: further-progressed 2nd-innings score beats stale Innings Break shard", () => {
+  const staleBreak = {
+    matchStarted: true,
+    matchEnded: false,
+    status: "Innings Break",
+    score: [{ r: 70, w: 8, o: 9 }],
+  };
+  const fresherChase = {
+    matchStarted: true,
+    matchEnded: false,
+    status: "Maharashtra Super Strikers need 58 runs in 49 balls",
+    score: [
+      { r: 70, w: 8, o: 9 },
+      { r: 13, w: 1, o: 0.5 },
+    ],
+  };
+  const laterInnings = {
+    matchStarted: true,
+    matchEnded: false,
+    status: "Maharashtra Super Strikers need 40 runs in 30 balls",
+    score: [
+      { r: 70, w: 8, o: 9 },
+      { r: 31, w: 2, o: 4.0 },
+    ],
+  };
+  assert.ok(cricketMatchProgressScore(fresherChase) > cricketMatchProgressScore(staleBreak));
+  assert.ok(cricketMatchProgressScore(laterInnings) > cricketMatchProgressScore(fresherChase));
 });
 
 test("Items 4 & 5: unread count and filtering accurately exclude read DB and live RSS press: stories", () => {

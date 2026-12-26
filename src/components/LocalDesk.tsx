@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
   BriefcaseBusiness,
@@ -143,11 +143,15 @@ export function LocalDesk({
       c.abort();
     };
   }, [refresh]);
+  const hasLiveCricketRef = useRef(false);
+  hasLiveCricketRef.current = matches.some((m) => m.isLive);
+  const lastLiveFetchRef = useRef(0);
   useEffect(() => {
     if (tab !== 2) return;
     const c = new AbortController();
     const load = () => {
       if (document.hidden) return;
+      lastLiveFetchRef.current = Date.now();
       setLiveLoading(true);
       Promise.allSettled([
         request("/api/cricket", undefined, c.signal).then((d) => {
@@ -167,7 +171,10 @@ export function LocalDesk({
     };
     load();
     document.addEventListener("visibilitychange", load);
-    const timer = setInterval(load, 300000);
+    const timer = setInterval(() => {
+      const waitMs = hasLiveCricketRef.current ? 120_000 : 300_000;
+      if (Date.now() - lastLiveFetchRef.current >= waitMs) load();
+    }, 30_000);
     return () => {
       document.removeEventListener("visibilitychange", load);
       clearInterval(timer);
