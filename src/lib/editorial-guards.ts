@@ -193,6 +193,49 @@ export function parseCricinfoLiveRss(xml: string): ParsedLiveCricketItem[] {
   return items.sort((a, b) => cricketPriorityScore(b.name, b.isLive) - cricketPriorityScore(a.name, a.isLive));
 }
 
+const CRICKET_TE_MAP: Array<[RegExp, string]> = [
+  [/\bIndia Women\b/gi, "భారత మహిళలు"],
+  [/\bSouth Africa Women\b/gi, "దక్షిణాఫ్రికా మహిళలు"],
+  [/\bAustralia Women\b/gi, "ఆస్ట్రేలియా మహిళలు"],
+  [/\bEngland Women\b/gi, "ఇంగ్లండ్ మహిళలు"],
+  [/\bNew Zealand Women\b/gi, "న్యూజిలాండ్ మహిళలు"],
+  [/\bWest Indies Women\b/gi, "వెస్టిండీస్ మహిళలు"],
+  [/\bSri Lanka Women\b/gi, "శ్రీలంక మహిళలు"],
+  [/\bPakistan Women\b/gi, "పాకిస్థాన్ మహిళలు"],
+  [/\bBangladesh Women\b/gi, "బంగ్లాదేశ్ మహిళలు"],
+  [/\bSouth Africa\b/gi, "దక్షిణాఫ్రికా"],
+  [/\bNew Zealand\b/gi, "న్యూజిలాండ్"],
+  [/\bWest Indies\b/gi, "వెస్టిండీస్"],
+  [/\bSri Lanka\b/gi, "శ్రీలంక"],
+  [/\bIndia\b/gi, "భారత్"],
+  [/\bAustralia\b/gi, "ఆస్ట్రేలియా"],
+  [/\bEngland\b/gi, "ఇంగ్లండ్"],
+  [/\bPakistan\b/gi, "పాకిస్థాన్"],
+  [/\bBangladesh\b/gi, "బంగ్లాదేశ్"],
+  [/\bAfghanistan\b/gi, "ఆఫ్ఘనిస్థాన్"],
+  [/\bHyderabad\b/gi, "హైదరాబాద్"],
+  [/\bAndhra Warriors\b/gi, "ఆంధ్ర వారియర్స్"],
+  [/\bAndhra\b/gi, "ఆంధ్ర"],
+  [/\bTelangana\b/gi, "తెలంగాణ"],
+  [/\bMumbai\b/gi, "ముంబై"],
+  [/\bChennai\b/gi, "చెన్నై"],
+  [/\bBengaluru\b/gi, "బెంగళూరు"],
+  [/\bKolkata\b/gi, "కోల్‌కతా"],
+  [/\bInnings Break\b/gi, "ఇన్నింగ్స్ విరామం"],
+  [/\bopt to bowl\b/gi, "బౌలింగ్ ఎంచుకుంది"],
+  [/\bopt to bat\b/gi, "బ్యాటింగ్ ఎంచుకుంది"],
+  [/\bneed (\d+) runs in (\d+) balls\b/gi, "$2 బంతుల్లో $1 పరుగులు అవసరం"],
+];
+
+/** Localizes common cricket teams and match status strings into clean Telugu for the live ticker. */
+export function localizeCricketTextTe(text: string): string {
+  let out = text;
+  for (const [pattern, replacement] of CRICKET_TE_MAP) {
+    out = out.replace(pattern, replacement);
+  }
+  return out;
+}
+
 /** Counts unread stories across both internal DB stories and live RSS items. */
 export function countUnreadStories(items: Array<{ id: string }>, readIds: string[]): number {
   const seen = new Set(readIds);

@@ -64,7 +64,31 @@ type CricketMatch = {
   summary: string;
   isLive: boolean;
 };
-type WeatherData = { mandal: string; temperature_c: number; wind_kmh?: number | null };
+type WeatherData = {
+  mandal: string;
+  temperature_c: number;
+  wind_kmh?: number | null;
+  humidity_pct?: number | null;
+  max_c?: number | null;
+  min_c?: number | null;
+  rain_chance_pct?: number | null;
+  condition_en?: string;
+  condition_te?: string;
+  alert_en?: string | null;
+  alert_te?: string | null;
+};
+
+const VERIFIED_HELPLINES: Array<{ num: string; en: string; te: string }> = [
+  { num: "112", en: "All Emergency", te: "జాతీయ అత్యవసర" },
+  { num: "108", en: "Ambulance", te: "అంబులెన్స్" },
+  { num: "100", en: "Police", te: "పోలీస్" },
+  { num: "101", en: "Fire Service", te: "అగ్నిమాపక" },
+  { num: "1912", en: "Power / Electricity", te: "విద్యుత్ ఫిర్యాదు" },
+  { num: "104", en: "Health Helpline", te: "ఆరోగ్య సహాయం" },
+  { num: "181", en: "Women Helpline", te: "మహిళా సహాయం" },
+  { num: "1098", en: "Child Helpline", te: "బాలల సహాయం" },
+  { num: "1930", en: "Cyber Crime", te: "సైబర్ క్రైమ్" },
+];
 function https(url?: string) {
   try {
     return url && new URL(url).protocol === "https:" ? url : undefined;
@@ -406,9 +430,29 @@ export function LocalDesk({
                         {Math.round(weather.temperature_c)}
                         {te ? "°సె." : "°C"}
                       </strong>
+                      {(weather.condition_te || weather.condition_en) && (
+                        <small style={{ display: "block", fontSize: 11, opacity: 0.85 }}>
+                          {te ? weather.condition_te : weather.condition_en}
+                        </small>
+                      )}
                     </div>
                   </div>
                   <div className="rn-weather-right">
+                    {typeof weather.max_c === "number" && typeof weather.min_c === "number" && (
+                      <span>
+                        {Math.round(weather.min_c)}°–{Math.round(weather.max_c)}°
+                      </span>
+                    )}
+                    {typeof weather.rain_chance_pct === "number" && (
+                      <span>
+                        {te ? "వర్షం" : "Rain"} {weather.rain_chance_pct}%
+                      </span>
+                    )}
+                    {typeof weather.humidity_pct === "number" && (
+                      <span>
+                        {te ? "తేమ" : "Humidity"} {Math.round(weather.humidity_pct)}%
+                      </span>
+                    )}
                     {typeof weather.wind_kmh === "number" && (
                       <span>
                         {te ? "గాలి" : "Wind"} {Math.round(weather.wind_kmh)} km/h
@@ -418,6 +462,11 @@ export function LocalDesk({
                       {te ? "ఓపెన్ మెటియో" : "Open-Meteo"}
                     </a>
                   </div>
+                </div>
+              )}
+              {weather && (weather.alert_en || weather.alert_te) && (
+                <div className="rn-weather-alert" role="status">
+                  {te ? weather.alert_te : weather.alert_en}
                 </div>
               )}
               {prices.map((p) => (
@@ -514,6 +563,18 @@ export function LocalDesk({
                 <ArrowUpRight />
               </a>
             )}
+            <h2>{te ? "అత్యవసర సహాయ నంబర్లు (టోల్-ఫ్రీ)" : "Emergency Helplines (Toll-Free)"}</h2>
+            <div className="rn-helpline-grid">
+              {VERIFIED_HELPLINES.map((h) => (
+                <a key={h.num} href={`tel:${h.num}`} className="rn-helpline-chip">
+                  <Phone size={14} aria-hidden />
+                  <span>
+                    <strong>{h.num}</strong>
+                    <small>{te ? h.te : h.en}</small>
+                  </span>
+                </a>
+              ))}
+            </div>
             {poll && (
               <div className="listing">
                 <strong>{te ? poll.question_te : poll.question_en}</strong>

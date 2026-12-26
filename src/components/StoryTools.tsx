@@ -12,6 +12,8 @@ import {
   ThumbsUp,
   Bookmark,
   Expand,
+  Square,
+  Volume2,
   X,
   EyeOff,
 } from "lucide-react";
@@ -151,7 +153,45 @@ export function Story({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
   const [commentCount, setCommentCount] = useState<number | null>(null);
+
+  // Stop audio readout automatically when leaving card or changing language
+  useEffect(() => {
+    if (!active && speaking && typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+      setSpeaking(false);
+    }
+  }, [active, speaking]);
+  useEffect(() => {
+    return () => {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
+
+  function toggleSpeak() {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    if (speaking) {
+      window.speechSynthesis.cancel();
+      setSpeaking(false);
+      return;
+    }
+    try {
+      window.speechSynthesis.cancel();
+      const text = `${title(a, lang)}. ${summary(a, lang)}`.trim();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = te ? "te-IN" : "en-IN";
+      utter.rate = 0.96;
+      utter.onend = () => setSpeaking(false);
+      utter.onerror = () => setSpeaking(false);
+      setSpeaking(true);
+      window.speechSynthesis.speak(utter);
+    } catch {
+      setSpeaking(false);
+    }
+  }
   const [counts, setCounts] = useState({ like: a.likes, dislike: a.dislikes || 0 });
   const isExternal = a.slug.startsWith("press:") && Boolean(a.sourceUrl);
   const isLocal = a.scope === "local" && !isExternal;
@@ -200,7 +240,7 @@ export function Story({
 
   function handleWhatsApp() {
     const headline = title(a, lang);
-    const link = isExternal && a.sourceUrl ? a.sourceUrl : `${window.location.origin}/?story=${encodeURIComponent(a.slug)}`;
+    const link = isExternal && a.sourceUrl ? a.sourceUrl : `${window.location.origin}/s/${encodeURIComponent(a.slug)}`;
     const text = `${headline}\n\n${link}\n— AT@NewsLo`;
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
     if (!isExternal) {
@@ -289,11 +329,22 @@ export function Story({
         )}
       </div>
 
-      {/* Meta footer row: clock + time left | page / total right */}
+      {/* Meta footer row: clock + time | Listen audio button | page / total */}
       <div className="rn-story-meta">
         <span>
           <Clock size={12} /> {time(a, lang)}
         </span>
+        {typeof window !== "undefined" && "speechSynthesis" in window && (
+          <button
+            type="button"
+            className={"rn-listen-btn" + (speaking ? " is-playing" : "")}
+            onClick={toggleSpeak}
+            aria-label={speaking ? (te ? "ఆపండి" : "Stop reading") : te ? "వార్త వినండి" : "Listen to story"}
+          >
+            {speaking ? <Square size={11} fill="currentColor" /> : <Volume2 size={13} />}
+            <span>{speaking ? (te ? "ఆపండి" : "Stop") : te ? "వినండి" : "Listen"}</span>
+          </button>
+        )}
         <span className="tabular">{pageLabel}</span>
       </div>
 

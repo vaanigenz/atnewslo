@@ -85,6 +85,8 @@ export function NewsApp() {
   const [signedIn, setSignedIn] = useState(false);
   const [code, check] = useState("");
   const [message, notify] = useState("");
+  const [offline, setOffline] = useState(false);
+  const [streak, setStreak] = useState<{ date: string; count: number; days: number }>({ date: "", count: 0, days: 0 });
   const [reloading, setReloading] = useState(false);
   const [press, setPress] = useState<DistrictLink[]>([]);
   const [pressError, failPress] = useState(false);
@@ -154,8 +156,15 @@ export function NewsApp() {
     document.documentElement.classList.toggle("dark", savedDark);
     bookmark(stored("marks", []));
     setReadIds(stored("read.ids", []));
+    setStreak(stored("at_streak", { date: "", count: 0, days: 0 }));
     enlarge(stored("large", false));
     limitData(stored("lite", false));
+
+    setOffline(!navigator.onLine);
+    const onOff = () => setOffline(true);
+    const onOn = () => setOffline(false);
+    window.addEventListener("offline", onOff);
+    window.addEventListener("online", onOn);
 
     const reqStory = params.get("story");
     const reqEdition = params.get("edition") as Edition | null;
@@ -178,7 +187,11 @@ export function NewsApp() {
     }
     start(true);
     const timer = window.setTimeout(() => setSplashDone(true), 420);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("offline", onOff);
+      window.removeEventListener("online", onOn);
+    };
   }, []);
 
   // Sync dark mode class
@@ -634,6 +647,19 @@ export function NewsApp() {
         save("read.ids", next);
         return next;
       });
+      // Update daily reading streak strictly in localStorage (₹0, zero server cost)
+      const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+      const yDate = new Date(Date.now() - 86400000).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+      setStreak((prev) => {
+        const next =
+          prev.date === today
+            ? { date: today, count: prev.count + 1, days: Math.max(1, prev.days) }
+            : prev.date === yDate
+              ? { date: today, count: 1, days: prev.days + 1 }
+              : { date: today, count: 1, days: 1 };
+        save("at_streak", next);
+        return next;
+      });
       // Send DB view metric ONLY for internal Supabase articles (never fake views for external RSS URLs)
       if (!story.slug.startsWith("press:")) {
         void request("/api/articles/react", { articleId: story.id, kind: "view" }).catch(() => {});
@@ -829,6 +855,11 @@ export function NewsApp() {
 
       {/* Inert background surface while any modal/drawer/sheet is open (fixes BUG-18!) */}
       <div className="rn-main-surface" inert={Boolean(panel)}>
+        {offline && (
+          <div className="rn-offline-bar" role="status">
+            {t("Offline — showing cached news", "ఆఫ్‌లైన్ — సేవ్ చేసిన వార్తలు చూపిస్తున్నాం")}
+          </div>
+        )}
         {/* === 02. HOME === */}
         {page === "home" && (
           <div key="view-home" className="rn-view-stage">
@@ -1159,6 +1190,13 @@ export function NewsApp() {
                             ? t("Couldn’t load stories. Check connection and try again.", "వార్తలు లోడ్ కాలేదు. మళ్ళీ ప్రయత్నించండి.")
                             : t("No stories in this section yet.", "ఈ విభాగంలో వార్తలు లేవు.")}
                     </p>
+                    {unreadOnly && streak.days > 0 && (
+                      <span className="rn-streak-pill">
+                        {te
+                          ? `🔥 ${streak.days} రోజుల రీడింగ్ స్ట్రీక్ · ఈరోజు ${streak.count} వార్తలు`
+                          : `🔥 ${streak.days}-day reading streak · ${streak.count} today`}
+                      </span>
+                    )}
                     <div style={{ display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "center" }}>
                       {page === "saved" && !feed.error ? (
                         <>

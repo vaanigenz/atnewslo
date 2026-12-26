@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const { findMandalsByPincode, isValidIndianPincode, MARKAPUR_MANDALS, MANDAL_PINCODES } = require("../../../.test-dist/markapur-data.js");
-const { normalizeIndianPhone, isLiveCricketMatch, cricketMatchProgressScore, parseCricinfoLiveRss, countUnreadStories, filterUnreadStories, isValidReporterIdCode, initialSignupRole } = require("../../../.test-dist/editorial-guards.js");
+const { normalizeIndianPhone, isLiveCricketMatch, cricketMatchProgressScore, parseCricinfoLiveRss, localizeCricketTextTe, countUnreadStories, filterUnreadStories, isValidReporterIdCode, initialSignupRole } = require("../../../.test-dist/editorial-guards.js");
 const { classifyTeluguState } = require("../../../.test-dist/telugu-news.js");
 const { newsTopics } = require("../../../.test-dist/telugu.js");
 const { attachPublisherPhotos, hasMismatchedPublisherUrl } = require("../../../.test-dist/rss-parser.js");
@@ -212,4 +212,19 @@ test("Reporter verification: ID code validation & signup never auto-grants eleva
   assert.equal(initialSignupRole("admin"), "reader");
   assert.equal(initialSignupRole("citizen"), "reader");
   assert.equal(initialSignupRole(undefined), "reader");
+});
+
+test("localizeCricketTextTe translates teams and statuses cleanly into Telugu", () => {
+  assert.equal(
+    localizeCricketTextTe("South Africa Women 157/9 v India Women 17/1*"),
+    "దక్షిణాఫ్రికా మహిళలు 157/9 v భారత మహిళలు 17/1*",
+  );
+  assert.equal(
+    localizeCricketTextTe("Andhra Warriors — Innings Break"),
+    "ఆంధ్ర వారియర్స్ — ఇన్నింగ్స్ విరామం",
+  );
+  assert.equal(
+    localizeCricketTextTe("Maharashtra need 58 runs in 49 balls"),
+    "Maharashtra 49 బంతుల్లో 58 పరుగులు అవసరం",
+  );
 });

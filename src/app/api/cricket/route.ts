@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { cricketMatchProgressScore, isLiveCricketMatch, parseCricinfoLiveRss } from "@/lib/editorial-guards";
+import { cricketMatchProgressScore, isLiveCricketMatch, localizeCricketTextTe, parseCricinfoLiveRss } from "@/lib/editorial-guards";
 
 interface CricScore {
   r?: number;
@@ -26,6 +26,8 @@ export interface FormattedCricketMatch {
   matchType: string;
   status: string;
   summary: string;
+  summaryTe?: string;
+  statusTe?: string;
   isLive: boolean;
 }
 
@@ -152,8 +154,12 @@ export async function GET() {
             live: hasLive,
             liveCount: liveMatches.length,
             tickerEn: topLive ? topLive.summary.slice(0, 140) : "",
-            tickerTe: topLive ? topLive.summary.slice(0, 160) : "",
-            matches: parsed.slice(0, 8),
+            tickerTe: topLive ? localizeCricketTextTe(topLive.summary).slice(0, 160) : "",
+            matches: parsed.slice(0, 8).map((m) => ({
+              ...m,
+              summaryTe: localizeCricketTextTe(m.summary),
+              statusTe: localizeCricketTextTe(m.status),
+            })),
             updatedAt: new Date(now).toISOString(),
             source: "cricinfo_rss",
           };
@@ -246,7 +252,7 @@ export async function GET() {
     const summary = topLive ? formatMatchSummary(topLive) : "";
     const statusTail = topLive?.status ? ` — ${topLive.status}` : "";
     const tickerEn = topLive ? `${summary || topLive.name}${statusTail}`.slice(0, 140) : "";
-    const tickerTe = topLive ? `${summary || topLive.name}${statusTail}`.slice(0, 160) : "";
+    const tickerTe = topLive ? localizeCricketTextTe(`${summary || topLive.name}${statusTail}`).slice(0, 160) : "";
 
     const ttlMs = hasLive && !finalQuotaLow ? CRICDATA_LIVE_TTL_MS : CRICDATA_IDLE_TTL_MS;
     const ttlSec = Math.round(ttlMs / 1000);

@@ -3182,6 +3182,105 @@
   to { transform: translateX(-50%); }
 }
 
+/* Offline indicator, Audio listen button, Reading streak, Weather alert & Helplines (₹0 bundle) */
+.rn-offline-bar {
+  flex: none;
+  padding: 5px 12px;
+  background: #b45309;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-align: center;
+  z-index: 30;
+}
+.rn-listen-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  min-height: 26px;
+  border-radius: 999px;
+  border: 1px solid rgba(6, 35, 86, 0.2);
+  background: #edf2f9;
+  color: #062356;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.rn-listen-btn.is-playing {
+  background: #062356;
+  color: #ffd000;
+  border-color: #ffd000;
+}
+.rn-shell.dark .rn-listen-btn {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffd000;
+  border-color: rgba(255, 208, 0, 0.35);
+}
+.rn-streak-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+  font-size: 12px;
+  font-weight: 700;
+}
+.rn-weather-alert {
+  margin: 8px 0 4px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  color: #92400e;
+  font-size: 12px;
+  font-weight: 700;
+}
+.rn-helpline-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.rn-helpline-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 8px;
+  border-radius: 11px;
+  background: #ffffff;
+  border: 1px solid rgba(6, 35, 86, 0.14);
+  color: #062356;
+  text-decoration: none;
+  min-height: 46px;
+}
+.rn-helpline-chip svg {
+  color: #06a8e4;
+  flex: none;
+}
+.rn-helpline-chip strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+.rn-helpline-chip small {
+  display: block;
+  font-size: 9.5px;
+  color: #4b5563;
+  line-height: 1.15;
+}
+.rn-shell.dark .rn-helpline-chip {
+  background: #10203a;
+  border-color: rgba(255, 255, 255, 0.15);
+  color: #f1f5f9;
+}
+.rn-shell.dark .rn-helpline-chip small {
+  color: rgba(241, 245, 249, 0.72);
+}
+
 /* Reduced motion: swap transform movement for gentle opacity fade, never harsh abrupt cuts */
 @media (prefers-reduced-motion: reduce) {
   .rn-view-stage,

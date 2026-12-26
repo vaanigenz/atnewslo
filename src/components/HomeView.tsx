@@ -73,7 +73,7 @@ export function HomeView({
   const [pullPx, setPullPx] = useState(0);
   const [pullBusy, setPullBusy] = useState(false);
   const [liveCricket, setLiveCricket] = useState<
-    Array<{ id: string; name: string; summary: string; status: string; matchType: string; isLive: boolean }>
+    Array<{ id: string; name: string; summary: string; summaryTe?: string; status: string; statusTe?: string; matchType: string; isLive: boolean }>
   >([]);
   const [cricketUpdatedAt, setCricketUpdatedAt] = useState<string>("");
   const lastCricketUpdatedRef = useRef<number>(0);
@@ -243,8 +243,8 @@ export function HomeView({
               {[...liveCricket, ...liveCricket].map((m, idx) => (
                 <span key={`${m.id}-${idx}`} className="rn-home-cric-item">
                   {m.matchType && m.matchType !== "LIVE" && <b>{m.matchType}</b>}
-                  <span>{m.summary || m.name}</span>
-                  {m.status && m.status !== "Live" && <em>· {m.status}</em>}
+                  <span>{(te && m.summaryTe) || m.summary || m.name}</span>
+                  {m.status && m.status !== "Live" && <em>· {(te && m.statusTe) || m.status}</em>}
                   {cricketAgeLabel && <small className="rn-cric-age">({cricketAgeLabel})</small>}
                 </span>
               ))}
