@@ -31,7 +31,16 @@ export const metadata: Metadata = {
     title: "AT@NewsLo — Voice of the Local",
     description: "Verified 60-word Telugu & English news for Markapuram, AP, Telangana & India.",
   },
-  icons: { apple: "/brand/apple-touch-icon.png" },
+  icons: {
+    icon: [
+      { url: "/brand/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icon.svg", type: "image/svg+xml" },
+    ],
+    apple: [
+      { url: "/apple-touch-icon.png?v=2", sizes: "180x180", type: "image/png" },
+      { url: "/brand/apple-touch-icon.png?v=2", sizes: "180x180", type: "image/png" },
+    ],
+  },
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
@@ -46,8 +55,8 @@ export const viewport: Viewport = {
   viewportFit: "cover",
   interactiveWidget: "resizes-content",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#000000" },
-    { media: "(prefers-color-scheme: dark)", color: "#000000" },
+    { media: "(prefers-color-scheme: light)", color: "#062356" },
+    { media: "(prefers-color-scheme: dark)", color: "#062356" },
   ],
 };
 
