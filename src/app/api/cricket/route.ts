@@ -60,17 +60,40 @@ function pickTopMatch(matches: CricMatch[]): CricMatch | null {
   return [...matches].sort((a, b) => score(b) - score(a))[0] || null;
 }
 
+const LIVE_TTL_MS = 180_000; // 3 minutes while a match is actively LIVE
+const IDLE_TTL_MS = 900_000; // 15 minutes when no match is live (saves 100 hits/day free quota)
+
+interface CricketPayload {
+  ok: true;
+  live: boolean;
+  liveCount: number;
+  tickerEn: string;
+  tickerTe: string;
+  matches: FormattedCricketMatch[];
+  updatedAt: string;
+  cachedFallback?: boolean;
+}
+
+let serverCache: { expiresAt: number; payload: CricketPayload; ttlSec: number } | null = null;
+
 /**
- * Server-side 15-minute cached Live Cricket endpoint (max 96 hits/day across ALL users).
- * Fits comfortably inside CricketData.org's 100 hits/day free tier.
+ * Adaptive server-side cached Live Cricket endpoint:
+ *  - Actively LIVE match: 3-minute cache (cuts delay from 15-20 min down to ~3 min)
+ *  - No live match: 15-minute cache (fits safely inside CricketData.org's 100 hits/day free tier)
  */
 export async function GET() {
   const apiKey = process.env.CRICKETDATA_API_KEY?.trim();
   if (!apiKey) {
     return NextResponse.json(
-      { ok: true, live: false, tickerEn: "", tickerTe: "", matches: [] },
-      { headers: { "Cache-Control": "public, s-maxage=300" } }
+      { ok: true, live: false, liveCount: 0, tickerEn: "", tickerTe: "", matches: [], updatedAt: new Date().toISOString() },
+      { headers: { "Cache-Control": "public, s-maxage=300" } },
     );
+  }
+
+  if (serverCache && Date.now() < serverCache.expiresAt) {
+    return NextResponse.json(serverCache.payload, {
+      headers: { "Cache-Control": `public, s-maxage=${serverCache.ttlSec}, stale-while-revalidate=60` },
+    });
   }
 
   const controller = new AbortController();
@@ -78,12 +101,15 @@ export async function GET() {
   try {
     const res = await fetch(
       `https://api.cricapi.com/v1/currentMatches?apikey=${encodeURIComponent(apiKey)}&offset=0`,
-      { next: { revalidate: 900 }, signal: controller.signal }
+      { cache: "no-store", signal: controller.signal },
     );
     if (!res.ok) {
       throw new Error(`CricketData HTTP ${res.status}`);
     }
     const json = (await res.json()) as { status?: string; data?: CricMatch[] };
+    if (json?.status === "failure") {
+      throw new Error("CricketData failure");
+    }
     const raw = Array.isArray(json?.data) ? json.data : [];
 
     const formatted: FormattedCricketMatch[] = raw
@@ -108,26 +134,32 @@ export async function GET() {
     const tickerEn = topLive ? `${summary || topLive.name}${statusTail}`.slice(0, 140) : "";
     const tickerTe = topLive ? `${summary || topLive.name}${statusTail}`.slice(0, 160) : "";
 
-    // Adaptive cache: fresher 6 min when a match is actively LIVE, longer 15 min when idle
-    // (comfortably inside CricketData's 100 hits/day free quota).
-    const cacheSec = hasLive ? 360 : 900;
+    const ttlMs = hasLive ? LIVE_TTL_MS : IDLE_TTL_MS;
+    const ttlSec = Math.round(ttlMs / 1000);
+    const payload: CricketPayload = {
+      ok: true,
+      live: hasLive,
+      liveCount: liveMatches.length,
+      tickerEn,
+      tickerTe,
+      matches: formatted,
+      updatedAt: new Date().toISOString(),
+    };
+    serverCache = { expiresAt: Date.now() + ttlMs, payload, ttlSec };
 
-    return NextResponse.json(
-      {
-        ok: true,
-        live: hasLive,
-        liveCount: liveMatches.length,
-        tickerEn,
-        tickerTe,
-        matches: formatted,
-        updatedAt: new Date().toISOString(),
-      },
-      { headers: { "Cache-Control": `public, s-maxage=${cacheSec}, stale-while-revalidate=180` } },
-    );
+    return NextResponse.json(payload, {
+      headers: { "Cache-Control": `public, s-maxage=${ttlSec}, stale-while-revalidate=60` },
+    });
   } catch {
+    if (serverCache) {
+      return NextResponse.json(
+        { ...serverCache.payload, cachedFallback: true },
+        { headers: { "Cache-Control": "public, s-maxage=120" } },
+      );
+    }
     return NextResponse.json(
-      { ok: true, live: false, tickerEn: "", tickerTe: "", matches: [], cachedFallback: true },
-      { headers: { "Cache-Control": "public, s-maxage=300" } }
+      { ok: true, live: false, liveCount: 0, tickerEn: "", tickerTe: "", matches: [], updatedAt: new Date().toISOString(), cachedFallback: true },
+      { headers: { "Cache-Control": "public, s-maxage=180" } },
     );
   } finally {
     clearTimeout(timer);

@@ -110,7 +110,8 @@ export function HomeView({
     }
   };
 
-  // Fetch live cricket scores (adaptive server cache: 6 min when LIVE, 15 min idle)
+  // Fetch live cricket scores (adaptive polling: 2 min while a match is LIVE, 5 min idle)
+  const hasLiveCricket = liveCricket.length > 0;
   useEffect(() => {
     const c = new AbortController();
     const load = () => {
@@ -129,13 +130,13 @@ export function HomeView({
     };
     load();
     document.addEventListener("visibilitychange", load);
-    const timer = setInterval(load, 300000);
+    const timer = setInterval(load, hasLiveCricket ? 120_000 : 300_000);
     return () => {
       document.removeEventListener("visibilitychange", load);
       clearInterval(timer);
       c.abort();
     };
-  }, [updatedAt]);
+  }, [updatedAt, hasLiveCricket]);
 
   const cricketAgeLabel = (() => {
     if (!cricketUpdatedAt) return "";
