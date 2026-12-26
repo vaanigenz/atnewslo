@@ -115,8 +115,8 @@ export function HomeView({
 
   return (
     <div className="rn-home-wrap">
-      {/* Black Masthead matching 00:08–00:20: Account left | Centered AT@Newslo | Blue + square right */}
-      <header className="rn-black-mast">
+      {/* Option A White Masthead: Account left | Exact HD 3D AT@NewsLo logo center | + right */}
+      <header className="rn-black-mast rn-home-mast">
         <button
           type="button"
           className="rn-mast-icon"
@@ -132,13 +132,13 @@ export function HomeView({
           onClick={() => document.querySelector(".rn-home-scroll")?.scrollTo({ top: 0, behavior: "smooth" })}
           aria-label="AT@NewsLo"
         >
-          <h1 className="rn-wm-row" style={{ margin: 0, fontSize: "inherit" }}>
-            <span className="rn-wm-at">AT</span>
-            <span className="rn-wm-amp">@</span>
-            <span className="rn-wm-news">News</span>
-            <span className="rn-wm-lo">Lo</span>
-          </h1>
-          <small className="rn-wm-sub">{t("VOICE OF THE LOCAL", "వాయిస్ ఆఫ్ ది లోకల్")}</small>
+          <h1 className="sr-only">AT@NewsLo — Voice of the Local</h1>
+          <img
+            src="/brand/wordmark.png"
+            alt="AT@NewsLo — Voice of the Local"
+            className="rn-mast-logo-img"
+            decoding="async"
+          />
         </button>
 
         <button

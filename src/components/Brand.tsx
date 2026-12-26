@@ -8,12 +8,12 @@ export function BrandMark({ size = 32 }: { size?: number; inverted?: boolean }) 
   const radius = Math.round(size * 0.22);
   return (
     <img
-      src="/brand/app-icon.svg"
-      alt="AT@Newslo"
+      src="/brand/icon-192.png"
+      alt="AT@NewsLo"
       width={size}
       height={size}
       style={{ width: size, height: size, borderRadius: radius }}
-      className="shrink-0 select-none object-cover"
+      className="shrink-0 select-none object-contain bg-white border border-slate-200/70"
     />
   );
 }
@@ -27,43 +27,28 @@ export function BrandLogo({
   showTagline?: boolean;
   compact?: boolean;
 }) {
-  const heightPx = compact ? 30 : showTagline ? 48 : 38;
+  const heightPx = compact ? 30 : showTagline ? 46 : 38;
 
-  // Light surfaces: flagship AT@Newslo broadcast ribbon PNG
-  if (!inverted) {
-    return (
-      <div className="inline-flex flex-col select-none">
+  // Option A: Exact uploaded 3D AT@NewsLo logo on pure white (inside a crisp white pill on dark headers)
+  return (
+    <div className="inline-flex flex-col items-center select-none">
+      <span
+        className={
+          inverted
+            ? "inline-flex items-center justify-center rounded-lg bg-white px-2.5 py-1 shadow-xs"
+            : "inline-flex items-center"
+        }
+      >
         <img
           src="/brand/wordmark.png"
-          alt="AT@Newslo"
+          alt="AT@NewsLo — Voice of the Local"
           style={{ height: heightPx, width: "auto" }}
           className="object-contain select-none"
         />
-        {showTagline && (
-          <span className="text-[10.5px] font-medium mt-1 text-slate-500">
-            Voice of the Local · Andhra &amp; Telangana
-          </span>
-        )}
-      </div>
-    );
-  }
-
-  // Dark navy headers: centered full tri-color AT@Newslo wordmark (no duplicate AT@ icon)
-  return (
-    <div className="inline-flex flex-col items-center leading-none select-none">
-      <div
-        className={`inline-flex items-baseline italic font-display tracking-[-0.03em] ${
-          compact ? "text-[20px]" : showTagline ? "text-[24px]" : "text-[22px]"
-        }`}
-      >
-        <span className="font-black text-[#FF3939]">AT</span>
-        <span className="font-black mx-[0.5px] text-[#FFD000]">@</span>
-        <span className="font-black text-[#06A8E4]">News</span>
-        <span className="font-black text-white">Lo</span>
-      </div>
-      {showTagline && (
-        <span className="text-[8.5px] font-bold tracking-[0.2em] uppercase mt-1 text-slate-200/90">
-          Voice of the Local
+      </span>
+      {showTagline && !inverted && (
+        <span className="text-[10.5px] font-medium mt-1 text-slate-500">
+          Voice of the Local · Andhra &amp; Telangana
         </span>
       )}
     </div>

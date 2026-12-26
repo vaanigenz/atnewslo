@@ -72,30 +72,32 @@ export function ShareCardModal({
       ctx.fillStyle = "#FAF9F6";
       ctx.fillRect(0, 0, 1080, 1080);
 
-      // Top Navy header band (unified AT@Newslo brand)
-      ctx.fillStyle = "#062356";
-      ctx.fillRect(0, 0, 1080, 128);
-      ctx.fillStyle = "#FFD000";
-      ctx.fillRect(0, 128, 1080, 8);
-
-      ctx.fillStyle = "#FF3939";
-      ctx.font = "800 50px sans-serif";
-      ctx.fillText("AT", 56, 82);
-      ctx.fillStyle = "#FFD000";
-      ctx.fillText("@", 126, 82);
-      ctx.fillStyle = "#06A8E4";
-      ctx.fillText("News", 180, 82);
+      // Top crisp white header band with exact HD 3D AT@NewsLo logo (Option A)
       ctx.fillStyle = "#FFFFFF";
-      ctx.fillText("Lo", 180 + ctx.measureText("News").width, 82);
+      ctx.fillRect(0, 0, 1080, 132);
+      ctx.fillStyle = "#FFD000";
+      ctx.fillRect(0, 132, 1080, 8);
+
+      const logoImg = await loadImageWithCors(`${window.location.origin}/brand/wordmark.png`);
+      if (logoImg) {
+        const lh = 94;
+        const lw = Math.round((logoImg.width / Math.max(1, logoImg.height)) * lh);
+        ctx.drawImage(logoImg, 44, 19, Math.min(lw, 440), lh);
+      } else {
+        ctx.fillStyle = "#062356";
+        ctx.font = "800 50px sans-serif";
+        ctx.fillText("AT@NewsLo", 56, 84);
+      }
 
       // Verification stamp top-right: #<shortCode>
-      ctx.fillStyle = "#FFD000";
-      ctx.beginPath();
-      ctx.roundRect(740, 38, 284, 52, 26);
-      ctx.fill();
+      const badgeCode = shortCode || article.id.replace(/[^a-zA-Z0-9-]/g, "").slice(0, 8);
       ctx.fillStyle = "#062356";
+      ctx.beginPath();
+      ctx.roundRect(740, 40, 284, 52, 26);
+      ctx.fill();
+      ctx.fillStyle = "#FFD000";
       ctx.font = "800 24px monospace";
-      ctx.fillText(`#${shortCode}`, 768, 72);
+      ctx.fillText(`#${badgeCode}`, 768, 74);
 
       // Article hero photo (420px tall) with CORS fallback
       const photoTop = 136;
@@ -283,12 +285,14 @@ export function ShareCardModal({
 
         <div className="p-4">
           <div className="rounded-xl overflow-hidden border border-slate-200 bg-white shadow-sm">
-            <div className="bg-[#062356] px-4 py-2 flex items-center justify-between border-b-4 border-[#FFD000]">
-              <span className="font-display font-extrabold text-white text-sm">
-                <span className="text-[#FF3939]">AT</span><span className="text-[#FFD000]">@</span><span className="text-[#06A8E4]">News</span><span className="text-white">Lo</span>
-              </span>
-              <span className="text-[10px] font-mono font-bold bg-[#FFD000] text-[#062356] px-2 py-0.5 rounded-full">
-                #{shortCode}
+            <div className="bg-white px-4 py-2 flex items-center justify-between border-b-4 border-[#FFD000]">
+              <img
+                src="/brand/wordmark.png"
+                alt="AT@NewsLo"
+                className="h-9 w-auto object-contain"
+              />
+              <span className="text-[10px] font-mono font-bold bg-[#062356] text-[#FFD000] px-2.5 py-0.5 rounded-full">
+                #{shortCode || article.id.slice(0, 6)}
               </span>
             </div>
             {article.imageUrl ? (

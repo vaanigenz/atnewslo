@@ -15,7 +15,6 @@ import {
   ArrowLeft,
   Upload,
   Video,
-  Lock,
 } from "lucide-react";
 import { BrandLogo } from "@/components/Brand";
 import {
@@ -490,23 +489,25 @@ export default function ReporterPortalPage() {
         )}
 
         {tab === "submit" && authChecked && !identity && (
-          <div className="bg-[#062356] text-white rounded-2xl p-6 text-center space-y-3 border border-[#FFD000]/30 shadow-sm">
-            <div className="w-12 h-12 rounded-2xl bg-[#FFD000]/15 text-[#FFD000] mx-auto flex items-center justify-center">
-              <Lock className="w-6 h-6" />
-            </div>
-            <h2 className="text-lg font-extrabold text-[#FFD000]">Register or Sign In to Submit News</h2>
-            <p className="text-xs text-slate-200 max-w-sm mx-auto leading-relaxed">
+          <div className="bg-white text-[#062356] rounded-2xl p-6 text-center space-y-3 border border-[#062356]/15 shadow-sm">
+            <img
+              src="/brand/reporter-mic.png"
+              alt="AT@NewsLo Reporter Microphone"
+              className="h-36 w-auto mx-auto object-contain"
+            />
+            <h2 className="text-lg font-extrabold text-[#062356]">Register or Sign In to Submit News</h2>
+            <p className="text-xs text-slate-600 max-w-sm mx-auto leading-relaxed">
               Every local photo, video Reel, and news report requires a verified citizen or reporter account (free ₹0 via Google or Email link) and GPS / area location.
             </p>
-            <ul className="text-[11px] text-slate-200 inline-grid text-left gap-1.5 py-1">
-              <li className="inline-flex items-center gap-1.5"><Camera className="w-3.5 h-3.5 text-[#06A8E4]" /> Capture photo or record video directly</li>
-              <li className="inline-flex items-center gap-1.5"><MapPin className="w-3.5 h-3.5 text-[#FFD000]" /> Auto-attach GPS / mandal location</li>
-              <li className="inline-flex items-center gap-1.5"><Mic className="w-3.5 h-3.5 text-[#16A34A]" /> Speak in Telugu or English (mic to text)</li>
+            <ul className="text-[11px] text-slate-700 inline-grid text-left gap-1.5 py-1">
+              <li className="inline-flex items-center gap-1.5"><Camera className="w-3.5 h-3.5 text-[#062356]" /> Capture photo or record video directly</li>
+              <li className="inline-flex items-center gap-1.5"><MapPin className="w-3.5 h-3.5 text-red-600" /> Auto-attach GPS / mandal location</li>
+              <li className="inline-flex items-center gap-1.5"><Mic className="w-3.5 h-3.5 text-[#15803D]" /> Speak in Telugu or English (mic to text)</li>
             </ul>
             <div>
               <Link
                 href="/login?next=/reporter"
-                className="inline-flex items-center justify-center px-6 py-2.5 rounded-xl bg-[#FFD000] text-[#062356] text-sm font-extrabold hover:opacity-95"
+                className="inline-flex items-center justify-center px-6 py-2.5 rounded-xl bg-[#062356] text-[#FFD000] text-sm font-extrabold hover:opacity-95"
               >
                 Sign in / Register Free →
               </Link>
@@ -891,8 +892,13 @@ export default function ReporterPortalPage() {
 
         {tab === "card" && (
           <div className="max-w-xs mx-auto bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-lg text-center">
-            <div className="bg-[#062356] text-white p-5">
-              <BrandLogo inverted showTagline />
+            <div className="bg-white border-b-4 border-[#FFD000] p-5 flex flex-col items-center gap-2">
+              <BrandLogo showTagline />
+              <img
+                src="/brand/reporter-mic.png"
+                alt="AT@NewsLo Press Mic"
+                className="h-28 w-auto object-contain"
+              />
             </div>
             <div className="p-5 space-y-2">
               {identity ? (

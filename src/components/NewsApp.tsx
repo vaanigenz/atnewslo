@@ -743,16 +743,14 @@ export function NewsApp() {
 
   return (
     <main className={"rn-shell" + (te ? " font-te" : "") + (dark ? " dark" : "")} lang={lang}>
-      {/* Brief Deep Navy splash with AT@NewsLo mark (white Lo visible!) */}
+      {/* Brief crisp white splash showcasing exact HD 3D AT@NewsLo logo (Option A) */}
       {!splashDone && (
         <div className={"rn-splash" + (ready ? " hide" : "")} aria-hidden={ready}>
-          <div className="rn-splash-mark">
-            <span className="rn-wm-at">AT</span>
-            <span className="rn-wm-amp">@</span>
-            <span className="rn-wm-news">News</span>
-            <span className="rn-wm-lo">Lo</span>
-          </div>
-          <span className="rn-splash-sub">VOICE OF THE LOCAL</span>
+          <img
+            src="/brand/wordmark-3d.png"
+            alt="AT@NewsLo — Voice of the Local"
+            className="rn-splash-logo"
+          />
         </div>
       )}
 
