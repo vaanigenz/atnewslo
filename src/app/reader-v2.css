@@ -2765,8 +2765,87 @@
   border-color: #ffd000;
 }
 
+/* Home live cricket scrolling ticker (rendered strictly when matches are actively LIVE) */
+.rn-home-cric-ticker {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #041738;
+  color: #f8fafc;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 208, 0, 0.28);
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+}
+.rn-home-cric-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+.rn-home-cric-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #ffffff;
+  animation: rn-cric-blink 1.2s ease-in-out infinite;
+}
+@keyframes rn-cric-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+.rn-home-cric-viewport {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.rn-home-cric-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 28px;
+  padding-right: 28px;
+  animation: rn-cric-scroll 22s linear infinite;
+}
+.rn-home-cric-ticker:hover .rn-home-cric-track,
+.rn-home-cric-ticker:active .rn-home-cric-track {
+  animation-play-state: paused;
+}
+.rn-home-cric-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.rn-home-cric-item b {
+  color: #ffd000;
+  font-weight: 800;
+}
+.rn-home-cric-item em {
+  font-style: normal;
+  color: #93c5fd;
+  font-weight: 600;
+}
+@keyframes rn-cric-scroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
 /* Reduced motion */
 @media (prefers-reduced-motion: reduce) {
+  .rn-home-cric-dot,
+  .rn-home-cric-track,
   .rn-drawer-panel,
   .rn-sheet-wrap,
   .rn-splash,

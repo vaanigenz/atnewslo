@@ -84,26 +84,33 @@ export async function GET() {
     }
     const json = (await res.json()) as { status?: string; data?: CricMatch[] };
     const raw = Array.isArray(json?.data) ? json.data : [];
-    const top = pickTopMatch(raw);
 
-    const formatted: FormattedCricketMatch[] = raw.slice(0, 6).map((m, i) => ({
-      id: m.id || `m-${i}`,
-      name: m.name || "Cricket Match",
-      matchType: (m.matchType || "").toUpperCase(),
-      status: m.status || "",
-      summary: formatMatchSummary(m),
-      isLive: Boolean(m.matchStarted && !m.matchEnded)
-    }));
+    const formatted: FormattedCricketMatch[] = raw
+      .map((m, i) => ({
+        id: m.id || `m-${i}`,
+        name: m.name || "Cricket Match",
+        matchType: (m.matchType || "").toUpperCase(),
+        status: m.status || "",
+        summary: formatMatchSummary(m),
+        isLive: Boolean(m.matchStarted && !m.matchEnded),
+      }))
+      .sort((a, b) => Number(b.isLive) - Number(a.isLive))
+      .slice(0, 8);
 
-    const summary = top ? formatMatchSummary(top) : "";
-    const statusTail = top?.status ? ` — ${top.status}` : "";
-    const tickerEn = top ? `CRICKET: ${summary || top.name}${statusTail}`.slice(0, 140) : "";
-    const tickerTe = top ? `క్రికెట్: ${summary || top.name}${statusTail}`.slice(0, 160) : "";
+    const liveMatches = formatted.filter((m) => m.isLive);
+    const liveRaw = raw.filter((m) => m.matchStarted && !m.matchEnded);
+    const topLive = pickTopMatch(liveRaw);
+
+    const summary = topLive ? formatMatchSummary(topLive) : "";
+    const statusTail = topLive?.status ? ` — ${topLive.status}` : "";
+    const tickerEn = topLive ? `CRICKET: ${summary || topLive.name}${statusTail}`.slice(0, 140) : "";
+    const tickerTe = topLive ? `క్రికెట్: ${summary || topLive.name}${statusTail}`.slice(0, 160) : "";
 
     return NextResponse.json(
       {
         ok: true,
-        live: Boolean(top),
+        live: liveMatches.length > 0,
+        liveCount: liveMatches.length,
         tickerEn,
         tickerTe,
         matches: formatted,

@@ -39,6 +39,7 @@ export function HomeView({
   onOpenReel,
   onOpenEdition,
   onOpenArchive,
+  onOpenCricket,
 }: {
   lang: Lang;
   lite: boolean;
@@ -57,12 +58,42 @@ export function HomeView({
   onOpenReel: (idx: number) => void;
   onOpenEdition: (ed: "ap" | "ts" | "india") => void;
   onOpenArchive: () => void;
+  onOpenCricket?: () => void;
 }) {
   const te = lang === "te";
   const t = (en: string, tel: string) => (te ? tel : en);
   const primaryRef = useRef<HTMLDivElement>(null);
   const reelsRef = useRef<HTMLDivElement>(null);
   const [slide, setSlide] = useState(0);
+  const [liveCricket, setLiveCricket] = useState<
+    Array<{ id: string; name: string; summary: string; status: string; matchType: string; isLive: boolean }>
+  >([]);
+
+  // Fetch live cricket scores (15-min CDN cached server-side) and show ticker ONLY when a match is actively LIVE
+  useEffect(() => {
+    const c = new AbortController();
+    const load = () => {
+      if (document.hidden) return;
+      fetch("/api/cricket", { signal: c.signal })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (c.signal.aborted || !d) return;
+          const active = Array.isArray(d.matches)
+            ? d.matches.filter((m: { isLive?: boolean }) => m.isLive === true)
+            : [];
+          setLiveCricket(d.live && active.length > 0 ? active : []);
+        })
+        .catch(() => {});
+    };
+    load();
+    document.addEventListener("visibilitychange", load);
+    const timer = setInterval(load, 300000);
+    return () => {
+      document.removeEventListener("visibilitychange", load);
+      clearInterval(timer);
+      c.abort();
+    };
+  }, []);
 
   // Restore saved horizontal scroll offsets on return
   useEffect(() => {
@@ -119,6 +150,33 @@ export function HomeView({
           <PlusSquare size={22} strokeWidth={1.9} />
         </button>
       </header>
+
+      {/* Live Cricket Scrolling Ticker — rendered ONLY when at least one match is actively in progress */}
+      {liveCricket.length > 0 && (
+        <button
+          type="button"
+          className="rn-home-cric-ticker"
+          onClick={onOpenCricket}
+          aria-label={t("Open live cricket scores", "లైవ్ క్రికెట్ స్కోర్లు చూడండి")}
+        >
+          <span className="rn-home-cric-pill">
+            <i className="rn-home-cric-dot" aria-hidden />
+            {t("LIVE", "లైవ్")}
+          </span>
+          <span className="rn-home-cric-viewport">
+            <span className="rn-home-cric-track">
+              {[...liveCricket, ...liveCricket].map((m, idx) => (
+                <span key={`${m.id}-${idx}`} className="rn-home-cric-item">
+                  <b>{m.matchType || t("CRICKET", "క్రికెట్")}</b>
+                  <span>{m.summary || m.name}</span>
+                  {m.status && <em>· {m.status}</em>}
+                </span>
+              ))}
+            </span>
+          </span>
+          <ChevronRight size={14} aria-hidden />
+        </button>
+      )}
 
       <div className="rn-home-scroll no-scrollbar">
         {/* 6 Primary Numbered Covers: 212×282px (~55% width), 8px gaps, grayscale photo + gold ordinal */}

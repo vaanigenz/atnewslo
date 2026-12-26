@@ -771,6 +771,10 @@ export function NewsApp() {
             onOpenReel={(idx) => openReels(idx)}
             onOpenEdition={(ed) => go(ed)}
             onOpenArchive={() => show("archive")}
+            onOpenCricket={() => {
+              setDeskTab(2);
+              go("desk");
+            }}
           />
         )}
 

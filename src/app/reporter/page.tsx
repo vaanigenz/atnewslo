@@ -13,20 +13,35 @@ import {
   Send,
   Sparkles,
   ArrowLeft,
+  Upload,
+  Video,
+  Lock,
 } from "lucide-react";
 import { BrandLogo } from "@/components/Brand";
-import { MARKAPUR_MANDALS } from "@/lib/markapur-data";
+import {
+  MARKAPUR_MANDALS,
+  findNearestMarkapurMandal,
+  suggestOutsideRegion,
+} from "@/lib/markapur-data";
 import { getSupabaseBrowser } from "@/lib/supabase";
+
+interface SpeechRecResultEvent {
+  resultIndex: number;
+  results: ArrayLike<{ isFinal?: boolean; 0: { transcript: string } }>;
+}
 
 interface SpeechRec {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
-  onresult: ((e: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null;
+  onresult: ((e: SpeechRecResultEvent) => void) | null;
+  onerror: ((e: { error?: string }) => void) | null;
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
 }
+
+type VoiceField = "headline" | "summary" | null;
 
 interface QueueRow {
   article?: Article;
@@ -72,8 +87,11 @@ export default function ReporterPortalPage() {
   const [summary, setSummary] = useState("");
   const [summaryTe, setSummaryTe] = useState("");
   const [dictLang, setDictLang] = useState<"te-IN" | "en-IN">("te-IN");
-  const [listening, setListening] = useState(false);
+  const [listeningField, setListeningField] = useState<VoiceField>(null);
+  const [interimText, setInterimText] = useState("");
   const [gps, setGps] = useState<string | null>(null);
+  const [gpsLoading, setGpsLoading] = useState(false);
+  const [areaText, setAreaText] = useState("");
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -113,8 +131,26 @@ export default function ReporterPortalPage() {
       .catch(() => {});
   }, []);
 
-  const toggleVoice = () => {
+  const stopVoice = () => {
+    try {
+      recRef.current?.stop();
+    } catch {
+      // ignore if already stopped
+    }
+    recRef.current = null;
+    setListeningField(null);
+    setInterimText("");
+  };
+
+  useEffect(() => () => stopVoice(), []);
+
+  const toggleVoice = (target: Exclude<VoiceField, null>) => {
     if (typeof window === "undefined") return;
+    if (listeningField === target) {
+      stopVoice();
+      return;
+    }
+    stopVoice();
     const SR =
       (
         window as unknown as {
@@ -124,44 +160,97 @@ export default function ReporterPortalPage() {
       ).SpeechRecognition ||
       (window as unknown as { webkitSpeechRecognition?: new () => SpeechRec }).webkitSpeechRecognition;
     if (!SR) {
-      setMsg("Voice-to-text works best in Google Chrome or Edge (Android/Desktop).");
-      return;
-    }
-    if (listening && recRef.current) {
-      recRef.current.stop();
-      setListening(false);
+      setMsg("Voice-to-text requires Chrome, Edge, or Safari with Speech Recognition enabled.");
       return;
     }
     const rec = new SR();
     rec.lang = dictLang;
     rec.continuous = true;
-    rec.interimResults = false;
+    rec.interimResults = true;
     rec.onresult = (e) => {
-      const last = e.results[e.results.length - 1][0].transcript;
-      if (dictLang === "te-IN") {
-        setSummaryTe((prev) => `${prev ? prev + " " : ""}${last}`);
+      let interim = "";
+      let finalChunk = "";
+      for (let i = e.resultIndex; i < e.results.length; i += 1) {
+        const res = e.results[i];
+        const txt = res[0]?.transcript || "";
+        if (res.isFinal) {
+          finalChunk += txt;
+        } else {
+          interim += txt;
+        }
+      }
+      setInterimText(interim.trim());
+      const clean = finalChunk.trim();
+      if (!clean) return;
+      if (target === "headline") {
+        if (dictLang === "te-IN") {
+          setHeadlineTe((prev) => `${prev ? prev + " " : ""}${clean}`);
+        } else {
+          setHeadline((prev) => `${prev ? prev + " " : ""}${clean}`);
+        }
       } else {
-        setSummary((prev) => `${prev ? prev + " " : ""}${last}`);
+        if (dictLang === "te-IN") {
+          setSummaryTe((prev) => `${prev ? prev + " " : ""}${clean}`);
+        } else {
+          setSummary((prev) => `${prev ? prev + " " : ""}${clean}`);
+        }
       }
     };
-    rec.onend = () => setListening(false);
+    rec.onerror = (e) => {
+      if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+        setMsg("Allow microphone permission to use Telugu / English voice typing.");
+      } else if (e.error === "no-speech") {
+        setMsg("No speech detected — tap the mic again and speak clearly.");
+      }
+      setListeningField(null);
+      setInterimText("");
+    };
+    rec.onend = () => {
+      setListeningField(null);
+      setInterimText("");
+    };
     recRef.current = rec;
-    setListening(true);
-    rec.start();
+    setListeningField(target);
+    setMsg(null);
+    try {
+      rec.start();
+    } catch {
+      setListeningField(null);
+      setMsg("Could not start microphone. Please try again.");
+    }
   };
 
   const captureGps = () => {
     if (!navigator.geolocation) {
-      setMsg("GPS not supported on this device.");
+      setMsg("GPS not supported on this device. Please enter your village/town below.");
       return;
     }
+    setGpsLoading(true);
+    setMsg(null);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setGps(
-          `${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)} (${new Date().toLocaleTimeString()})`,
-        );
+        const { latitude, longitude } = pos.coords;
+        const coordText = `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`;
+        const near = findNearestMarkapurMandal(latitude, longitude);
+        if (near) {
+          setEdition("local");
+          setMandalId(near.mandal.id);
+          setAreaText((prev) => prev || `${near.mandal.nameEn} (${near.mandal.nameTe})`);
+          setGps(`${near.mandal.nameEn} · ${coordText}`);
+        } else {
+          const region = suggestOutsideRegion(latitude, longitude);
+          setEdition(region);
+          setGps(
+            `${region === "ts" ? "Telangana" : region === "ap" ? "Andhra Pradesh" : "India"} · ${coordText}`,
+          );
+        }
+        setGpsLoading(false);
       },
-      () => setMsg("Allow location permission to auto-watermark your report."),
+      () => {
+        setGpsLoading(false);
+        setMsg("Allow location permission — location is required to submit local news.");
+      },
+      { enableHighAccuracy: true, timeout: 10000 },
     );
   };
 
@@ -257,10 +346,26 @@ export default function ReporterPortalPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!headline.trim() || !summary.trim()) {
-      setMsg("Enter both English headline and 60-word summary.");
+    if (!identity) {
+      setMsg("Please sign in / register first to submit news.");
       return;
     }
+    const hasLocation = Boolean(gps || areaText.trim().length >= 3 || place);
+    if (!hasLocation) {
+      setMsg("Location is required — tap 'Use Current GPS' or enter your village/town/landmark.");
+      return;
+    }
+    const finalHeadlineEn = headline.trim() || headlineTe.trim();
+    const finalSummaryEn = summary.trim() || summaryTe.trim();
+    if (!finalHeadlineEn || finalHeadlineEn.length < 5 || !finalSummaryEn || finalSummaryEn.length < 10) {
+      setMsg("Enter or dictate a headline (min 5 chars) and story summary (min 10 chars).");
+      return;
+    }
+    const locationTag = [gps, areaText.trim()].filter(Boolean).join(" · ");
+    const summaryWithLoc =
+      locationTag && !finalSummaryEn.includes(locationTag)
+        ? `${finalSummaryEn} [Location: ${locationTag}]`.slice(0, 900)
+        : finalSummaryEn;
     setUploading(true);
     setMsg(null);
 
@@ -270,7 +375,7 @@ export default function ReporterPortalPage() {
         setMsg("Uploading media to Cloudflare R2...");
         const up = await uploadToR2(photoFile);
         if (!up.ok) {
-          setMsg(up.error || "Photo upload failed.");
+          setMsg(up.error || "Photo/video upload failed.");
           setUploading(false);
           return;
         }
@@ -283,9 +388,9 @@ export default function ReporterPortalPage() {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders },
         body: JSON.stringify({
-          titleEn: headline.trim(),
+          titleEn: finalHeadlineEn,
           titleTe: headlineTe.trim() || undefined,
-          summaryEn: summary.trim(),
+          summaryEn: summaryWithLoc,
           summaryTe: summaryTe.trim() || undefined,
           scope: edition === "india" ? "national" : edition === "local" ? "local" : "state",
           stateId: edition === "ts" ? "ts" : "ap",
@@ -294,7 +399,7 @@ export default function ReporterPortalPage() {
           category,
           sensitivityFlag: sensitivity,
           ...(photoFile && isVideoFile(photoFile.type) ? { videoUrl: imageUrl } : { imageUrl }),
-          authorName: "Citizen Reporter",
+          authorName: identity.name || "Citizen Reporter",
         }),
       });
       const data = await res.json();
@@ -306,7 +411,7 @@ export default function ReporterPortalPage() {
       setSubmitted((prev) => [
         {
           id: data.article.id,
-          title: headline.trim(),
+          title: finalHeadlineEn,
           status: "SUBMITTED",
           mandal: data.article.mandalNameEn || mName,
         },
@@ -318,10 +423,11 @@ export default function ReporterPortalPage() {
       setSummaryTe("");
       setPhotoFile(null);
       setPhotoPreview(null);
+      stopVoice();
       setMsg(
         data.similar
           ? "Submitted. A similar headline exists. Please check with the desk."
-          : "Submitted for editorial review.",
+          : "Submitted with location for editorial review.",
       );
     } catch {
       setMsg("Could not reach server. Please retry.");
@@ -366,171 +472,297 @@ export default function ReporterPortalPage() {
           </button>
         </div>
 
-        {authChecked && !identity && (
-          <div className="bg-[#062356] text-white rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 border border-[#FFD000]/30">
-            <div className="space-y-0.5">
-              <strong className="block text-sm text-[#FFD000]">Sign in to submit news or reels</strong>
-              <span className="block text-xs text-slate-200">
-                Free ₹0 registration via Google or Email link — open to citizens &amp; reporters.
-              </span>
-            </div>
-            <Link
-              href="/login?next=/reporter"
-              className="px-4 py-2 rounded-xl bg-[#FFD000] text-[#062356] text-xs font-extrabold whitespace-nowrap"
-            >
-              Sign in / Register
-            </Link>
-          </div>
-        )}
-
         {msg && (
           <div className="bg-amber-50 border-l-4 border-[#FFD000] px-3 py-2 rounded-lg text-xs font-semibold text-[#111827]">
             {msg}
           </div>
         )}
 
-        {tab === "submit" && (
+        {tab === "submit" && !authChecked && (
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center text-xs font-semibold text-slate-500">
+            Checking your account...
+          </div>
+        )}
+
+        {tab === "submit" && authChecked && !identity && (
+          <div className="bg-[#062356] text-white rounded-2xl p-6 text-center space-y-3 border border-[#FFD000]/30 shadow-sm">
+            <div className="w-12 h-12 rounded-2xl bg-[#FFD000]/15 text-[#FFD000] mx-auto flex items-center justify-center">
+              <Lock className="w-6 h-6" />
+            </div>
+            <h2 className="text-lg font-extrabold text-[#FFD000]">Register or Sign In to Submit News</h2>
+            <p className="text-xs text-slate-200 max-w-sm mx-auto leading-relaxed">
+              Every local photo, video Reel, and news report requires a verified citizen or reporter account (free ₹0 via Google or Email link) and GPS / area location.
+            </p>
+            <ul className="text-[11px] text-slate-200 inline-grid text-left gap-1.5 py-1">
+              <li className="inline-flex items-center gap-1.5"><Camera className="w-3.5 h-3.5 text-[#06A8E4]" /> Capture photo or record video directly</li>
+              <li className="inline-flex items-center gap-1.5"><MapPin className="w-3.5 h-3.5 text-[#FFD000]" /> Auto-attach GPS / mandal location</li>
+              <li className="inline-flex items-center gap-1.5"><Mic className="w-3.5 h-3.5 text-[#16A34A]" /> Speak in Telugu or English (mic to text)</li>
+            </ul>
+            <div>
+              <Link
+                href="/login?next=/reporter"
+                className="inline-flex items-center justify-center px-6 py-2.5 rounded-xl bg-[#FFD000] text-[#062356] text-sm font-extrabold hover:opacity-95"
+              >
+                Sign in / Register Free →
+              </Link>
+            </div>
+          </div>
+        )}
+
+        {tab === "submit" && authChecked && identity && (
           <form
             onSubmit={handleSubmit}
-            className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3.5 shadow-xs"
+            className="bg-white border border-slate-200 rounded-2xl p-4 space-y-4 shadow-xs"
           >
-            <label className="block text-sm font-semibold">
-              News edition
-              <select
-                className="w-full border p-2 rounded-lg"
-                value={edition}
-                onChange={(e) => setEdition(e.target.value)}
-              >
-                <option value="local">Markapur</option>
-                <option value="ap">Andhra Pradesh</option>
-                <option value="ts">Telangana</option>
-                <option value="india">India</option>
-              </select>
-            </label>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={captureGps}
-                className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200"
-              >
-                <MapPin className="w-3.5 h-3.5 text-[#062356]" />{" "}
-                {gps ? gps : "Attach GPS location (device only)"}
-              </button>
-              <select
-                disabled={edition !== "local"}
-                value={mandalId}
-                onChange={(e) => {
-                  choose("");
-                  setMandalId(e.target.value);
-                }}
-                className="text-xs font-semibold px-3 py-1.5 rounded-xl border border-slate-300"
-              >
-                {MARKAPUR_MANDALS.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.nameEn} ({m.nameTe})
-                  </option>
-                ))}
-              </select>
+            {/* 1. Mandatory Location Block */}
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-[#062356] inline-flex items-center gap-1">
+                  <MapPin className="w-3.5 h-3.5 text-red-600" /> Location (Required *)
+                </span>
+                <button
+                  type="button"
+                  onClick={captureGps}
+                  disabled={gpsLoading}
+                  className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full ${
+                    gps
+                      ? "bg-[#15803D] text-white"
+                      : "bg-[#062356] text-[#FFD000] hover:opacity-90"
+                  } disabled:opacity-60`}
+                >
+                  <MapPin className="w-3.5 h-3.5" />
+                  {gpsLoading ? "Finding GPS..." : gps ? `GPS Attached: ${gps}` : "Use Current GPS"}
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <select
+                  aria-label="News edition"
+                  className="w-full border border-slate-300 bg-white p-2 rounded-lg text-xs font-semibold"
+                  value={edition}
+                  onChange={(e) => setEdition(e.target.value)}
+                >
+                  <option value="local">Markapuram District</option>
+                  <option value="ap">Andhra Pradesh</option>
+                  <option value="ts">Telangana</option>
+                  <option value="india">India</option>
+                </select>
+                {edition === "local" ? (
+                  <select
+                    aria-label="Mandal"
+                    value={mandalId}
+                    onChange={(e) => {
+                      choose("");
+                      setMandalId(e.target.value);
+                    }}
+                    className="w-full text-xs font-semibold px-3 py-2 rounded-lg border border-slate-300 bg-white"
+                  >
+                    {MARKAPUR_MANDALS.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.nameEn} ({m.nameTe})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <div className="text-[11px] text-slate-500 flex items-center px-2">
+                    Attach GPS or type city / town below
+                  </div>
+                )}
+              </div>
+              <input
+                value={areaText}
+                onChange={(e) => setAreaText(e.target.value)}
+                placeholder="Village / Town / Landmark * (e.g. Markapur Bus Stand / మార్కాపురం)"
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium"
+              />
+              {edition === "local" && places.filter((p) => p.mandalId === mandalId).length > 0 && (
+                <select
+                  className="w-full border border-slate-300 bg-white rounded-lg p-2 text-xs"
+                  value={place}
+                  aria-label="Village or ward"
+                  onChange={(e) => choose(e.target.value)}
+                >
+                  <option value="">Entire mandal</option>
+                  {places
+                    .filter((p) => p.mandalId === mandalId)
+                    .map((p) => (
+                      <option key={p.placeId} value={p.placeId}>
+                        {p.villageEn} · {p.villageTe}
+                      </option>
+                    ))}
+                </select>
+              )}
             </div>
 
-            {edition === "local" && (
-              <select
-                className="w-full border rounded-lg p-2"
-                value={place}
-                aria-label="Village or ward"
-                onChange={(e) => choose(e.target.value)}
-              >
-                <option value="">Entire mandal</option>
-                {places
-                  .filter((p) => p.mandalId === mandalId)
-                  .map((p) => (
-                    <option key={p.placeId} value={p.placeId}>
-                      {p.villageEn} · {p.villageTe}
-                    </option>
-                  ))}
-              </select>
-            )}
-            <label className="block border-2 border-dashed border-slate-300 rounded-xl p-4 text-center cursor-pointer hover:border-[#062356]">
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
-                onChange={handlePhoto}
-                className="hidden"
-              />
+            {/* 2. Direct Camera Photo / Record Video / Gallery Upload */}
+            <div className="space-y-2">
+              <div className="text-xs font-extrabold text-[#062356]">Photo or Short Reel Video</div>
               {photoPreview ? (
-                <div className="relative">
+                <div className="relative border border-slate-200 rounded-xl overflow-hidden bg-slate-900">
                   {photoFile && isVideoFile(photoFile.type) ? (
-                    <video className="w-full h-44 bg-black rounded-lg" src={photoPreview} controls playsInline />
+                    <video className="w-full max-h-64 bg-black" src={photoPreview} controls playsInline />
                   ) : (
-                    <img src={photoPreview} alt="preview" className="w-full h-44 object-contain rounded-lg" />
+                    <img src={photoPreview} alt="preview" className="w-full max-h-64 object-contain" />
                   )}
-                  <span className="absolute bottom-2 right-2 bg-[#062356]/90 text-[#FFD000] text-[10px] font-bold px-2 py-0.5 rounded">
-                    Uploads to Cloudflare R2 on Submit
-                  </span>
+                  <div className="flex items-center justify-between gap-2 bg-[#062356] text-white px-3 py-2 text-[11px]">
+                    <span className="truncate font-semibold">
+                      {photoFile?.name} ({photoFile ? `${(photoFile.size / (1024 * 1024)).toFixed(1)} MB` : ""})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPhotoFile(null);
+                        setPhotoPreview(null);
+                      }}
+                      className="text-[#FFD000] font-bold shrink-0"
+                    >
+                      Remove
+                    </button>
+                  </div>
                 </div>
               ) : (
-                <div className="text-slate-500 text-xs font-semibold space-y-1">
-                  <Camera className="w-7 h-7 mx-auto text-slate-400" />
-                  <div>Tap to upload a Photo (≤8 MB) or Short Reel / Video (MP4, MOV, WebM ≤30 MB)</div>
+                <div className="grid grid-cols-3 gap-2">
+                  <label className="flex flex-col items-center justify-center gap-1.5 py-4 px-2 rounded-xl border-2 border-dashed border-[#062356]/30 bg-slate-50 hover:border-[#062356] cursor-pointer text-center">
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      capture="environment"
+                      onChange={handlePhoto}
+                      className="hidden"
+                    />
+                    <Camera className="w-6 h-6 text-[#062356]" />
+                    <span className="text-[11px] font-bold text-[#062356]">Take Photo</span>
+                  </label>
+                  <label className="flex flex-col items-center justify-center gap-1.5 py-4 px-2 rounded-xl border-2 border-dashed border-red-300 bg-red-50/50 hover:border-red-500 cursor-pointer text-center">
+                    <input
+                      type="file"
+                      accept="video/mp4,video/webm,video/quicktime"
+                      capture="environment"
+                      onChange={handlePhoto}
+                      className="hidden"
+                    />
+                    <Video className="w-6 h-6 text-red-600" />
+                    <span className="text-[11px] font-bold text-red-700">Record Video</span>
+                  </label>
+                  <label className="flex flex-col items-center justify-center gap-1.5 py-4 px-2 rounded-xl border-2 border-dashed border-slate-300 bg-white hover:border-[#06A8E4] cursor-pointer text-center">
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
+                      onChange={handlePhoto}
+                      className="hidden"
+                    />
+                    <Upload className="w-6 h-6 text-[#06A8E4]" />
+                    <span className="text-[11px] font-bold text-slate-700">Upload File</span>
+                  </label>
                 </div>
               )}
-            </label>
+              <p className="text-[11px] text-slate-500">
+                Photo JPG/PNG/WebP ≤8 MB · Video/Reel MP4/MOV/WebM ≤30 MB · Uploads securely to Cloudflare R2
+              </p>
+            </div>
 
-            {photoPreview && (
-              <button
-                type="button"
-                onClick={() => {
-                  setPhotoFile(null);
-                  setPhotoPreview(null);
-                }}
-              >
-                Remove media
-              </button>
-            )}
-            <input
-              value={headline}
-              onChange={(e) => setHeadline(e.target.value)}
-              placeholder="Headline (English) - clear and factual"
-              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold"
-            />
-
-            <input
-              value={headlineTe}
-              onChange={(e) => setHeadlineTe(e.target.value)}
-              placeholder="శీర్షిక (తెలుగు - ఐచ్ఛికం లేదా AI ద్వారా)"
-              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
-            />
-
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="text-xs font-bold text-slate-600">60-Word Summary (English)</label>
-                <div className="flex items-center gap-1.5">
-                  <select
-                    value={dictLang}
-                    onChange={(e) => setDictLang(e.target.value as "te-IN" | "en-IN")}
-                    className="text-[11px] font-bold border border-slate-300 rounded-lg px-2 py-1"
-                  >
-                    <option value="te-IN">తెలుగు Voice</option>
-                    <option value="en-IN">English Voice</option>
-                  </select>
-                  <button
-                    type="button"
-                    onClick={toggleVoice}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold ${
-                      listening ? "bg-red-600 text-white animate-pulse" : "bg-[#062356] text-[#FFD000]"
-                    }`}
-                  >
-                    {listening ? (
-                      <>
-                        <MicOff className="w-3.5 h-3.5" /> Stop
-                      </>
-                    ) : (
-                      <>
-                        <Mic className="w-3.5 h-3.5" /> Dictate
-                      </>
-                    )}
-                  </button>
+            {/* 3. Voice-to-Text Language Bar (Telugu / English) */}
+            <div className="bg-[#062356]/5 border border-[#062356]/15 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-[#062356] inline-flex items-center gap-1.5">
+                <Mic className="w-3.5 h-3.5 text-[#06A8E4]" /> Voice-to-Text Language
+              </span>
+              <div className="inline-flex rounded-lg bg-white border border-slate-200 p-0.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopVoice();
+                    setDictLang("te-IN");
+                  }}
+                  className={`px-2.5 py-1 rounded-md ${
+                    dictLang === "te-IN" ? "bg-[#062356] text-[#FFD000]" : "text-slate-600"
+                  }`}
+                >
+                  తెలుగు (TE)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopVoice();
+                    setDictLang("en-IN");
+                  }}
+                  className={`px-2.5 py-1 rounded-md ${
+                    dictLang === "en-IN" ? "bg-[#062356] text-[#FFD000]" : "text-slate-600"
+                  }`}
+                >
+                  English (EN)
+                </button>
+              </div>
+              {listeningField && (
+                <div className="w-full text-[11px] font-semibold text-red-700 bg-red-50 rounded-lg px-2.5 py-1">
+                  Listening ({dictLang === "te-IN" ? "తెలుగు" : "English"}) →{" "}
+                  <strong>{listeningField === "headline" ? "Headline" : "Summary"}</strong>
+                  {interimText ? `: “${interimText}…”` : " — speak now"}
                 </div>
+              )}
+            </div>
+
+            {/* 4. Headline fields with Mic button */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-bold text-slate-600">
+                  Headline ({dictLang === "te-IN" ? "తెలుగు / English" : "English / తెలుగు"})
+                </label>
+                <button
+                  type="button"
+                  onClick={() => toggleVoice("headline")}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold ${
+                    listeningField === "headline"
+                      ? "bg-red-600 text-white animate-pulse"
+                      : "bg-[#062356] text-[#FFD000]"
+                  }`}
+                >
+                  {listeningField === "headline" ? (
+                    <>
+                      <MicOff className="w-3.5 h-3.5" /> Stop
+                    </>
+                  ) : (
+                    <>
+                      <Mic className="w-3.5 h-3.5" /> Mic ({dictLang === "te-IN" ? "TE" : "EN"})
+                    </>
+                  )}
+                </button>
+              </div>
+              <input
+                value={headline}
+                onChange={(e) => setHeadline(e.target.value)}
+                placeholder="Headline (English) - clear and factual"
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold"
+              />
+              <input
+                value={headlineTe}
+                onChange={(e) => setHeadlineTe(e.target.value)}
+                placeholder="శీర్షిక (తెలుగు - మైక్ నొక్కి మాట్లాడండి లేదా టైప్ చేయండి)"
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
+              />
+            </div>
+
+            {/* 5. Summary fields with Mic button */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-bold text-slate-600">60-Word Summary</label>
+                <button
+                  type="button"
+                  onClick={() => toggleVoice("summary")}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold ${
+                    listeningField === "summary"
+                      ? "bg-red-600 text-white animate-pulse"
+                      : "bg-[#062356] text-[#FFD000]"
+                  }`}
+                >
+                  {listeningField === "summary" ? (
+                    <>
+                      <MicOff className="w-3.5 h-3.5" /> Stop
+                    </>
+                  ) : (
+                    <>
+                      <Mic className="w-3.5 h-3.5" /> Mic ({dictLang === "te-IN" ? "TE" : "EN"})
+                    </>
+                  )}
+                </button>
               </div>
               <textarea
                 rows={3}
@@ -539,17 +771,11 @@ export default function ReporterPortalPage() {
                 placeholder="Verified English facts (who, what, where, when)..."
                 className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
               />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-600">
-                60-Word Summary (Telugu, optional or AI-drafted)
-              </label>
               <textarea
                 rows={3}
                 value={summaryTe}
                 onChange={(e) => setSummaryTe(e.target.value)}
-                placeholder="తెలుగు సారాంశం..."
+                placeholder="తెలుగు సారాంశం (మైక్ నొక్కి తెలుగులో మాట్లాడండి)..."
                 className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
               />
               <button
