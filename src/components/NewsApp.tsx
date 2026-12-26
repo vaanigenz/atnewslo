@@ -31,7 +31,8 @@ import { BrowserAlerts } from "./BrowserAlerts";
 import { clearFrontCache, labels, request, save, stored, summary, time, title, useFeed, type Edition } from "./reader-data";
 import { MARKAPUR_MANDALS } from "@/lib/markapur-data";
 import { getSupabaseBrowser } from "@/lib/supabase";
-import { countUnreadStories, filterUnreadStories, hasEnglishHeadline } from "@/lib/editorial-guards";
+import { applyTranslationOverlay, countUnreadStories, filterUnreadStories, needsTranslation } from "@/lib/editorial-guards";
+import { useAutoTranslate, type TranslatableInput } from "./useAutoTranslate";
 import { districtHeadline, newsTopics, teluguName } from "@/lib/telugu";
 import type { DistrictLink } from "@/lib/rss-parser";
 import type { LiveNewsArticle } from "@/lib/telugu-news";
@@ -457,11 +458,11 @@ export function NewsApp() {
     () =>
       press
         .filter((x) => !village && (mandal === "all" || x.mandal === mandal))
-        .flatMap((x) => {
-          if (!te) return [x];
-          const headline = districtHeadline(x.headline);
-          return headline ? [{ ...x, headline, outlet: teluguName(x.outlet) }] : [];
-        }),
+        .map((x) => ({
+          ...x,
+          headline: te ? districtHeadline(x.headline) || x.headline : x.headline,
+          outlet: te ? teluguName(x.outlet) : x.outlet,
+        })),
     [press, village, mandal, te],
   );
 
@@ -564,40 +565,22 @@ export function NewsApp() {
     [liveRss],
   );
 
-  const mergedLatest: Article[] = useMemo(() => {
-    // In English mode, exclude Telugu-only RSS slides so switching to English shows genuine English news!
-    if (lang === "en") {
-      return latest.items
-        .filter((x) => hasEnglishHeadline(x))
-        .sort((x, y) => Date.parse(y.publishedISO || "") - Date.parse(x.publishedISO || ""));
-    }
+  const rawMergedLatest: Article[] = useMemo(() => {
+    // Always keep the EXACT SAME merged story set & order in both Telugu and English — language is strictly a translation layer.
     const seenUrls = new Set(latest.items.map((x) => x.sourceUrl).filter(Boolean));
-    const seenTitles = new Set(latest.items.map((x) => x.titleTe.trim().toLowerCase()));
+    const seenTitles = new Set(latest.items.map((x) => (x.titleTe || x.titleEn).trim().toLowerCase()));
     const fresh = liveRssSlides.filter(
-      (x) => !seenUrls.has(x.sourceUrl) && !seenTitles.has(x.titleTe.trim().toLowerCase()),
+      (x) => !seenUrls.has(x.sourceUrl) && !seenTitles.has((x.titleTe || x.titleEn).trim().toLowerCase()),
     );
     return [...fresh, ...latest.items].sort(
       (x, y) => Date.parse(y.publishedISO || "") - Date.parse(x.publishedISO || ""),
     );
-  }, [lang, latest.items, liveRssSlides]);
+  }, [latest.items, liveRssSlides]);
 
-  const localEnFallback = useMemo(() => {
-    if (lang !== "en" || page !== "local") return false;
-    const hasLocalEn = feed.items.some((x) => hasEnglishHeadline(x));
-    return !hasLocalEn && apFeed.items.some((x) => hasEnglishHeadline(x));
-  }, [lang, page, feed.items, apFeed.items]);
-
-  const rows: Article[] = useMemo(() => {
+  const rawRows: Article[] = useMemo(() => {
     if (!feedKey) return [];
     let list: Article[] = [...feed.items];
-    if (lang === "en") {
-      // English mode: show genuine English articles (exclude Telugu-only RSS feeds)
-      list = list.filter((x) => hasEnglishHeadline(x));
-      // If a small Local mandal has zero English articles yet, fall back truthfully to English AP news
-      if (page === "local" && list.length === 0) {
-        list = apFeed.items.filter((x) => hasEnglishHeadline(x));
-      }
-    } else if (page === "local") {
+    if (page === "local") {
       const base = category === "press" ? [] : list;
       const seenUrls = new Set(base.map((x) => x.sourceUrl).filter(Boolean));
       list = [
@@ -606,9 +589,9 @@ export function NewsApp() {
       ].sort((a, b) => Date.parse(b.publishedISO || "") - Date.parse(a.publishedISO || ""));
     } else if (!category && !viralOnly && (page === "all" || page === "ap" || page === "ts")) {
       const seenUrls = new Set(list.map((x) => x.sourceUrl).filter(Boolean));
-      const seenTitles = new Set(list.map((x) => x.titleTe.trim().toLowerCase()));
+      const seenTitles = new Set(list.map((x) => (x.titleTe || x.titleEn).trim().toLowerCase()));
       const matchingLive = liveRssSlides.filter((x) => {
-        if (seenUrls.has(x.sourceUrl) || seenTitles.has(x.titleTe.trim().toLowerCase())) return false;
+        if (seenUrls.has(x.sourceUrl) || seenTitles.has((x.titleTe || x.titleEn).trim().toLowerCase())) return false;
         if (page === "ap") return x.stateId === "ap";
         if (page === "ts") return x.stateId === "ts";
         return true;
@@ -632,7 +615,48 @@ export function NewsApp() {
       return filterUnreadStories(list, snapshot);
     }
     return list;
-  }, [lang, feedKey, feed.items, apFeed.items, page, category, pressSlides, liveRssSlides, viralOnly, unreadOnly, unreadSnapshot, readIds]);
+  }, [feedKey, feed.items, page, category, pressSlides, liveRssSlides, viralOnly, unreadOnly, unreadSnapshot, readIds]);
+
+  const rawActiveIndex = position < rawRows.length ? position : 0;
+
+  // Queue visible & upcoming stories that lack text in the selected language for cached server translation
+  const pendingTranslations: TranslatableInput[] = useMemo(() => {
+    const out: TranslatableInput[] = [];
+    const seenIds = new Set<string>();
+    const add = (x: Article | undefined) => {
+      if (!x || seenIds.has(x.id) || !needsTranslation(x, lang)) return;
+      seenIds.add(x.id);
+      const srcTitle = lang === "en" ? x.titleEn || x.titleTe : x.titleTe || x.titleEn;
+      const srcSummary =
+        lang === "en"
+          ? /[\u0C00-\u0C7F]/.test(x.summaryEn || "")
+            ? x.summaryEn
+            : ""
+          : /[\u0C05-\u0C39\u0C58-\u0C61]/.test(x.summaryTe || "")
+            ? ""
+            : x.summaryEn || "";
+      if (srcTitle.trim().length >= 2) {
+        out.push({ id: x.id, title: srcTitle.trim(), summary: srcSummary.trim() });
+      }
+    };
+    if (isReader) {
+      for (let i = rawActiveIndex; i < Math.min(rawRows.length, rawActiveIndex + 12); i++) add(rawRows[i]);
+    }
+    for (const item of rawMergedLatest.slice(0, 10)) add(item);
+    return out;
+  }, [isReader, rawActiveIndex, rawRows, rawMergedLatest, lang]);
+
+  const { translations, translating } = useAutoTranslate(lang, pendingTranslations);
+
+  const mergedLatest: Article[] = useMemo(
+    () => rawMergedLatest.map((x) => applyTranslationOverlay(x, lang, translations)),
+    [rawMergedLatest, lang, translations],
+  );
+
+  const rows: Article[] = useMemo(
+    () => rawRows.map((x) => applyTranslationOverlay(x, lang, translations)),
+    [rawRows, lang, translations],
+  );
 
   // Safe current index
   const index = position < rows.length ? position : 0;
@@ -1160,12 +1184,9 @@ export function NewsApp() {
               </button>
             </div>
 
-            {localEnFallback && (
+            {translating && isReader && rawRows[rawActiveIndex] && needsTranslation(rawRows[rawActiveIndex], lang) && !translations[`${lang}:${rawRows[rawActiveIndex].id}`] && (
               <div className="rn-fallback-bar" role="status">
-                <span>Showing AP English news ({place} press links are in Telugu)</span>
-                <button type="button" onClick={() => language("te")}>
-                  View Telugu
-                </button>
+                <span>{t("Translating this story to English…", "ఈ వార్తను తెలుగులోకి అనువదిస్తున్నాం…")}</span>
               </div>
             )}
 

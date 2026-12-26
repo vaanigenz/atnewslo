@@ -1,7 +1,9 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { ArrowUpRight, RefreshCw } from "lucide-react";
+import { hasEnglishHeadline, hasTeluguScript } from "@/lib/editorial-guards";
+import { useAutoTranslate, type TranslatableInput } from "./useAutoTranslate";
 import type { LiveNewsArticle, LiveNewsResponse, NewsStateFilter } from "@/lib/telugu-news";
 
 const STATE_OPTIONS: Array<{ key: NewsStateFilter; en: string; te: string }> = [
@@ -64,11 +66,29 @@ export function LiveStateNews({
     return () => controller.abort();
   }, [limit, nonce, state, te]);
 
+  const targetLang: "en" | "te" = te ? "te" : "en";
+  const pending: TranslatableInput[] = useMemo(
+    () =>
+      items
+        .filter((art) =>
+          targetLang === "en"
+            ? !hasEnglishHeadline({ titleEn: art.title })
+            : !hasTeluguScript(art.title),
+        )
+        .map((art) => ({
+          id: "live-" + art.id,
+          title: art.title,
+          summary: art.summary && art.summary !== art.title ? art.summary : "",
+        })),
+    [items, targetLang],
+  );
+  const { translations } = useAutoTranslate(targetLang, pending);
+
   return (
-    <section className="space-y-3" aria-label={te ? "తాజా తెలుగు రాష్ట్ర వార్తలు" : "Live Telugu state news"}>
+    <section className="space-y-3" aria-label={te ? "తాజా తెలుగు రాష్ట్ర వార్తలు" : "Live AP & TS state news"}>
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-bold m-0">
-          {te ? "లైవ్ తెలుగు వార్తలు" : "Live Telugu Desk"}
+          {te ? "లైవ్ తెలుగు వార్తలు" : "Live State News"}
         </h2>
         <button
           type="button"
@@ -119,7 +139,11 @@ export function LiveStateNews({
         <div className="space-y-3">
           {items
             .filter((art) => Boolean(art.image) && !brokenIds[art.id])
-            .map((art) => (
+            .map((art) => {
+            const tr = translations[`${targetLang}:live-${art.id}`];
+            const displayTitle = tr?.title || art.title;
+            const displaySummary = tr?.summary || art.summary;
+            return (
             <a
               key={art.id}
               href={art.url}
@@ -130,7 +154,7 @@ export function LiveStateNews({
               <div className="w-full aspect-[16/9] bg-slate-900 overflow-hidden">
                 <img
                   src={art.image!}
-                  alt={art.title}
+                  alt={displayTitle}
                   loading="lazy"
                   onError={() => {
                     setBrokenIds((prev) => (prev[art.id] ? prev : { ...prev, [art.id]: true }));
@@ -156,16 +180,17 @@ export function LiveStateNews({
                   <ArrowUpRight size={14} className="shrink-0 opacity-60" />
                 </div>
                 <div className="text-[14.5px] font-bold leading-snug line-clamp-2">
-                  {art.title}
+                  {displayTitle}
                 </div>
-                {art.summary && art.summary !== art.title && (
+                {displaySummary && displaySummary !== displayTitle && (
                   <p className="text-xs opacity-75 leading-relaxed line-clamp-2 m-0">
-                    {art.summary}
+                    {displaySummary}
                   </p>
                 )}
               </div>
             </a>
-          ))}
+            );
+          })}
         </div>
       )}
 

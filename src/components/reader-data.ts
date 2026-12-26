@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from "react";
-import { isTelugu, teluguReady } from "@/lib/telugu";
+import { hasTeluguScript } from "@/lib/editorial-guards";
 import type { Article, Lang } from "@/lib/types";
 
 export const regions = ["local", "ap", "ts", "india"] as const;
@@ -28,19 +28,15 @@ export const labels: Record<Edition, [string, string]> = {
   search: ["Search", "శోధన"],
   story: ["Story", "వార్త"],
 };
-const HAS_TELUGU = /[\u0c05-\u0c39\u0c58-\u0c61]/;
 export function title(a: Article, l: Lang) {
-  if (l !== "te") return a.titleEn;
-  if (isTelugu(a.titleTe)) return a.titleTe;
-  // Live Telugu RSS headlines often contain acronyms (CM, AP, TS, IPL, DGP) — never hide real Telugu news!
-  if (a.slug.startsWith("press:") && HAS_TELUGU.test(a.titleTe)) return a.titleTe;
-  return "తెలుగు అనువాదం సిద్ధమవుతోంది";
+  if (l !== "te") return a.titleEn || a.titleTe;
+  if (hasTeluguScript(a.titleTe)) return a.titleTe;
+  return a.titleEn || a.titleTe;
 }
 export function summary(a: Article, l: Lang) {
-  if (l !== "te") return a.summaryEn;
-  if (isTelugu(a.summaryTe)) return a.summaryTe;
-  if (a.slug.startsWith("press:") && HAS_TELUGU.test(a.summaryTe)) return a.summaryTe;
-  return "";
+  if (l !== "te") return a.summaryEn || a.summaryTe;
+  if (hasTeluguScript(a.summaryTe)) return a.summaryTe;
+  return a.summaryEn || a.summaryTe;
 }
 export function time(a: Article, l: Lang) {
   if (!a.publishedISO) return l === "te" ? "" : a.publishedAt;
@@ -103,21 +99,20 @@ export function clearFrontCache() {
   previews.clear();
   feedMemoryCache.clear();
 }
-function front(lang: Lang) {
-  const cached = previews.get(lang);
+function front() {
+  const cached = previews.get("en");
   if (cached && Date.now() - cached.at < FEED_CACHE_TTL_MS) return cached.result;
-  const result = request("/api/front?lang=" + lang).then((data) => data.editions);
-  previews.set(lang, { at: Date.now(), result });
+  const result = request("/api/front?lang=en").then((data) => data.editions);
+  previews.set("en", { at: Date.now(), result });
   result.catch(() => {
-    if (previews.get(lang)?.result === result) previews.delete(lang);
+    if (previews.get("en")?.result === result) previews.delete("en");
   });
   return result;
 }
 
-export function useFeed(rawKey: string, refresh: number, poll: boolean, lang: Lang, group = poll) {
-  const key = rawKey ? rawKey + "&lang=" + lang : "";
-  const forReader = (items: Article[]) =>
-    lang === "te" ? items.filter((a) => teluguReady(a.titleTe, a.summaryTe)) : items;
+export function useFeed(rawKey: string, refresh: number, poll: boolean, _lang: Lang, group = poll) {
+  // Language never changes the article set or order — share one feed cache so TE <-> EN switches instantly with the exact same stories!
+  const key = rawKey;
   const batch = poll ? (rawKey === "edition=breaking" ? 2 : 8) : 24;
   const memKey = `${key}|b=${batch}|g=${group ? 1 : 0}`;
   const [feed, set] = useState<Feed>(() => {
@@ -168,7 +163,7 @@ export function useFeed(rawKey: string, refresh: number, poll: boolean, lang: La
         do {
           const part = saved ? saved.slice(cursor, cursor + batch) : null;
           const params = part
-            ? "ids=" + part.join(",") + "&limit=" + batch + "&lang=" + lang
+            ? "ids=" + part.join(",") + "&limit=" + batch
             : key + "&limit=" + batch + "&offset=" + cursor;
           const edition =
             group && cursor === 0
@@ -177,11 +172,11 @@ export function useFeed(rawKey: string, refresh: number, poll: boolean, lang: La
                   .split("&")[0]
               : undefined;
           const data = edition
-            ? { items: (await front(lang))[edition] }
+            ? { items: (await front())[edition] }
             : await request("/api/articles?" + params, undefined, controller.signal);
           if (!Array.isArray(data.items)) throw Error("Edition unavailable");
           if (controller.signal.aborted) return;
-          const chunk = forReader(data.items);
+          const chunk = [...data.items];
           if (part) chunk.sort((a, b) => part.indexOf(a.id) - part.indexOf(b.id));
           rows.push(...chunk);
           cursor += part ? part.length : data.items.length;
@@ -214,7 +209,7 @@ export function useFeed(rawKey: string, refresh: number, poll: boolean, lang: La
         set({
           ...old,
           key,
-          items: old.items.length ? old.items : forReader(fallback?.items || []),
+          items: old.items.length ? old.items : fallback?.items || [],
           updated: old.updated || fallback?.updated || 0,
           loading: false,
           error: true,
@@ -236,7 +231,7 @@ export function useFeed(rawKey: string, refresh: number, poll: boolean, lang: La
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("online", check);
     };
-  }, [key, memKey, rawKey, lang, refresh, next, poll, batch, group]);
+  }, [key, memKey, rawKey, refresh, next, poll, batch, group]);
   const cachedFallback = key ? feedMemoryCache.get(memKey)?.feed : undefined;
   return { ...(!key ? idle : key === feed.key ? feed : cachedFallback ?? blank), loadMore: () => more((v) => v + 1) };
 }

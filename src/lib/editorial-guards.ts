@@ -237,11 +237,56 @@ export function localizeCricketTextTe(text: string): string {
 }
 
 const TELUGU_SCRIPT_RE = /[\u0C00-\u0C7F]/;
+const TELUGU_LETTER_RE = /[\u0C05-\u0C39\u0C58-\u0C61]/;
+
+/** Returns true when text contains Telugu letters. */
+export function hasTeluguScript(text?: string | null): boolean {
+  return Boolean(text && TELUGU_LETTER_RE.test(text));
+}
 
 /** Returns true when an article has genuine non-Telugu English headline text. */
 export function hasEnglishHeadline(a: { titleEn?: string | null }): boolean {
   const t = (a.titleEn || "").trim();
   return t.length >= 4 && !TELUGU_SCRIPT_RE.test(t) && /[A-Za-z]/.test(t);
+}
+
+export interface TranslatedText {
+  title: string;
+  summary?: string;
+}
+
+/** Checks whether an article needs client/server translation to render cleanly in targetLang. */
+export function needsTranslation(
+  a: { titleEn?: string | null; titleTe?: string | null; summaryEn?: string | null; summaryTe?: string | null },
+  targetLang: "en" | "te",
+): boolean {
+  if (targetLang === "en") {
+    const summaryHasTe = TELUGU_SCRIPT_RE.test(a.summaryEn || "");
+    return !hasEnglishHeadline(a) || summaryHasTe;
+  }
+  const titleMissingTe = !hasTeluguScript(a.titleTe);
+  const summaryMissingTe = Boolean((a.summaryEn || "").trim().length >= 10 && !hasTeluguScript(a.summaryTe));
+  return titleMissingTe || summaryMissingTe;
+}
+
+/** Returns a shallow copy of an article with cached translation overlaid without changing id, order, media, or sourceUrl. */
+export function applyTranslationOverlay<
+  T extends { id: string; titleEn: string; titleTe: string; summaryEn: string; summaryTe: string },
+>(article: T, targetLang: "en" | "te", cache: Record<string, TranslatedText>): T {
+  const hit = cache[`${targetLang}:${article.id}`];
+  if (!hit) return article;
+  if (targetLang === "en") {
+    return {
+      ...article,
+      titleEn: hit.title || article.titleEn,
+      summaryEn: hit.summary || article.summaryEn,
+    };
+  }
+  return {
+    ...article,
+    titleTe: hit.title || article.titleTe,
+    summaryTe: hit.summary || article.summaryTe,
+  };
 }
 
 /** Counts unread stories across both internal DB stories and live RSS items. */

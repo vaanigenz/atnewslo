@@ -15,7 +15,7 @@ import {
   DEFAULT_STATE_ID,
   isAuthorizedEditorRole,
 } from "@/lib/editorial-guards";
-import { teluguReady, teluguLetters, englishLetters, isTelugu } from "@/lib/telugu";
+import { teluguReady, isTelugu } from "@/lib/telugu";
 import { mapDbRowToArticle, makeShortCode } from "@/lib/articles-repo";
 import { MARKAPUR_MANDALS, isValidMandalId } from "@/lib/markapur-data";
 
@@ -125,11 +125,7 @@ export async function GET(req: NextRequest) {
     if (published && f.edition !== "video" && !f.shortCode && !f.story && !f.ids && !f.q) {
       query = query.not("image_url", "is", null).neq("image_url", "");
     }
-    // Filter before .range() so untranslated wire items cannot crowd out Telugu stories.
-    if (published && f.lang === "te") {
-      for (const field of ["title_te", "summary_te"])
-        query = query.filter(field, "match", teluguLetters).not(field, "match", englishLetters);
-    }
+    // Always return the exact same published story list for both Telugu and English (language is strictly a translation layer).
     if (author) query = query.eq("author_id", author);
     if (f.status === "queue")
       query = query.in("status", ["submitted", "draft", "l1_verified", "l2_verified"]);

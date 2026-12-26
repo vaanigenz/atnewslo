@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const { findMandalsByPincode, isValidIndianPincode, MARKAPUR_MANDALS, MANDAL_PINCODES } = require("../../../.test-dist/markapur-data.js");
-const { normalizeIndianPhone, isLiveCricketMatch, cricketMatchProgressScore, parseCricinfoLiveRss, localizeCricketTextTe, hasEnglishHeadline, countUnreadStories, filterUnreadStories, isValidReporterIdCode, initialSignupRole } = require("../../../.test-dist/editorial-guards.js");
+const { normalizeIndianPhone, isLiveCricketMatch, cricketMatchProgressScore, parseCricinfoLiveRss, localizeCricketTextTe, hasEnglishHeadline, hasTeluguScript, needsTranslation, applyTranslationOverlay, countUnreadStories, filterUnreadStories, isValidReporterIdCode, initialSignupRole } = require("../../../.test-dist/editorial-guards.js");
 const { classifyTeluguState } = require("../../../.test-dist/telugu-news.js");
 const { newsTopics } = require("../../../.test-dist/telugu.js");
 const { attachPublisherPhotos, hasMismatchedPublisherUrl } = require("../../../.test-dist/rss-parser.js");
@@ -229,9 +229,50 @@ test("localizeCricketTextTe translates teams and statuses cleanly into Telugu", 
   );
 });
 
-test("hasEnglishHeadline keeps genuine English articles and filters out Telugu-only RSS slides", () => {
+test("hasEnglishHeadline keeps genuine English articles and detects Telugu headlines", () => {
   assert.equal(hasEnglishHeadline({ titleEn: "Shafali Verma leads India Women to victory in 1st T20I" }), true);
   assert.equal(hasEnglishHeadline({ titleEn: "IND W vs SA W: భారత్–దక్షిణాఫ్రికా తొలి టీ20" }), false);
   assert.equal(hasEnglishHeadline({ titleEn: "సైబర్ దాడి ముప్పు" }), false);
   assert.equal(hasEnglishHeadline({ titleEn: "" }), false);
+});
+
+test("needsTranslation and applyTranslationOverlay keep exact same story across TE and EN", () => {
+  const teOnlyPress = {
+    id: "press-hmtv-1",
+    titleEn: "మార్కాపురంలో కొత్త రోడ్డు పనులు ప్రారంభం",
+    titleTe: "మార్కాపురంలో కొత్త రోడ్డు పనులు ప్రారంభం",
+    summaryEn: "Local report published by HMTV.",
+    summaryTe: "హెచ్‌ఎంటీవీ ద్వారా ప్రచురితమైన స్థానిక వార్త.",
+    imageUrl: "https://example.com/a.jpg",
+    sourceUrl: "https://example.com/story",
+  };
+  assert.equal(hasTeluguScript(teOnlyPress.titleTe), true);
+  assert.equal(hasTeluguScript("Markapuram road works begin"), false);
+  assert.equal(needsTranslation(teOnlyPress, "en"), true);
+  assert.equal(needsTranslation(teOnlyPress, "te"), false);
+
+  const overlaidEn = applyTranslationOverlay(teOnlyPress, "en", {
+    "en:press-hmtv-1": { title: "New road works begin in Markapuram" },
+  });
+  assert.equal(overlaidEn.id, teOnlyPress.id);
+  assert.equal(overlaidEn.imageUrl, teOnlyPress.imageUrl);
+  assert.equal(overlaidEn.sourceUrl, teOnlyPress.sourceUrl);
+  assert.equal(overlaidEn.titleEn, "New road works begin in Markapuram");
+  assert.equal(overlaidEn.summaryEn, "Local report published by HMTV.");
+
+  const enOnly = {
+    id: "db-2",
+    titleEn: "Heavy rain forecast for Prakasam district",
+    titleTe: "Heavy rain forecast for Prakasam district",
+    summaryEn: "IMD issued a yellow alert for coastal and nearby districts.",
+    summaryTe: "",
+  };
+  assert.equal(needsTranslation(enOnly, "en"), false);
+  assert.equal(needsTranslation(enOnly, "te"), true);
+  const overlaidTe = applyTranslationOverlay(enOnly, "te", {
+    "te:db-2": { title: "ప్రకాశం జిల్లాలో భారీ వర్ష సూచన", summary: "IMD ఎల్లో అలర్ట్ జారీ చేసింది." },
+  });
+  assert.equal(overlaidTe.id, enOnly.id);
+  assert.equal(overlaidTe.titleTe, "ప్రకాశం జిల్లాలో భారీ వర్ష సూచన");
+  assert.equal(overlaidTe.summaryTe, "IMD ఎల్లో అలర్ట్ జారీ చేసింది.");
 });
