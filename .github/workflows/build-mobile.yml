@@ -5,6 +5,8 @@ on:
     paths:
       - "mobile-shell/**"
       - "public/brand/icon-512.png"
+      - "public/brand/icon-512-maskable.png"
+      - "public/brand/icon-1024.png"
       - ".github/workflows/build-mobile.yml"
   workflow_dispatch:
     inputs:
@@ -61,7 +63,7 @@ jobs:
         with:
           node-version: "22"
       - run: npm ci
-      - run: npm run ios
+      - run: npm run ios && node brand.mjs
       - working-directory: mobile-shell/ios/App
         run: xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO build
       - uses: actions/upload-artifact@v4
