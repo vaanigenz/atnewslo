@@ -158,36 +158,66 @@ export function Story({
   const [commentCount, setCommentCount] = useState<number | null>(null);
 
   useEffect(() => {
-    setCanSpeak(typeof window !== "undefined" && "speechSynthesis" in window);
+    const win = window as unknown as { ATNativeTTS?: { speak: (t: string, l: string) => boolean; stop: () => void } };
+    setCanSpeak(Boolean(win.ATNativeTTS) || "speechSynthesis" in window);
   }, []);
+
+  const stopAudio = () => {
+    const win = window as unknown as { ATNativeTTS?: { stop: () => void } };
+    try {
+      win.ATNativeTTS?.stop();
+    } catch {
+      // Ignore native bridge error
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+  };
 
   // Stop audio readout automatically when leaving card or changing language
   useEffect(() => {
-    if (!active && speaking && typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
+    if (!active && speaking) {
+      stopAudio();
       setSpeaking(false);
     }
   }, [active, speaking]);
   useEffect(() => {
+    const onDone = () => setSpeaking(false);
+    window.addEventListener("at-tts-done", onDone);
     return () => {
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-      }
+      window.removeEventListener("at-tts-done", onDone);
+      stopAudio();
     };
   }, []);
 
   function toggleSpeak() {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    if (typeof window === "undefined") return;
+    const win = window as unknown as { ATNativeTTS?: { speak: (t: string, l: string) => boolean; stop: () => void } };
     if (speaking) {
-      window.speechSynthesis.cancel();
+      stopAudio();
       setSpeaking(false);
       return;
     }
+    const text = `${title(a, lang)}. ${summary(a, lang)}`.trim();
+    const langTag = te ? "te-IN" : "en-IN";
+    // 1. Prefer native Android TTS bridge inside Capacitor APK (Android WebView omits window.speechSynthesis)
+    if (win.ATNativeTTS) {
+      try {
+        const started = win.ATNativeTTS.speak(text, langTag);
+        if (started) {
+          setSpeaking(true);
+          return;
+        }
+      } catch {
+        // Fall through to browser speechSynthesis
+      }
+    }
+    // 2. Fallback to browser Web Speech Synthesis (Chrome / iOS Safari)
+    if (!("speechSynthesis" in window)) return;
     try {
       window.speechSynthesis.cancel();
-      const text = `${title(a, lang)}. ${summary(a, lang)}`.trim();
       const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = te ? "te-IN" : "en-IN";
+      utter.lang = langTag;
       utter.rate = 0.96;
       utter.onend = () => setSpeaking(false);
       utter.onerror = () => setSpeaking(false);

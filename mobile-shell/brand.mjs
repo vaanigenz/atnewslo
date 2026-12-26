@@ -24,7 +24,7 @@ if (existsSync(main)) {
     copyFileSync("../public/brand/icon-512.png", path.join(resDir, "drawable/atnewslo.png"));
   }
 
-  // 2. Keep AndroidManifest.xml wired to proper adaptive @mipmap/ic_launcher + security hardening
+  // 2. Keep AndroidManifest.xml wired to proper adaptive @mipmap/ic_launcher + security hardening + Android 11+ TTS query
   const manifest = path.join(main, "AndroidManifest.xml");
   let manifestXml = readFileSync(manifest, "utf8");
   manifestXml = manifestXml
@@ -33,6 +33,12 @@ if (existsSync(main)) {
     .replace('android:allowBackup="true"', 'android:allowBackup="false" android:usesCleartextTraffic="false"');
   if (!manifestXml.includes("usesCleartextTraffic")) {
     manifestXml = manifestXml.replace("<application", '<application android:usesCleartextTraffic="false"');
+  }
+  if (!manifestXml.includes("TTS_SERVICE")) {
+    manifestXml = manifestXml.replace(
+      "</manifest>",
+      `    <queries>\n        <intent>\n            <action android:name="android.intent.action.TTS_SERVICE" />\n        </intent>\n    </queries>\n</manifest>`,
+    );
   }
   writeFileSync(manifest, manifestXml);
 
@@ -70,7 +76,10 @@ if (existsSync(main)) {
 
 import android.graphics.Color;
 import android.os.Bundle;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import android.view.View;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.graphics.Insets;
@@ -79,11 +88,72 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
+import java.util.Locale;
 
 public class MainActivity extends BridgeActivity {
+    private TextToSpeech tts;
+    private volatile boolean ttsReady = false;
+
+    private final class TtsBridge {
+        @JavascriptInterface
+        public boolean speak(String text, String langTag) {
+            if (tts == null || !ttsReady || text == null || text.trim().isEmpty()) return false;
+            runOnUiThread(() -> {
+                try {
+                    Locale loc = (langTag != null && langTag.toLowerCase(Locale.ROOT).startsWith("te"))
+                        ? Locale.forLanguageTag("te-IN")
+                        : Locale.forLanguageTag("en-IN");
+                    int avail = tts.setLanguage(loc);
+                    if (avail == TextToSpeech.LANG_MISSING_DATA || avail == TextToSpeech.LANG_NOT_SUPPORTED) {
+                        tts.setLanguage(Locale.forLanguageTag("en-IN"));
+                    }
+                    tts.setSpeechRate(0.96f);
+                    tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "atnewslo-story");
+                } catch (Exception ignored) {
+                }
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public void stop() {
+            if (tts == null) return;
+            runOnUiThread(() -> {
+                try {
+                    tts.stop();
+                } catch (Exception ignored) {
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public boolean isAvailable() {
+            return ttsReady;
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        // Native free Telugu/English TTS engine (Android WebView omits window.speechSynthesis)
+        try {
+            tts = new TextToSpeech(this, status -> {
+                ttsReady = (status == TextToSpeech.SUCCESS);
+                if (ttsReady && tts != null) {
+                    tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                        @Override public void onStart(String utteranceId) {}
+                        @Override public void onDone(String utteranceId) { notifyTtsDone(); }
+                        @Override public void onError(String utteranceId) { notifyTtsDone(); }
+                    });
+                }
+            });
+            WebView wv = getBridge() != null ? getBridge().getWebView() : null;
+            if (wv != null) {
+                wv.addJavascriptInterface(new TtsBridge(), "ATNativeTTS");
+            }
+        } catch (Exception ignored) {
+        }
 
         // Keep WebView cleanly clear of Android status bar & gesture navigation bar on all versions (Android 7–16)
         View root = findViewById(android.R.id.content);
@@ -112,6 +182,31 @@ public class MainActivity extends BridgeActivity {
                 }
             }
         });
+    }
+
+    private void notifyTtsDone() {
+        runOnUiThread(() -> {
+            try {
+                WebView wv = getBridge() != null ? getBridge().getWebView() : null;
+                if (wv != null) {
+                    wv.evaluateJavascript("window.dispatchEvent(new CustomEvent('at-tts-done'))", null);
+                }
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    @Override
+    public void onDestroy() {
+        try {
+            if (tts != null) {
+                tts.stop();
+                tts.shutdown();
+                tts = null;
+            }
+        } catch (Exception ignored) {
+        }
+        super.onDestroy();
     }
 }
 `,
