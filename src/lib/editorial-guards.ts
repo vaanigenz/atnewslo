@@ -236,6 +236,14 @@ export function localizeCricketTextTe(text: string): string {
   return out;
 }
 
+const TELUGU_SCRIPT_RE = /[\u0C00-\u0C7F]/;
+
+/** Returns true when an article has genuine non-Telugu English headline text. */
+export function hasEnglishHeadline(a: { titleEn?: string | null }): boolean {
+  const t = (a.titleEn || "").trim();
+  return t.length >= 4 && !TELUGU_SCRIPT_RE.test(t) && /[A-Za-z]/.test(t);
+}
+
 /** Counts unread stories across both internal DB stories and live RSS items. */
 export function countUnreadStories(items: Array<{ id: string }>, readIds: string[]): number {
   const seen = new Set(readIds);

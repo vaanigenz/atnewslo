@@ -31,7 +31,7 @@ import { BrowserAlerts } from "./BrowserAlerts";
 import { clearFrontCache, labels, request, save, stored, summary, time, title, useFeed, type Edition } from "./reader-data";
 import { MARKAPUR_MANDALS } from "@/lib/markapur-data";
 import { getSupabaseBrowser } from "@/lib/supabase";
-import { countUnreadStories, filterUnreadStories } from "@/lib/editorial-guards";
+import { countUnreadStories, filterUnreadStories, hasEnglishHeadline } from "@/lib/editorial-guards";
 import { districtHeadline, newsTopics, teluguName } from "@/lib/telugu";
 import type { DistrictLink } from "@/lib/rss-parser";
 import type { LiveNewsArticle } from "@/lib/telugu-news";
@@ -565,6 +565,12 @@ export function NewsApp() {
   );
 
   const mergedLatest: Article[] = useMemo(() => {
+    // In English mode, exclude Telugu-only RSS slides so switching to English shows genuine English news!
+    if (lang === "en") {
+      return latest.items
+        .filter((x) => hasEnglishHeadline(x))
+        .sort((x, y) => Date.parse(y.publishedISO || "") - Date.parse(x.publishedISO || ""));
+    }
     const seenUrls = new Set(latest.items.map((x) => x.sourceUrl).filter(Boolean));
     const seenTitles = new Set(latest.items.map((x) => x.titleTe.trim().toLowerCase()));
     const fresh = liveRssSlides.filter(
@@ -573,12 +579,15 @@ export function NewsApp() {
     return [...fresh, ...latest.items].sort(
       (x, y) => Date.parse(y.publishedISO || "") - Date.parse(x.publishedISO || ""),
     );
-  }, [latest.items, liveRssSlides]);
+  }, [lang, latest.items, liveRssSlides]);
 
   const rows: Article[] = useMemo(() => {
     if (!feedKey) return [];
     let list: Article[] = [...feed.items];
-    if (page === "local") {
+    if (lang === "en") {
+      // English mode: show genuine English articles (exclude Telugu-only RSS feeds)
+      list = list.filter((x) => hasEnglishHeadline(x));
+    } else if (page === "local") {
       const base = category === "press" ? [] : list;
       const seenUrls = new Set(base.map((x) => x.sourceUrl).filter(Boolean));
       list = [
@@ -613,7 +622,7 @@ export function NewsApp() {
       return filterUnreadStories(list, snapshot);
     }
     return list;
-  }, [feedKey, feed.items, page, category, pressSlides, liveRssSlides, viralOnly, unreadOnly, unreadSnapshot, readIds]);
+  }, [lang, feedKey, feed.items, page, category, pressSlides, liveRssSlides, viralOnly, unreadOnly, unreadSnapshot, readIds]);
 
   // Safe current index
   const index = position < rows.length ? position : 0;

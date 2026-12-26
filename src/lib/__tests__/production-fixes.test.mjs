@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const { findMandalsByPincode, isValidIndianPincode, MARKAPUR_MANDALS, MANDAL_PINCODES } = require("../../../.test-dist/markapur-data.js");
-const { normalizeIndianPhone, isLiveCricketMatch, cricketMatchProgressScore, parseCricinfoLiveRss, localizeCricketTextTe, countUnreadStories, filterUnreadStories, isValidReporterIdCode, initialSignupRole } = require("../../../.test-dist/editorial-guards.js");
+const { normalizeIndianPhone, isLiveCricketMatch, cricketMatchProgressScore, parseCricinfoLiveRss, localizeCricketTextTe, hasEnglishHeadline, countUnreadStories, filterUnreadStories, isValidReporterIdCode, initialSignupRole } = require("../../../.test-dist/editorial-guards.js");
 const { classifyTeluguState } = require("../../../.test-dist/telugu-news.js");
 const { newsTopics } = require("../../../.test-dist/telugu.js");
 const { attachPublisherPhotos, hasMismatchedPublisherUrl } = require("../../../.test-dist/rss-parser.js");
@@ -227,4 +227,11 @@ test("localizeCricketTextTe translates teams and statuses cleanly into Telugu", 
     localizeCricketTextTe("Maharashtra need 58 runs in 49 balls"),
     "Maharashtra 49 బంతుల్లో 58 పరుగులు అవసరం",
   );
+});
+
+test("hasEnglishHeadline keeps genuine English articles and filters out Telugu-only RSS slides", () => {
+  assert.equal(hasEnglishHeadline({ titleEn: "Shafali Verma leads India Women to victory in 1st T20I" }), true);
+  assert.equal(hasEnglishHeadline({ titleEn: "IND W vs SA W: భారత్–దక్షిణాఫ్రికా తొలి టీ20" }), false);
+  assert.equal(hasEnglishHeadline({ titleEn: "సైబర్ దాడి ముప్పు" }), false);
+  assert.equal(hasEnglishHeadline({ titleEn: "" }), false);
 });

@@ -415,10 +415,12 @@ export function HomeView({
           <ChevronRight size={18} />
         </button>
 
-        {/* Live photo-rich Telugu State News desk */}
-        <div className="rn-home-live">
-          <LiveStateNews te={te} lite={lite} limit={6} />
-        </div>
+        {/* Live photo-rich Telugu State News desk (shown only in Telugu mode so English stays 100% English!) */}
+        {te && (
+          <div className="rn-home-live">
+            <LiveStateNews te={te} lite={lite} limit={6} />
+          </div>
+        )}
 
         {/* Recent headlines list */}
         {latestItems.length > 0 && (
