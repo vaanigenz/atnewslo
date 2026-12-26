@@ -76,7 +76,7 @@ export default function AdvertisePage() {
   }
 
   return (
-    <main className="mx-auto min-h-dvh max-w-xl bg-[var(--paper)] px-4 py-6 text-[var(--ink)]">
+    <main className="mx-auto min-h-dvh max-w-xl bg-[var(--paper)] px-4 pt-[calc(env(safe-area-inset-top)+16px)] pb-[calc(env(safe-area-inset-bottom)+28px)] text-[var(--ink)]">
       <header className="mb-6 flex items-center justify-between">
         <Link
           href="/"

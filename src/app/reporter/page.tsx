@@ -448,8 +448,8 @@ export default function ReporterPortalPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF9F6] text-[#111827]">
-      <header className="bg-[#062356] text-white px-4 h-14 flex items-center justify-between">
+    <div className="min-h-dvh bg-[#EDF2F9] text-[#111827] pb-[calc(env(safe-area-inset-bottom)+28px)]">
+      <header className="sticky top-0 z-20 bg-[#062356] text-white border-b-2 border-[#FFD000] px-4 pt-[calc(env(safe-area-inset-top)+10px)] pb-3 min-h-[calc(56px+env(safe-area-inset-top))] flex items-center justify-between gap-2">
         <div className="flex items-center gap-3">
           <Link
             href="/"

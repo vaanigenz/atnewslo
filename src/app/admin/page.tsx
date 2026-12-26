@@ -807,7 +807,7 @@ export default function AdminCmsPage() {
       {/* Main Content Area */}
       <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
         {/* Top Bar */}
-        <header className="sticky top-0 z-20 bg-[#062356] lg:bg-white border-b border-[#FFD000]/25 lg:border-slate-200 px-4 h-14 flex items-center justify-between gap-3">
+        <header className="sticky top-0 z-20 bg-[#062356] lg:bg-white border-b border-[#FFD000]/25 lg:border-slate-200 px-4 pt-[calc(env(safe-area-inset-top)+10px)] pb-3 lg:pt-0 lg:pb-0 min-h-[calc(56px+env(safe-area-inset-top))] lg:min-h-14 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <Link href="/" className="lg:hidden">
               <BrandLogo inverted compact />

@@ -304,9 +304,9 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-dvh bg-[#F8F7F3] text-[#10203A] flex flex-col">
+    <div className="min-h-dvh bg-[#EDF2F9] text-[#10203A] flex flex-col pb-[calc(env(safe-area-inset-bottom)+24px)]">
       {/* Clean top bar */}
-      <header className="h-14 bg-white border-b-2 border-[#FFD000] px-4 flex items-center justify-between">
+      <header className="sticky top-0 z-20 min-h-[calc(56px+env(safe-area-inset-top))] pt-[calc(env(safe-area-inset-top)+10px)] pb-3 bg-white border-b-2 border-[#FFD000] px-4 flex items-center justify-between">
         <Link
           href="/"
           aria-label={t("Back to home", "హోమ్‌కు తిరిగి వెళ్ళండి")}
