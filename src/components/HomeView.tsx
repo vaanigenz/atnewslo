@@ -1,6 +1,6 @@
 "use client";
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowRight, Briefcase, CalendarDays, ChevronRight, Compass, Landmark, Map as MapIcon, Play, PlusSquare, RefreshCw, UserRound } from "lucide-react";
+import { ArrowRight, Briefcase, CalendarDays, ChevronRight, Compass, Landmark, Map as MapIcon, Play, Plus, RefreshCw, UserRound } from "lucide-react";
 import { LiveStateNews } from "./LiveStateNews";
 import { title, time } from "./reader-data";
 import type { Article, Lang } from "@/lib/types";
@@ -186,7 +186,7 @@ export function HomeView({
 
   return (
     <div className="rn-home-wrap">
-      {/* Option A White Masthead: Account left | Exact HD 3D AT@NewsLo logo center | + right */}
+      {/* Broadcast Navy Masthead: Gold-trimmed Profile left | Elevated HD AT@NewsLo pill center | Bright Blue + right */}
       <header className="rn-black-mast rn-home-mast">
         <button
           type="button"
@@ -194,7 +194,9 @@ export function HomeView({
           onClick={onOpenAccount}
           aria-label={t("Account and menu", "ఖాతా మరియు మెనూ")}
         >
-          <UserRound size={23} strokeWidth={1.9} />
+          <span className="rn-mast-badge is-profile">
+            <UserRound size={20} strokeWidth={2.5} />
+          </span>
         </button>
 
         <button
@@ -205,7 +207,7 @@ export function HomeView({
         >
           <h1 className="sr-only">AT@NewsLo — Voice of the Local</h1>
           <img
-            src="/brand/wordmark.png"
+            src="/brand/wordmark-transparent.png"
             alt="AT@NewsLo — Voice of the Local"
             className="rn-mast-logo-img"
             decoding="async"
@@ -218,7 +220,9 @@ export function HomeView({
           onClick={onOpenPost}
           aria-label={t("Post local news", "వార్త పంపండి")}
         >
-          <PlusSquare size={22} strokeWidth={1.9} />
+          <span className="rn-mast-badge is-post">
+            <Plus size={22} strokeWidth={3.1} />
+          </span>
         </button>
       </header>
 
