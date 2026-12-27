@@ -3,12 +3,26 @@ import { useState, type FormEvent } from "react";
 
 export function SupportForm({ deletion = false }: { deletion?: boolean }) {
   const [busy, setBusy] = useState(false);
+  const [topic, setTopic] = useState("help");
+  const [privacyRight, setPrivacyRight] = useState("access");
   const [ticket, setTicket] = useState("");
   const [error, setError] = useState("");
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
-    const body = Object.fromEntries(new FormData(event.currentTarget));
+    const raw = Object.fromEntries(new FormData(event.currentTarget));
+    const rightLabels: Record<string, string> = {
+      access: "Data Access (Sec 11)",
+      correction: "Data Correction (Sec 12)",
+      withdraw: "Withdraw Consent (Sec 6)",
+      nominee: "Nominee Request (Sec 14)",
+      general: "General Privacy Query",
+    };
+    const msg =
+      !deletion && raw.kind === "privacy"
+        ? `[${rightLabels[privacyRight] || "Privacy"}] ${String(raw.message || "").trim()}`.slice(0, 1500)
+        : String(raw.message || "");
+    const body = { kind: raw.kind, email: raw.email, message: msg };
     setBusy(true);
     setError("");
     try {
@@ -42,14 +56,37 @@ export function SupportForm({ deletion = false }: { deletion?: boolean }) {
       {deletion ? (
         <input type="hidden" name="kind" value="deletion" />
       ) : (
-        <label>
-          విషయం · Topic
-          <select className={field} name="kind">
-            <option value="help">సహాయం · Help</option>
-            <option value="correction">వార్త సవరణ · Correction or complaint</option>
-            <option value="privacy">గోప్యత · Privacy</option>
-          </select>
-        </label>
+        <>
+          <label>
+            విషయం · Topic
+            <select
+              className={field}
+              name="kind"
+              value={topic}
+              onChange={(e) => setTopic(e.target.value)}
+            >
+              <option value="help">సహాయం · Help</option>
+              <option value="correction">వార్త సవరణ · Correction or complaint</option>
+              <option value="privacy">గోప్యత · Privacy &amp; DPDP rights</option>
+            </select>
+          </label>
+          {topic === "privacy" && (
+            <label>
+              గోప్యతా అభ్యర్థన · Rights request type
+              <select
+                className={field}
+                value={privacyRight}
+                onChange={(e) => setPrivacyRight(e.target.value)}
+              >
+                <option value="access">Access my data (Sec 11)</option>
+                <option value="correction">Correct my data (Sec 12)</option>
+                <option value="withdraw">Withdraw consent (Sec 6)</option>
+                <option value="nominee">Record a nominee (Sec 14)</option>
+                <option value="general">Other privacy question</option>
+              </select>
+            </label>
+          )}
+        </>
       )}
       <label>
         ఈమెయిల్ · {deletion ? "Account email" : "Reply email"}
@@ -67,8 +104,8 @@ export function SupportForm({ deletion = false }: { deletion?: boolean }) {
         />
       </label>
       <p>
-        పాస్‌వర్డ్‌లు, ఓటీపీలు పంపవద్దు. Leave out passwords, codes, payment and ID details. We store your
-        email and request for follow-up.{" "}
+        పాస్‌వర్డ్‌లు, ఓటీపీలు పంపవద్దు. Leave out passwords, codes, payment and ID details. We acknowledge
+        within 48 hours and aim to resolve privacy requests within 30 days (max 90 days).{" "}
         <a href="/privacy" className="underline">
           Privacy policy
         </a>

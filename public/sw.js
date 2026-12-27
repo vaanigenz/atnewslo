@@ -1,4 +1,4 @@
-const CACHE_NAME = "atnewslo-v16";
+const CACHE_NAME = "atnewslo-v17";
 self.addEventListener("install", (e) =>
   e.waitUntil(
     (async () => {

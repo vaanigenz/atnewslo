@@ -40,6 +40,7 @@ export default function LoginPage() {
   const [mandalId, setMandalId] = useState("markapuram");
   const [phone, setPhone] = useState("");
   const [details, setDetails] = useState("");
+  const [dpdpConsent, setDpdpConsent] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -151,6 +152,15 @@ export default function LoginPage() {
     }
     if (password.length < 6) {
       setErrorMsg(t("Password must be at least 6 characters.", "పాస్‌వర్డ్ కనీసం 6 అక్షరాలు ఉండాలి."));
+      return;
+    }
+    if (!dpdpConsent) {
+      setErrorMsg(
+        t(
+          "Please confirm you are 18+ and agree to the Privacy Notice.",
+          "మీ వయస్సు 18+ అని మరియు గోప్యతా నోటీసుకు అంగీకరిస్తున్నారని నిర్ధారించండి.",
+        ),
+      );
       return;
     }
 
@@ -653,6 +663,31 @@ export default function LoginPage() {
                   </div>
                 </div>
               )}
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+                <p className="text-[11px] leading-relaxed text-slate-600 m-0">
+                  {t(
+                    "Data notice: We use your name, email and password to create and secure your account. For Reporter requests, your ID, mandal and phone are used only for team verification.",
+                    "డేటా నోటీసు: మీ పేరు, ఇమెయిల్, పాస్‌వర్డ్ మీ ఖాతా కోసం మాత్రమే వాడతాము. రిపోర్టర్ అభ్యర్థనల కోసం మీ ఐడి, మండలం, ఫోన్ నంబర్ బృందం పరిశీలనకు మాత్రమే వాడతాము.",
+                  )}
+                </p>
+                <label className="flex items-start gap-2 text-xs text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={dpdpConsent}
+                    onChange={(e) => setDpdpConsent(e.target.checked)}
+                    required
+                    className="mt-0.5 h-4 w-4 accent-[#062356]"
+                  />
+                  <span>
+                    {t("I confirm I am 18+ and agree to the ", "నా వయస్సు 18+ అని, నేను ")}
+                    <Link href="/privacy" className="font-bold text-[#062356] underline">
+                      {t("Privacy Notice", "గోప్యతా నోటీసు")}
+                    </Link>
+                    {t(".", "కు అంగీకరిస్తున్నాను.")}
+                  </span>
+                </label>
+              </div>
 
               <button
                 type="submit"
