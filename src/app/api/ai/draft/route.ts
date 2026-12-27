@@ -33,10 +33,7 @@ export async function POST(req: NextRequest) {
     }
     const draft = await generateBilingualNewsDraft(body.rawText, body.sourceName);
     return NextResponse.json({ ok: true, draft });
-  } catch (err) {
-    return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : "Invalid request" },
-      { status: 400 }
-    );
+  } catch {
+    return NextResponse.json({ ok: false, error: "Invalid request." }, { status: 400 });
   }
 }

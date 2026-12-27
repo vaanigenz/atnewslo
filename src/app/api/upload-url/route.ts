@@ -42,10 +42,7 @@ export async function POST(req: NextRequest) {
     const key = `news/${new Date().toISOString().slice(0, 10)}/${Date.now()}-${safe}`;
     const result = await createR2PresignedUpload(key, contentType, bytes);
     return NextResponse.json({ ok: true, ...result });
-  } catch (err) {
-    return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : "Bad request" },
-      { status: 400 }
-    );
+  } catch {
+    return NextResponse.json({ ok: false, error: "Invalid upload request." }, { status: 400 });
   }
 }

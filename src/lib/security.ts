@@ -1,7 +1,14 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "./supabase";
-import { isAuthorizedEditorRole } from "./editorial-guards";
+import {
+  isAllowedCsrfOrigin,
+  isAuthorizedEditorRole,
+  isSafeExternalUrl,
+  isSafeHttpsUrl,
+} from "./editorial-guards";
+
+export { isAllowedCsrfOrigin, isSafeExternalUrl, isSafeHttpsUrl };
 
 export const ADMIN_KEY_COOKIE = "at_admin_key";
 const ADMIN_KEY_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
@@ -72,6 +79,7 @@ export function getClientIp(req: NextRequest): string {
  * Lightweight zero-cost in-memory rate limiter (bounded Map, auto-prunes expired entries).
  * For multi-region scale beyond 20k MAU, swap for Upstash Redis.
  */
+// shortcut: per-instance RAM resets on serverless cold starts; upgrade to Upstash Redis free tier if abuse appears.
 export function checkRateLimit(
   key: string,
   maxRequests: number,
@@ -153,8 +161,17 @@ export async function getAuthenticatedUser(req: NextRequest): Promise<AuthContex
 
 // Automation credentials are checked only by the two scheduled routes.
 async function authorize(req: NextRequest, reporter: boolean) {
-  // Server-verified Admin Secret Key (ADMIN_ACCESS_KEY env var, HttpOnly HMAC cookie or header)
-  if (hasValidAdminKeyAccess(req)) return null;
+  // shortcut: shared ADMIN_ACCESS_KEY bypasses per-user identity; require individual editor login alongside key for multi-staff teams.
+  if (hasValidAdminKeyAccess(req)) {
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      logAuditEvent("auth.admin_key_access", {
+        path: req.nextUrl.pathname,
+        method: req.method,
+        ip: getClientIp(req),
+      });
+    }
+    return null;
+  }
   const user = await getAuthenticatedUser(req);
   if (!user) return NextResponse.json({ ok: false, error: "Please sign in." }, { status: 401 });
   if (isAuthorizedEditorRole(user.role) || (reporter && user.role === "reporter")) return null;
@@ -166,32 +183,6 @@ export function requireEditorOrAdmin(req: NextRequest) {
 }
 export function requireVerifiedUserOrEditor(req: NextRequest) {
   return authorize(req, true);
-}
-
-const PRIVATE_HOST_RE =
-  /^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|169\.254\.\d+\.\d+|\[::1\]|::1|\[?f[cd][0-9a-f]{2}:|\[?fe80:)/i;
-
-/** SSRF guard: allows only public http(s) URLs with no embedded credentials or private/metadata hosts. */
-export function isSafeExternalUrl(raw: string): boolean {
-  try {
-    const u = new URL(raw.trim());
-    if (u.protocol !== "https:" && u.protocol !== "http:") return false;
-    if (u.username || u.password) return false;
-    if (!u.hostname || PRIVATE_HOST_RE.test(u.hostname)) return false;
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** Verifies browser Origin matches the request host to block cross-origin CSRF mutations. */
-export function isAllowedCsrfOrigin(origin: string | null, host: string | null): boolean {
-  if (!origin || !host) return true;
-  try {
-    return new URL(origin).host === host;
-  } catch {
-    return false;
-  }
 }
 
 const SECRET_KEY_RE = /key|token|secret|password|auth|cookie/i;

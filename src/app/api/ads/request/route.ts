@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSupabaseAdmin } from "@/lib/supabase";
-import { checkRateLimit, getClientIp, rateLimitResponse, requireEditorOrAdmin } from "@/lib/security";
+import { checkRateLimit, getClientIp, isSafeHttpsUrl, logAuditEvent, rateLimitResponse, requireEditorOrAdmin } from "@/lib/security";
 import { DEFAULT_DISTRICT_ID, normalizeIndianPhone } from "@/lib/editorial-guards";
 
 const CreateAdSchema = z.object({
@@ -19,7 +19,7 @@ const CreateAdSchema = z.object({
   adFormat: z.enum(["card", "full_image", "video"]).default("card"),
   headline: z.string().trim().min(4).max(140),
   details: z.string().trim().max(400).optional(),
-  mediaUrl: z.string().url().optional().or(z.literal("")),
+  mediaUrl: z.string().refine(isSafeHttpsUrl, "Use a valid public https:// URL.").optional().or(z.literal("")),
   budgetInr: z.number().int().min(100).max(500000).default(500)
 });
 
@@ -57,13 +57,14 @@ export async function POST(req: NextRequest) {
       .select("id,status,created_at")
       .single();
 
-    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+    if (error) {
+      logAuditEvent("ads.create_failed", { code: error.code });
+      return NextResponse.json({ ok: false, error: "Could not save ad request." }, { status: 400 });
+    }
     return NextResponse.json({ ok: true, request: data }, { status: 201 });
   } catch (err) {
-    return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : "Invalid ad booking request" },
-      { status: 400 }
-    );
+    const message = err instanceof z.ZodError ? err.issues[0]?.message || "Invalid ad booking request." : "Invalid ad booking request.";
+    return NextResponse.json({ ok: false, error: message }, { status: 400 });
   }
 }
 
@@ -80,7 +81,10 @@ export async function GET(req: NextRequest) {
     .order("created_at", { ascending: false })
     .limit(50);
 
-  if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+  if (error) {
+    logAuditEvent("ads.list_failed", { code: error.code });
+    return NextResponse.json({ ok: false, error: "Could not load ad requests." }, { status: 500 });
+  }
   return NextResponse.json({ ok: true, items: data || [] });
 }
 
@@ -100,12 +104,12 @@ export async function PATCH(req: NextRequest) {
       .select("*")
       .single();
 
-    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+    if (error) {
+      logAuditEvent("ads.update_failed", { code: error.code });
+      return NextResponse.json({ ok: false, error: "Could not update ad request." }, { status: 400 });
+    }
     return NextResponse.json({ ok: true, item: data });
-  } catch (err) {
-    return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : "Invalid update" },
-      { status: 400 }
-    );
+  } catch {
+    return NextResponse.json({ ok: false, error: "Invalid update." }, { status: 400 });
   }
 }

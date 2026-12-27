@@ -2,7 +2,7 @@ import { notifyWeb } from "@/lib/browser-alerts";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSupabaseAdmin } from "@/lib/supabase";
-import { requireEditorOrAdmin } from "@/lib/security";
+import { logAuditEvent, requireEditorOrAdmin } from "@/lib/security";
 import { isValidMandalId } from "@/lib/markapur-data";
 import { DEFAULT_DISTRICT_ID } from "@/lib/editorial-guards";
 
@@ -93,7 +93,8 @@ export async function POST(req: NextRequest) {
 
       const { data: tokenRows, error: tokErr } = await tokenQuery;
       if (tokErr) {
-        return NextResponse.json({ ok: false, error: tokErr.message }, { status: 500 });
+        logAuditEvent("push.token_query_failed", { code: tokErr.code });
+        return NextResponse.json({ ok: false, error: "Could not load subscribers." }, { status: 500 });
       }
 
       for (const row of tokenRows || [])
@@ -115,13 +116,33 @@ export async function POST(req: NextRequest) {
         );
       url = "/?story=" + encodeURIComponent(data.slug);
     }
+    // Reserve the daily-cap slot before sending so two rapid taps cannot both pass the 4/day guard.
+    const { data: logRow, error: logError } = await admin
+      .from("push_logs")
+      .insert({
+        title: payload.title,
+        body: payload.body,
+        scope: payload.mandalId === "all" ? "district" : "mandal",
+        district_id: payload.districtId || DEFAULT_DISTRICT_ID,
+        is_breaking_override: payload.isBreakingOverride,
+      })
+      .select("id")
+      .single();
+
+    if (logError || !logRow) {
+      logAuditEvent("push.log_reserve_failed", { code: logError?.code });
+      return NextResponse.json({ ok: false, error: "Cannot record alert limit." }, { status: 503 });
+    }
+
     const web = await notifyWeb(
       admin,
       payload.mandalId,
       JSON.stringify({ title: payload.title, body: payload.body, url }),
     );
-    if (!tokens.length && !web.attempted)
+    if (!tokens.length && !web.attempted) {
+      await admin.from("push_logs").delete().eq("id", logRow.id);
       return NextResponse.json({ ok: false, error: "No subscribed devices in this area." }, { status: 409 });
+    }
     let accepted = web.accepted;
     for (let i = 0; i < tokens.length; i += 100) {
       const batch = tokens.slice(i, i + 100).map((to) => ({
@@ -132,39 +153,36 @@ export async function POST(req: NextRequest) {
         channelId: "breaking",
         data: { mandalId: payload.mandalId, url },
       }));
-      const res = await fetch("https://exp.host/--/api/v2/push/send", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify(batch),
-      });
-      if (res.ok) {
-        const response = await res.json();
-        if (Array.isArray(response.data))
-          accepted += response.data.filter((ticket: { status: string }) => ticket.status === "ok").length;
+      try {
+        const res = await fetch("https://exp.host/--/api/v2/push/send", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify(batch),
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (res.ok) {
+          const response = await res.json();
+          if (Array.isArray(response.data))
+            accepted += response.data.filter((ticket: { status: string }) => ticket.status === "ok").length;
+        }
+      } catch {
+        logAuditEvent("push.expo_batch_failed", { count: batch.length });
       }
     }
 
-    if (!accepted)
+    if (!accepted) {
+      await admin.from("push_logs").delete().eq("id", logRow.id);
       return NextResponse.json({ ok: false, error: "No notifications accepted." }, { status: 502 });
-    const { error: logError } = await admin.from("push_logs").insert({
-      title: payload.title,
-      body: payload.body,
-      scope: payload.mandalId === "all" ? "district" : "mandal",
-      district_id: payload.districtId || DEFAULT_DISTRICT_ID,
-      is_breaking_override: payload.isBreakingOverride,
-    });
+    }
 
     return NextResponse.json({
       ok: true,
       registeredTokens: tokens.length + web.attempted,
       accepted,
-      logRecorded: !logError,
+      logRecorded: true,
       sentToday: (sentToday || 0) + 1,
     });
-  } catch (err) {
-    return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : "Invalid push payload" },
-      { status: 400 },
-    );
+  } catch {
+    return NextResponse.json({ ok: false, error: "Invalid push payload." }, { status: 400 });
   }
 }

@@ -5,6 +5,8 @@ import {
   checkRateLimit,
   getAuthenticatedUser,
   getClientIp,
+  isSafeHttpsUrl,
+  logAuditEvent,
   rateLimitResponse,
   requireEditorOrAdmin,
 } from "@/lib/security";
@@ -27,7 +29,7 @@ const CreateSchema = z.object({
   summaryTe: z.string().max(1200).optional(),
   scope: z.enum(["local", "state", "national", "international"]).default("local"),
   stateId: z.enum(["ap", "ts"]).optional(),
-  videoUrl: z.string().url().optional(),
+  videoUrl: z.string().refine(isSafeHttpsUrl, "Use a valid public https:// video URL.").optional(),
   mandalId: z.string().nullable().optional(),
   category: z
     .enum([
@@ -57,7 +59,7 @@ const CreateSchema = z.object({
       "unverified_warning",
     ])
     .default("normal"),
-  imageUrl: z.string().url().optional().or(z.literal("")),
+  imageUrl: z.string().refine(isSafeHttpsUrl, "Use a valid public https:// image URL.").optional().or(z.literal("")),
   authorName: z.string().min(2).max(80).default("Citizen Reporter"),
   sourceName: z.string().min(2).max(120).default("Reporter App Submission"),
 });
@@ -303,10 +305,8 @@ export async function POST(req: NextRequest) {
       { status: 201 },
     );
   } catch (err) {
-    return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : "Invalid submission" },
-      { status: 400 },
-    );
+    logAuditEvent("articles.create_invalid", { kind: err instanceof z.ZodError ? "zod" : "unknown" });
+    return NextResponse.json({ ok: false, error: "Invalid submission." }, { status: 400 });
   }
 }
 
@@ -382,10 +382,8 @@ export async function PATCH(req: NextRequest) {
 
     return NextResponse.json({ ok: true, storedInDb: true, revision: now, status: body.toStatus });
   } catch (err) {
-    return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : "Update failed" },
-      { status: 400 },
-    );
+    logAuditEvent("articles.review_invalid", { kind: err instanceof z.ZodError ? "zod" : "unknown" });
+    return NextResponse.json({ ok: false, error: "Update failed." }, { status: 400 });
   }
 }
 

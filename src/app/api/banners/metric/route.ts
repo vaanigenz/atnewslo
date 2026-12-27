@@ -28,10 +28,7 @@ export async function POST(req: NextRequest) {
     }
     const row = Array.isArray(data) ? data[0] : data;
     return NextResponse.json({ ok: true, storedInDb: true, metrics: row || null });
-  } catch (err) {
-    return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : "Invalid metric" },
-      { status: 400 }
-    );
+  } catch {
+    return NextResponse.json({ ok: false, error: "Invalid metric." }, { status: 400 });
   }
 }

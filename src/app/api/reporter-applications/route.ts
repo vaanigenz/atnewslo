@@ -5,6 +5,7 @@ import {
   checkRateLimit,
   getAuthenticatedUser,
   getClientIp,
+  logAuditEvent,
   rateLimitResponse,
   requireEditorOrAdmin,
 } from "@/lib/security";
@@ -111,6 +112,19 @@ export async function POST(req: NextRequest) {
     const parsed = ApplySchema.parse(await req.json());
     const now = new Date().toISOString();
 
+    // Prevent an already-approved reporter from accidentally resetting themselves back to pending.
+    const { data: existingApp } = await admin
+      .from("reporter_applications")
+      .select("status")
+      .eq("user_id", authUser.userId)
+      .maybeSingle();
+    if (existingApp?.status === "approved") {
+      return NextResponse.json(
+        { ok: false, error: "Your reporter account is already verified." },
+        { status: 409 },
+      );
+    }
+
     const { data, error } = await admin
       .from("reporter_applications")
       .upsert(
@@ -202,17 +216,34 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "Could not update application status." }, { status: 400 });
     }
 
-    if (body.decision === "approved") {
+    const profilePatch =
+      body.decision === "approved"
+        ? { role: "reporter", kyc_status: "verified" }
+        : { role: "reader", kyc_status: "rejected" };
+
+    const { error: profErr } = await admin
+      .from("profiles")
+      .update(profilePatch)
+      .eq("id", appRow.user_id);
+
+    if (profErr) {
+      logAuditEvent("reporter_app.profile_sync_failed", { appId: body.id, code: profErr.code });
+      // Roll back application status so reporter_applications and profiles stay consistent.
       await admin
-        .from("profiles")
-        .update({ role: "reporter", kyc_status: "verified" })
-        .eq("id", appRow.user_id);
-    } else {
-      await admin
-        .from("profiles")
-        .update({ role: "reader", kyc_status: "rejected" })
-        .eq("id", appRow.user_id);
+        .from("reporter_applications")
+        .update({ status: appRow.status, updated_at: new Date().toISOString() })
+        .eq("id", body.id);
+      return NextResponse.json(
+        { ok: false, error: "Could not sync user role. Please retry." },
+        { status: 500 },
+      );
     }
+
+    logAuditEvent("reporter_app.reviewed", {
+      appId: body.id,
+      decision: body.decision,
+      reviewerId: reviewer?.userId || "admin_key",
+    });
 
     return NextResponse.json({ ok: true, item: updated });
   } catch (err) {

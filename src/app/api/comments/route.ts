@@ -17,6 +17,7 @@ export async function GET(req: NextRequest) {
   const admin = getSupabaseAdmin();
   if (!admin) return NextResponse.json({ ok: false }, { status: 503 });
 
+  // shortcut: keep flat-column fallback until migration 011 is confirmed applied in live Supabase.
   // Try threaded columns first (011 migration), fall back cleanly to flat columns if not applied yet
   const primary = await admin
     .from("article_comments")
@@ -67,10 +68,7 @@ export async function POST(req: NextRequest) {
 
     if (error) return NextResponse.json({ ok: false, error: "Request failed" }, { status: 400 });
     return NextResponse.json({ ok: true, storedInDb: true, item: data }, { status: 201 });
-  } catch (err) {
-    return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : "Invalid comment" },
-      { status: 400 }
-    );
+  } catch {
+    return NextResponse.json({ ok: false, error: "Invalid comment." }, { status: 400 });
   }
 }

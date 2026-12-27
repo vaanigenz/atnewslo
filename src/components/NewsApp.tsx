@@ -287,7 +287,7 @@ export function NewsApp() {
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, [panel, page, show]);
+  }, [panel, page, show, te]);
 
   // Feed keys
   const keyFor = useCallback(

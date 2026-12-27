@@ -91,12 +91,13 @@ export async function GET(req: NextRequest) {
       { status: 503 },
     );
 
-  // Load recent headline keys once for idempotent deduplication across reruns
+  // Load all articles from the full 72-hour RSS lookback window for reliable idempotent deduplication
+  const since72h = new Date(Date.now() - 72 * 3600000).toISOString();
   const { data: recentRows, error: readError } = await admin
     .from("articles")
     .select("source_url,title_en,title_te")
-    .order("created_at", { ascending: false })
-    .limit(400);
+    .gte("created_at", since72h)
+    .order("created_at", { ascending: false });
 
   if (readError) return NextResponse.json({ ok: false, error: "Cannot check duplicates." }, { status: 503 });
   const existingUrls = new Set<string>();

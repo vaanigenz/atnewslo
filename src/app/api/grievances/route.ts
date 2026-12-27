@@ -54,10 +54,7 @@ export async function PATCH(req: NextRequest) {
 
     if (error) return NextResponse.json({ ok: false, error: "Request failed" }, { status: 400 });
     return NextResponse.json({ ok: true, item: data });
-  } catch (err) {
-    return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : "Invalid grievance update" },
-      { status: 400 }
-    );
+  } catch {
+    return NextResponse.json({ ok: false, error: "Invalid grievance update." }, { status: 400 });
   }
 }

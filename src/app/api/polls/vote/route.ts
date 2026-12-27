@@ -27,10 +27,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "Request failed" }, { status: 400 });
     }
     return NextResponse.json({ ok: true, storedInDb: true, options: data || null });
-  } catch (err) {
-    return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : "Invalid vote" },
-      { status: 400 }
-    );
+  } catch {
+    return NextResponse.json({ ok: false, error: "Invalid vote." }, { status: 400 });
   }
 }

@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const { findMandalsByPincode, isValidIndianPincode, MARKAPUR_MANDALS, MANDAL_PINCODES } = require("../../../.test-dist/markapur-data.js");
-const { normalizeIndianPhone, isLiveCricketMatch, cricketMatchProgressScore, parseCricinfoLiveRss, localizeCricketTextTe, hasEnglishHeadline, hasTeluguScript, needsTranslation, applyTranslationOverlay, countUnreadStories, filterUnreadStories, isValidReporterIdCode, initialSignupRole } = require("../../../.test-dist/editorial-guards.js");
+const { normalizeIndianPhone, isLiveCricketMatch, cricketMatchProgressScore, parseCricinfoLiveRss, localizeCricketTextTe, hasEnglishHeadline, hasTeluguScript, needsTranslation, applyTranslationOverlay, countUnreadStories, filterUnreadStories, isValidReporterIdCode, initialSignupRole, isSafeExternalUrl, isSafeHttpsUrl, isAllowedCsrfOrigin } = require("../../../.test-dist/editorial-guards.js");
 const { classifyTeluguState } = require("../../../.test-dist/telugu-news.js");
 const { newsTopics } = require("../../../.test-dist/telugu.js");
 const { attachPublisherPhotos, hasMismatchedPublisherUrl } = require("../../../.test-dist/rss-parser.js");
@@ -275,4 +275,23 @@ test("needsTranslation and applyTranslationOverlay keep exact same story across 
   assert.equal(overlaidTe.id, enOnly.id);
   assert.equal(overlaidTe.titleTe, "ప్రకాశం జిల్లాలో భారీ వర్ష సూచన");
   assert.equal(overlaidTe.summaryTe, "IMD ఎల్లో అలర్ట్ జారీ చేసింది.");
+});
+
+test("Security guards: SSRF, HTTPS-only media URLs, and CSRF origin checks", () => {
+  assert.equal(isSafeExternalUrl("https://www.thehindu.com/news"), true);
+  assert.equal(isSafeExternalUrl("http://127.0.0.1/admin"), false);
+  assert.equal(isSafeExternalUrl("http://169.254.169.254/latest/meta-data/"), false);
+  assert.equal(isSafeExternalUrl("http://10.0.0.5/x"), false);
+  assert.equal(isSafeExternalUrl("http://192.168.1.1/"), false);
+  assert.equal(isSafeExternalUrl("javascript:alert(1)"), false);
+  assert.equal(isSafeExternalUrl("https://user:pass@example.com"), false);
+
+  assert.equal(isSafeHttpsUrl("https://cdn.example.com/photo.webp"), true);
+  assert.equal(isSafeHttpsUrl("http://cdn.example.com/photo.webp"), false);
+  assert.equal(isSafeHttpsUrl("javascript:alert(1)"), false);
+  assert.equal(isSafeHttpsUrl("data:text/html,<script>alert(1)</script>"), false);
+
+  assert.equal(isAllowedCsrfOrigin("https://atnewslo.vercel.app", "atnewslo.vercel.app"), true);
+  assert.equal(isAllowedCsrfOrigin("https://evil.example", "atnewslo.vercel.app"), false);
+  assert.equal(isAllowedCsrfOrigin(null, "atnewslo.vercel.app"), true);
 });

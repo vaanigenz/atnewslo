@@ -106,13 +106,16 @@ export function useAutoTranslate(target: "en" | "te", pending: TranslatableInput
     setTranslating(true);
 
     let cancelled = false;
+    const controller = new AbortController();
     fetch("/api/translate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ target, items: queue }),
+      signal: controller.signal,
     })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { ok?: boolean; translations?: Record<string, TranslatedText> } | null) => {
+        if (cancelled) return;
         let added = false;
         const map = data?.translations || {};
         for (const item of queue) {
@@ -132,6 +135,7 @@ export function useAutoTranslate(target: "en" | "te", pending: TranslatableInput
         }
       })
       .catch(() => {
+        if (cancelled) return;
         const ts = Date.now();
         for (const k of batchKeys) failedAt.set(k, ts);
       })
@@ -142,6 +146,7 @@ export function useAutoTranslate(target: "en" | "te", pending: TranslatableInput
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target, signature]);

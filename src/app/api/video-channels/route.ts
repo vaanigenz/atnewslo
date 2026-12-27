@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSupabaseAdmin } from "@/lib/supabase";
-import { requireEditorOrAdmin } from "@/lib/security";
+import { logAuditEvent, requireEditorOrAdmin } from "@/lib/security";
 import { isValidYouTubeChannelId, YOUTUBE_NEWS_CHANNELS } from "@/lib/video-feeds";
 
 const CreateChannelSchema = z.object({
@@ -92,13 +92,13 @@ export async function POST(req: NextRequest) {
       .select("*")
       .single();
 
-    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+    if (error) {
+      logAuditEvent("video_channels.create_failed", { code: error.code });
+      return NextResponse.json({ ok: false, error: "Could not add channel." }, { status: 400 });
+    }
     return NextResponse.json({ ok: true, item: data }, { status: 201 });
-  } catch (err) {
-    return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : "Invalid channel payload" },
-      { status: 400 }
-    );
+  } catch {
+    return NextResponse.json({ ok: false, error: "Invalid channel payload." }, { status: 400 });
   }
 }
 
@@ -123,13 +123,13 @@ export async function PATCH(req: NextRequest) {
       .select("*")
       .single();
 
-    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+    if (error) {
+      logAuditEvent("video_channels.update_failed", { code: error.code });
+      return NextResponse.json({ ok: false, error: "Could not update channel." }, { status: 400 });
+    }
     return NextResponse.json({ ok: true, item: data });
-  } catch (err) {
-    return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : "Invalid update payload" },
-      { status: 400 }
-    );
+  } catch {
+    return NextResponse.json({ ok: false, error: "Invalid update payload." }, { status: 400 });
   }
 }
 
@@ -146,6 +146,9 @@ export async function DELETE(req: NextRequest) {
   if (!admin) return NextResponse.json({ ok: false, error: "Supabase service key not configured." }, { status: 503 });
 
   const { error } = await admin.from("video_channels").delete().eq("id", id);
-  if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+  if (error) {
+    logAuditEvent("video_channels.delete_failed", { code: error.code });
+    return NextResponse.json({ ok: false, error: "Could not delete channel." }, { status: 400 });
+  }
   return NextResponse.json({ ok: true });
 }

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSupabaseAdmin } from "@/lib/supabase";
-import { getAuthenticatedUser, requireEditorOrAdmin } from "@/lib/security";
+import { getAuthenticatedUser, logAuditEvent, requireEditorOrAdmin } from "@/lib/security";
 import { DEFAULT_DISTRICT_ID, isAuthorizedEditorRole } from "@/lib/editorial-guards";
 
 const ConfigSchema = z.object({
@@ -186,7 +186,10 @@ export async function POST(req: NextRequest) {
         live_stream_url: p.liveStreamUrl,
         updated_at: new Date().toISOString(),
       });
-      if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+      if (error) {
+        logAuditEvent("modules.config_failed", { code: error.code });
+        return NextResponse.json({ ok: false, error: "Could not save config." }, { status: 400 });
+      }
       return NextResponse.json({ ok: true });
     }
 
@@ -206,7 +209,10 @@ export async function POST(req: NextRequest) {
         district_id: p.districtId || DEFAULT_DISTRICT_ID,
         is_active: true,
       });
-      if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+      if (error) {
+        logAuditEvent("modules.job_failed", { code: error.code });
+        return NextResponse.json({ ok: false, error: "Could not save job." }, { status: 400 });
+      }
       return NextResponse.json({ ok: true }, { status: 201 });
     }
 
@@ -224,7 +230,10 @@ export async function POST(req: NextRequest) {
         ).toISOString(),
         is_active: true,
       });
-      if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+      if (error) {
+        logAuditEvent("modules.event_failed", { code: error.code });
+        return NextResponse.json({ ok: false, error: "Could not save event." }, { status: 400 });
+      }
       return NextResponse.json({ ok: true }, { status: 201 });
     }
 
@@ -245,16 +254,16 @@ export async function POST(req: NextRequest) {
         cta_label: p.ctaLabel,
         is_active: true,
       });
-      if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+      if (error) {
+        logAuditEvent("modules.banner_failed", { code: error.code });
+        return NextResponse.json({ ok: false, error: "Could not save banner." }, { status: 400 });
+      }
       return NextResponse.json({ ok: true }, { status: 201 });
     }
 
     return NextResponse.json({ ok: false, error: "Unknown module kind" }, { status: 400 });
-  } catch (err) {
-    return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : "Invalid request" },
-      { status: 400 },
-    );
+  } catch {
+    return NextResponse.json({ ok: false, error: "Invalid request." }, { status: 400 });
   }
 }
 
@@ -272,7 +281,10 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "Supabase service key not configured." }, { status: 503 });
 
   const { data, error } = await admin.from(table).delete().eq("id", id).select("id");
-  if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+  if (error) {
+    logAuditEvent("modules.delete_failed", { table, code: error.code });
+    return NextResponse.json({ ok: false, error: "Could not delete item." }, { status: 400 });
+  }
   if (!data || data.length === 0) {
     return NextResponse.json({ ok: false, error: "Item not found" }, { status: 404 });
   }

@@ -313,6 +313,37 @@ export function isValidReporterIdCode(raw: string): boolean {
   return /^[A-Za-z0-9][A-Za-z0-9/_-]{2,39}$/.test(raw.trim());
 }
 
+const PRIVATE_HOST_RE =
+  /^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|169\.254\.\d+\.\d+|\[::1\]|::1|\[?f[cd][0-9a-f]{2}:|\[?fe80:)/i;
+
+/** SSRF guard: allows only public http(s) URLs with no embedded credentials or private/metadata hosts. */
+export function isSafeExternalUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw.trim());
+    if (u.protocol !== "https:" && u.protocol !== "http:") return false;
+    if (u.username || u.password) return false;
+    if (!u.hostname || PRIVATE_HOST_RE.test(u.hostname)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Strict public HTTPS URL guard for user-supplied media/image/video fields. */
+export function isSafeHttpsUrl(raw: string): boolean {
+  return raw.trim().toLowerCase().startsWith("https://") && isSafeExternalUrl(raw);
+}
+
+/** Verifies browser Origin matches the request host to block cross-origin CSRF mutations. */
+export function isAllowedCsrfOrigin(origin: string | null, host: string | null): boolean {
+  if (!origin || !host) return true;
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Security invariant: self-service signup MUST always initialize as "reader".
  * Elevated roles ("reporter", editors, "admin") can ONLY be granted by an admin approval.
