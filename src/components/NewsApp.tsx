@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { AccountDrawer } from "./AccountDrawer";
 import { CategoriesSheet } from "./CategoriesSheet";
+import { CommandPalette } from "./CommandPalette";
 import { DistrictWeek } from "./DistrictWeek";
 import { FlipDeck } from "./FlipDeck";
 import { HomeView, type HomeCoverItem } from "./HomeView";
@@ -100,6 +101,19 @@ export function NewsApp() {
   const [reelIndex, setReelIndex] = useState(0);
   const [reelSoundOn, setReelSoundOn] = useState(false);
   const [deskTab, setDeskTab] = useState(0);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  // Ctrl+K / Cmd+K quick-jump palette
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // Saved positions keyed by feedKey so returning from Home/Categories/Post restores exact article
   const savedPositions = useRef<Map<string, { index: number; id: string }>>(new Map());
@@ -1538,6 +1552,29 @@ export function NewsApp() {
           {message}
         </div>
       )}
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        placeholder={t("Jump to screen, toggle theme or language…", "స్క్రీన్, థీమ్ లేదా భాషను ఎంచుకోండి…")}
+        items={[
+          { id: "home", label: t("Home", "హోమ్"), hint: "G H", run: () => go("home") },
+          { id: "news", label: t("Latest News", "తాజా వార్తలు"), run: () => go("all", { category: "", unread: false, viral: false }) },
+          { id: "unread", label: `${t("Unread News", "చదవని వార్తలు")}${realUnreadCount > 0 ? ` (${realUnreadCount})` : ""}`, run: () => go("all", { unread: true }) },
+          { id: "local", label: `${place} · ${t("Local News", "స్థానిక వార్తలు")}`, run: () => go("local") },
+          { id: "ap", label: t("Andhra Pradesh", "ఆంధ్రప్రదేశ్"), run: () => go("ap") },
+          { id: "ts", label: t("Telangana", "తెలంగాణ"), run: () => go("ts") },
+          { id: "india", label: t("India", "జాతీయం"), run: () => go("india") },
+          { id: "reels", label: t("News Reels", "న్యూస్ రీల్స్"), run: () => openReels(0) },
+          { id: "desk", label: t("Local Desk · Weather · Helplines", "స్థానిక డెస్క్ · వాతావరణం · హెల్ప్‌లైన్"), run: () => go("desk") },
+          { id: "saved", label: t("Saved Stories", "సేవ్ చేసిన వార్తలు"), run: () => go("saved") },
+          { id: "search", label: t("Search News", "వార్తలు వెతకండి"), run: () => go("search") },
+          { id: "post", label: t("Post Local News", "స్థానిక వార్త పంపండి"), run: () => go("post") },
+          { id: "settings", label: t("Settings", "సెట్టింగ్‌లు"), run: () => go("settings") },
+          { id: "theme", label: dark ? t("Switch to Light Mode", "లైట్ మోడ్‌కి మారండి") : t("Switch to Dark Mode", "డార్క్ మోడ్‌కి మారండి"), run: () => setDark((d) => !d) },
+          { id: "lang", label: te ? "Switch to English" : "తెలుగులోకి మారండి", run: () => language(te ? "en" : "te") },
+        ]}
+      />
     </main>
   );
 }

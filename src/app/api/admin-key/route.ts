@@ -6,6 +6,7 @@ import {
   getClientIp,
   hasValidAdminKeyAccess,
   isValidAdminSecretKey,
+  logAuditEvent,
   rateLimitResponse,
   signAdminKeyCookie,
 } from "@/lib/security";
@@ -44,6 +45,7 @@ export async function POST(req: NextRequest) {
   }
 
   if (!isValidAdminSecretKey(key)) {
+    logAuditEvent("admin_key.unlock_failed", { ip: getClientIp(req) });
     return NextResponse.json({ ok: false, error: "Invalid admin secret key." }, { status: 401 });
   }
 
@@ -53,13 +55,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "Could not issue admin session." }, { status: 500 });
   }
 
+  logAuditEvent("admin_key.unlocked", { ip: getClientIp(req) });
   const res = NextResponse.json({ ok: true, unlocked: true });
   res.cookies.set(ADMIN_KEY_COOKIE, token, adminKeyCookieOptions(expiresAt));
   return res;
 }
 
 /** DELETE /api/admin-key — locks the Admin CMS immediately by clearing the cookie. */
-export async function DELETE() {
+export async function DELETE(req: NextRequest) {
+  logAuditEvent("admin_key.locked", { ip: getClientIp(req) });
   const res = NextResponse.json({ ok: true, unlocked: false });
   res.cookies.set(ADMIN_KEY_COOKIE, "", { ...adminKeyCookieOptions(0), maxAge: 0 });
   return res;

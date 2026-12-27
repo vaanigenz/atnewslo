@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
       `&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code` +
       `&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max` +
       `&forecast_days=1&timezone=Asia%2FKolkata`;
-    const res = await fetch(url, { next: { revalidate: 3600 } });
+    const res = await fetch(url, { signal: AbortSignal.timeout(5000), next: { revalidate: 3600 } });
     if (!res.ok) throw new Error("Weather upstream failed");
     const data = await res.json();
     if (!Number.isFinite(data?.current?.temperature_2m)) throw new Error();

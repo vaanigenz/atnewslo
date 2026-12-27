@@ -108,7 +108,8 @@ export default function LoginPage() {
     try {
       const { data, error } = await sb.auth.signInWithPassword({ email: cleanEmail, password });
       if (error || !data.session) {
-        setErrorMsg(error?.message || t("Invalid email or password.", "ఇమెయిల్ లేదా పాస్‌వర్డ్ తప్పు."));
+        // Always return one generic error to prevent email/account enumeration.
+        setErrorMsg(t("Invalid email or password.", "ఇమెయిల్ లేదా పాస్‌వర్డ్ తప్పు."));
         return;
       }
 
