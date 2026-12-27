@@ -1,6 +1,6 @@
 {
   "appId": "in.atnewslo.app",
-  "appName": "AT@NewsLo",
+  "appName": "@NewsLo",
   "webDir": "www",
   "server": {
     "url": "https://atnewslo.vercel.app",

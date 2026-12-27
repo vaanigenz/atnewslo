@@ -42,20 +42,29 @@ if (existsSync(main)) {
   }
   writeFileSync(manifest, manifestXml);
 
-  // 3. Ensure adaptive icon background stays crisp pure white (#FFFFFF) matching 1A icon
+  // 3. Ensure adaptive icon background matches Option 1 Navy Broadcast icon seamlessly (#041637)
   const icBg = path.join(resDir, "values/ic_launcher_background.xml");
   mkdirSync(path.dirname(icBg), { recursive: true });
   writeFileSync(
     icBg,
-    `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#FFFFFF</color>\n</resources>\n`,
+    `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#041637</color>\n</resources>\n`,
   );
 
-  // 4. Match Android 12+ splash screen seamlessly to the white AT@NewsLo icon & splash
+  // 3b. Ensure launcher display name stays "@NewsLo"
+  const stringsXmlPath = path.join(resDir, "values/strings.xml");
+  if (existsSync(stringsXmlPath)) {
+    const updatedStrings = readFileSync(stringsXmlPath, "utf8")
+      .replace(/<string name="app_name">[^<]*<\/string>/, '<string name="app_name">@NewsLo</string>')
+      .replace(/<string name="title_activity_main">[^<]*<\/string>/, '<string name="title_activity_main">@NewsLo</string>');
+    writeFileSync(stringsXmlPath, updatedStrings);
+  }
+
+  // 4. Match Android 12+ splash screen seamlessly to the Navy Broadcast @NewsLo icon
   const styles = path.join(resDir, "values/styles.xml");
   let stylesXml = readFileSync(styles, "utf8");
   stylesXml = stylesXml.replace(
     /<style name="AppTheme\.NoActionBarLaunch"[\s\S]*?<\/style>/,
-    `<style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">\n        <item name="windowSplashScreenBackground">#FFFFFF</item>\n        <item name="windowSplashScreenAnimatedIcon">@drawable/atnewslo</item>\n        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>\n    </style>`,
+    `<style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">\n        <item name="windowSplashScreenBackground">#041637</item>\n        <item name="windowSplashScreenAnimatedIcon">@drawable/atnewslo</item>\n        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>\n    </style>`,
   );
   writeFileSync(styles, stylesXml);
 
