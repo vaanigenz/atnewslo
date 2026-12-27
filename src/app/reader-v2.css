@@ -41,12 +41,12 @@
 .rn-shell.dark .rn-main-surface {
   background: #070d18;
 }
-/* Cold-launch crisp pure-white splash showcasing exact HD 3D AT@NewsLo logo (Option A) */
+/* Cold-launch deep-navy broadcast splash matching Option 1 icon & transparent AT@NewsLo logo */
 .rn-splash {
   position: fixed;
   inset: 0;
   z-index: 120;
-  background: #ffffff;
+  background: radial-gradient(circle at 50% 44%, #0b3a8c 0%, #041637 78%);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -73,11 +73,10 @@
   color: #ffffff !important;
 }
 .rn-home-mast .rn-mast-wordmark {
-  background: #ffffff;
-  border-radius: 11px;
-  padding: 3px 11px;
-  border: 1px solid rgba(255, 208, 0, 0.65);
-  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.22);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 2px 4px;
 }
 .rn-mast-badge {
   width: 38px;
@@ -100,16 +99,17 @@
   box-shadow: 0 4px 12px rgba(6, 168, 228, 0.42);
 }
 .rn-mast-logo-img {
-  height: 38px;
+  height: 44px;
   width: auto;
-  max-width: 190px;
+  max-width: min(236px, calc(100vw - 124px));
   object-fit: contain;
   display: block;
 }
 .rn-shell.dark .rn-home-mast .rn-mast-wordmark {
-  background: #ffffff;
-  border-radius: 11px;
-  padding: 3px 11px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 2px 4px;
 }
 .rn-shell.dark .rn-home-mast {
   background: linear-gradient(180deg, #093072 0%, #062356 100%) !important;

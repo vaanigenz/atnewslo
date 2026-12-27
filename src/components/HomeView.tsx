@@ -211,7 +211,7 @@ export function HomeView({
         >
           <h1 className="sr-only">AT@NewsLo — Voice of the Local</h1>
           <img
-            src="/brand/wordmark-transparent.png"
+            src="/brand/wordmark-navy-transparent.png"
             alt="AT@NewsLo — Voice of the Local"
             className="rn-mast-logo-img"
             decoding="async"

@@ -13,7 +13,7 @@ export function BrandMark({ size = 32 }: { size?: number; inverted?: boolean }) 
       width={size}
       height={size}
       style={{ width: size, height: size, borderRadius: radius }}
-      className="shrink-0 select-none object-contain bg-white border border-slate-200/70"
+      className="shrink-0 select-none object-contain"
     />
   );
 }
@@ -29,23 +29,16 @@ export function BrandLogo({
 }) {
   const heightPx = compact ? 30 : showTagline ? 46 : 38;
 
-  // Option A: Exact uploaded 3D AT@NewsLo logo on pure white (inside a crisp white pill on dark headers)
+  // On dark/navy headers use the genuinely transparent Navy Broadcast 3D wordmark (zero white box/sticker!).
+  // On light surfaces (e.g. Share Cards, legal light headers) keep the crisp dark-bordered wordmark.
   return (
     <div className="inline-flex flex-col items-center select-none">
-      <span
-        className={
-          inverted
-            ? "inline-flex items-center justify-center rounded-lg bg-white px-2.5 py-1 shadow-xs"
-            : "inline-flex items-center"
-        }
-      >
-        <img
-          src="/brand/wordmark.png"
-          alt="AT@NewsLo — Voice of the Local"
-          style={{ height: heightPx, width: "auto" }}
-          className="object-contain select-none"
-        />
-      </span>
+      <img
+        src={inverted ? "/brand/wordmark-navy-transparent.png" : "/brand/wordmark.png"}
+        alt="AT@NewsLo — Voice of the Local"
+        style={{ height: inverted ? heightPx + 4 : heightPx, width: "auto" }}
+        className="object-contain select-none"
+      />
       {showTagline && !inverted && (
         <span className="text-[10.5px] font-medium mt-1 text-slate-500">
           Voice of the Local · Andhra &amp; Telangana

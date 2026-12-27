@@ -889,7 +889,7 @@ export function NewsApp() {
       {!splashDone && (
         <div className={"rn-splash" + (ready ? " hide" : "")} aria-hidden={ready}>
           <img
-            src="/brand/wordmark-3d.png"
+            src="/brand/wordmark-navy-transparent.png"
             alt="AT@NewsLo — Voice of the Local"
             className="rn-splash-logo"
           />
