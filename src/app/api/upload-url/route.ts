@@ -3,9 +3,10 @@ import { z } from "zod";
 import { createR2PresignedUpload, isR2Configured } from "@/lib/r2";
 import {
   checkRateLimit,
+  getAuthenticatedUser,
   getClientIp,
+  hasValidAdminKeyAccess,
   rateLimitResponse,
-  requireVerifiedUserOrEditor
 } from "@/lib/security";
 
 const BodySchema = z.object({
@@ -23,10 +24,12 @@ const EXT_MAP: Record<string, string> = {
 };
 
 export async function POST(req: NextRequest) {
-  const denied = await requireVerifiedUserOrEditor(req);
-  if (denied) return denied;
+  const user = await getAuthenticatedUser(req);
+  if (!user && !hasValidAdminKeyAccess(req)) {
+    return NextResponse.json({ ok: false, error: "Please sign in to upload media." }, { status: 401 });
+  }
 
-  const rl = checkRateLimit(`upload-url:${getClientIp(req)}`, 20, 10 * 60_000);
+  const rl = checkRateLimit(`upload-url:${user?.userId || getClientIp(req)}`, 15, 10 * 60_000);
   if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
 
   try {

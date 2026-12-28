@@ -1,10 +1,14 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { TELUGU_STATE_FEEDS } from "@/lib/telugu-news";
 import { PUBLIC_FEEDS } from "@/lib/rss-parser";
 import { YOUTUBE_NEWS_CHANNELS, toYouTubeShortsPlaylistId } from "@/lib/video-feeds";
+import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/security";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const HEALTH_CACHE_MS = 60_000;
+let cachedHealth: { at: number; body: Record<string, unknown> } | null = null;
 
 type HealthStatus = "ok" | "stale" | "empty" | "error";
 
@@ -113,7 +117,17 @@ async function probeXmlFeed(
  * Live diagnostics across all Telugu RSS feeds, ingest feeds, and YouTube Shorts channels.
  * Exposes public feed availability only — zero secrets or private user data.
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const rl = checkRateLimit(`health-feeds:${getClientIp(req)}`, 10, 60_000);
+  if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
+
+  if (cachedHealth && Date.now() - cachedHealth.at < HEALTH_CACHE_MS) {
+    return NextResponse.json(
+      { ...cachedHealth.body, cached: true },
+      { headers: { "Cache-Control": "public, max-age=30, s-maxage=60" } },
+    );
+  }
+
   const seenUrls = new Set<string>();
   const rssTargets: Array<{ name: string; group: FeedCheckResult["group"]; url: string }> = [];
   for (const f of TELUGU_STATE_FEEDS) {
@@ -147,21 +161,23 @@ export async function GET() {
   const rssOk = rss.filter((r) => r.status === "ok").length;
   const videoOk = videos.filter((v) => v.status === "ok").length;
 
-  return NextResponse.json(
-    {
-      ok: rssOk > 0 && videoOk > 0,
-      summary: {
-        rssTotal: rss.length,
-        rssOk,
-        rssStale: rss.filter((r) => r.status === "stale").length,
-        rssError: rss.filter((r) => r.status === "error" || r.status === "empty").length,
-        videoTotal: videos.length,
-        videoOk,
-      },
-      rss,
-      videos,
-      checkedAt: new Date().toISOString(),
+  const body = {
+    ok: rssOk > 0 && videoOk > 0,
+    summary: {
+      rssTotal: rss.length,
+      rssOk,
+      rssStale: rss.filter((r) => r.status === "stale").length,
+      rssError: rss.filter((r) => r.status === "error" || r.status === "empty").length,
+      videoTotal: videos.length,
+      videoOk,
     },
-    { headers: { "Cache-Control": "public, max-age=30, s-maxage=60" } },
-  );
+    rss,
+    videos,
+    checkedAt: new Date().toISOString(),
+  };
+  cachedHealth = { at: Date.now(), body };
+
+  return NextResponse.json(body, {
+    headers: { "Cache-Control": "public, max-age=30, s-maxage=60, stale-while-revalidate=60" },
+  });
 }

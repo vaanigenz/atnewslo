@@ -188,14 +188,7 @@ export default function AdminCmsPage() {
     }
   };
 
-  useEffect(() => {
-    fetch("/api/admin-key")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d?.unlocked) setKeyUnlocked(true);
-      })
-      .catch(() => {});
-  }, []);
+  // Bootstrap effect sits below loaders to keep all callbacks initialized.
 
   const lockAdminSession = async () => {
     try {
@@ -361,11 +354,44 @@ export default function AdminCmsPage() {
   }, []);
 
   useEffect(() => {
-    void loadQueue();
-    void loadModules();
-    void loadGrievances();
-    void loadReporterApps();
-    void loadHealthSummary();
+    let active = true;
+    async function bootstrap() {
+      let authorized = false;
+      try {
+        const res = await fetch("/api/admin-key");
+        const data = res.ok ? await res.json() : null;
+        if (data?.unlocked) {
+          authorized = true;
+          if (active) {
+            setKeyUnlocked(true);
+            setAuthRequired(false);
+          }
+        }
+      } catch {
+        // Check Supabase session below
+      }
+      if (!authorized) {
+        const sb = getSupabaseBrowser();
+        if (sb) {
+          try {
+            const { data } = await sb.auth.getSession();
+            if (data.session?.access_token) authorized = true;
+          } catch {
+            // Stay gated
+          }
+        }
+      }
+      if (!active || !authorized) return;
+      void loadQueue();
+      void loadModules();
+      void loadGrievances();
+      void loadReporterApps();
+      void loadHealthSummary();
+    }
+    void bootstrap();
+    return () => {
+      active = false;
+    };
   }, [loadQueue, loadModules, loadGrievances, loadReporterApps, loadHealthSummary]);
 
   const pendingReporterApps = useMemo(

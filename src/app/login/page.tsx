@@ -94,8 +94,13 @@ export default function LoginPage() {
       setErrorMsg(t("Enter a valid email address.", "చెల్లుబాటు అయ్యే ఇమెయిల్ నమోదు చేయండి."));
       return;
     }
-    if (password.length < 6) {
-      setErrorMsg(t("Password must be at least 6 characters.", "పాస్‌వర్డ్ కనీసం 6 అక్షరాలు ఉండాలి."));
+    if (password.length < 8) {
+      setErrorMsg(
+        t(
+          "Password must be at least 8 characters.",
+          "పాస్‌వర్డ్ కనీసం 8 అక్షరాలు ఉండాలి.",
+        ),
+      );
       return;
     }
 
@@ -150,8 +155,13 @@ export default function LoginPage() {
       setErrorMsg(t("Enter a valid email address.", "చెల్లుబాటు అయ్యే ఇమెయిల్ నమోదు చేయండి."));
       return;
     }
-    if (password.length < 6) {
-      setErrorMsg(t("Password must be at least 6 characters.", "పాస్‌వర్డ్ కనీసం 6 అక్షరాలు ఉండాలి."));
+    if (password.length < 8) {
+      setErrorMsg(
+        t(
+          "Password must be at least 8 characters.",
+          "పాస్‌వర్డ్ కనీసం 8 అక్షరాలు ఉండాలి.",
+        ),
+      );
       return;
     }
     if (!dpdpConsent) {
@@ -214,7 +224,12 @@ export default function LoginPage() {
       });
 
       if (error) {
-        setErrorMsg(error.message);
+        setErrorMsg(
+          t(
+            "Could not create account. Please check your details or try signing in.",
+            "ఖాతా సృష్టించలేకపోయాం. మీ వివరాలను తనిఖీ చేయండి లేదా లాగిన్ అవ్వండి.",
+          ),
+        );
         return;
       }
 
@@ -287,8 +302,14 @@ export default function LoginPage() {
       const { error } = await sb.auth.resetPasswordForEmail(cleanEmail, {
         redirectTo: `${window.location.origin}/login`,
       });
-      if (error) setErrorMsg(error.message);
-      else
+      if (error) {
+        setErrorMsg(
+          t(
+            "Could not send reset link right now. Please try again shortly.",
+            "రీసెట్ లింక్ పంపలేకపోయాం. కొద్దిసేపటి తర్వాత ప్రయత్నించండి.",
+          ),
+        );
+      } else
         setInfoMsg(
           t(
             "Password reset link sent! Check your email inbox.",
@@ -311,7 +332,14 @@ export default function LoginPage() {
       provider: "google",
       options: { redirectTo: `${window.location.origin}${getSafeNext("/")}` },
     });
-    if (error) setErrorMsg(error.message);
+    if (error) {
+      setErrorMsg(
+        t(
+          "Could not start Google sign-in. Please try again.",
+          "గూగుల్ లాగిన్ ప్రారంభించలేకపోయాం. మళ్ళీ ప్రయత్నించండి.",
+        ),
+      );
+    }
   }
 
   return (

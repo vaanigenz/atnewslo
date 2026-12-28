@@ -118,6 +118,27 @@ export function ReelsPlayer({
   if (loading && videos.length === 0) {
     return (
       <section className="rn-reels-player">
+        <button
+          type="button"
+          onClick={onBack}
+          aria-label={t("Back to Home", "హోమ్‌కు వెళ్ళండి")}
+          style={{
+            position: "absolute",
+            top: "calc(env(safe-area-inset-top) + 12px)",
+            left: 12,
+            zIndex: 10,
+            background: "rgba(4,22,55,0.72)",
+            color: "#ffd000",
+            border: "1px solid rgba(255,208,0,0.4)",
+            borderRadius: 999,
+            minWidth: 44,
+            minHeight: 44,
+            display: "grid",
+            placeItems: "center",
+          }}
+        >
+          <ArrowLeft size={20} />
+        </button>
         <div className="rn-reel-skel-media" />
         <div className="rn-reel-skel-lines">
           <div />
@@ -171,14 +192,15 @@ export function ReelsPlayer({
             const next = !ytPausedRef.current;
             ytPausedRef.current = next;
             try {
+              const targetOrigin = new URL(vid.embedUrl).origin;
               activeFrameRef.current?.contentWindow?.postMessage(
                 JSON.stringify({ event: "command", func: next ? "pauseVideo" : "playVideo", args: [] }),
-                "*",
+                targetOrigin,
               );
               if (!next) {
                 activeFrameRef.current?.contentWindow?.postMessage(
-                  JSON.stringify({ event: "command", func: "unMute", args: [] }),
-                  "*",
+                  JSON.stringify({ event: "command", func: muted ? "mute" : "unMute", args: [] }),
+                  targetOrigin,
                 );
               }
             } catch {
@@ -192,8 +214,9 @@ export function ReelsPlayer({
           const isCurrent = i === idx;
           const isMp4 = item.playType === "direct_mp4";
           const isMediaReady = Boolean(loadedIds[item.id]);
+          // Start muted so mobile Chrome/Safari/WebView never block autoplay; unMute follows user state
           const ytSrc = !isMp4
-            ? `${item.embedUrl}${item.embedUrl.includes("?") ? "&" : "?"}autoplay=1&mute=0&controls=1`
+            ? `${item.embedUrl}${item.embedUrl.includes("?") ? "&" : "?"}autoplay=1&mute=1&controls=1`
             : "";
 
           return (
@@ -240,8 +263,11 @@ export function ReelsPlayer({
                   onLoad={(e) => {
                     const frame = e.currentTarget;
                     try {
-                      frame.contentWindow?.postMessage(JSON.stringify({ event: "command", func: "unMute", args: [] }), "*");
-                      frame.contentWindow?.postMessage(JSON.stringify({ event: "command", func: "playVideo", args: [] }), "*");
+                      const targetOrigin = new URL(item.embedUrl).origin;
+                      frame.contentWindow?.postMessage(JSON.stringify({ event: "command", func: "playVideo", args: [] }), targetOrigin);
+                      if (!muted) {
+                        frame.contentWindow?.postMessage(JSON.stringify({ event: "command", func: "unMute", args: [] }), targetOrigin);
+                      }
                     } catch {
                       // Ignore cross-origin errors
                     }

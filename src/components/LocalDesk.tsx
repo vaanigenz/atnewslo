@@ -150,7 +150,6 @@ export function LocalDesk({
         })
         .catch(() => {
           if (!c.signal.aborted) {
-            set(undefined);
             fail(true);
           }
         })

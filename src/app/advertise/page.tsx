@@ -28,6 +28,15 @@ export default function AdvertisePage() {
   const [receiptId, setReceiptId] = useState<string | null>(null);
 
   useEffect(() => {
+    try {
+      const saved = localStorage.getItem("at_lang");
+      if (saved === "te" || saved === "en") setLang(saved);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
 
@@ -168,7 +177,6 @@ export default function AdvertisePage() {
                   required
                   minLength={10}
                   maxLength={16}
-                  pattern="(?:\+91|91|0)?(?: |-)?[6-9](?:[0-9]| |-){9,13}"
                   aria-invalid={Boolean(phoneError)}
                   aria-describedby={phoneError ? "ad-phone-error" : undefined}
                   value={phone}

@@ -3,9 +3,10 @@ import { z } from "zod";
 import { generateBilingualNewsDraft } from "@/lib/gemini";
 import {
   checkRateLimit,
+  getAuthenticatedUser,
   getClientIp,
+  hasValidAdminKeyAccess,
   rateLimitResponse,
-  requireVerifiedUserOrEditor
 } from "@/lib/security";
 
 const BodySchema = z.object({
@@ -14,10 +15,12 @@ const BodySchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  const denied = await requireVerifiedUserOrEditor(req);
-  if (denied) return denied;
+  const user = await getAuthenticatedUser(req);
+  if (!user && !hasValidAdminKeyAccess(req)) {
+    return NextResponse.json({ ok: false, error: "Please sign in to use AI Draft." }, { status: 401 });
+  }
 
-  const rl = checkRateLimit(`ai-draft:${getClientIp(req)}`, 8, 10 * 60_000);
+  const rl = checkRateLimit(`ai-draft:${user?.userId || getClientIp(req)}`, 6, 10 * 60_000);
   if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
 
   try {

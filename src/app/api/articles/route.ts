@@ -5,6 +5,7 @@ import {
   checkRateLimit,
   getAuthenticatedUser,
   getClientIp,
+  hasValidAdminKeyAccess,
   isSafeHttpsUrl,
   logAuditEvent,
   rateLimitResponse,
@@ -311,9 +312,10 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
+  const adminKeyOk = hasValidAdminKeyAccess(req);
   const authUser = await getAuthenticatedUser(req);
-  if (!authUser) return NextResponse.json({ ok: false }, { status: 401 });
-  if (!isAuthorizedEditorRole(authUser.role)) return NextResponse.json({ ok: false }, { status: 403 });
+  if (!adminKeyOk && !authUser) return NextResponse.json({ ok: false }, { status: 401 });
+  if (!adminKeyOk && !isAuthorizedEditorRole(authUser?.role)) return NextResponse.json({ ok: false }, { status: 403 });
   try {
     const body = ReviewSchema.parse(await req.json());
     const admin = getSupabaseAdmin();
@@ -343,16 +345,16 @@ export async function PATCH(req: NextRequest) {
       patch.rejection_reason = body.note?.trim() || "Contact the editor for details.";
     if (body.toStatus === "l1_verified") {
       patch.l1_verified_at = now;
-      patch.l1_reviewer_id = authUser.userId;
+      patch.l1_reviewer_id = authUser?.userId || null;
     }
     if (body.toStatus === "l2_verified") {
       patch.l2_verified_at = now;
-      patch.l2_reviewer_id = authUser.userId;
+      patch.l2_reviewer_id = authUser?.userId || null;
     }
     if (body.toStatus === "published") {
       patch.l3_published_at = now;
       patch.published_at = now;
-      patch.l3_reviewer_id = authUser.userId;
+      patch.l3_reviewer_id = authUser?.userId || null;
     }
 
     const { error: updErr } = await admin
@@ -370,14 +372,19 @@ export async function PATCH(req: NextRequest) {
       .single();
     if (updErr) return NextResponse.json({ ok: false, error: "Refresh and retry." }, { status: 400 });
 
-    const actorLabel = authUser.fullName || authUser.email || "Editorial CMS";
+    const actorLabel = authUser?.fullName || authUser?.email || (adminKeyOk ? "Admin Secret Key" : "Editorial CMS");
     await admin.from("editorial_audit_logs").insert({
       article_id: body.id,
-      actor_id: authUser.userId,
+      actor_id: authUser?.userId || null,
       action: body.toStatus,
       from_status: existing.status,
       to_status: body.toStatus,
       note: body.note || `Updated by ${actorLabel}`,
+    });
+    logAuditEvent("articles.review", {
+      articleId: body.id,
+      toStatus: body.toStatus,
+      actor: authUser?.userId || "admin_key",
     });
 
     return NextResponse.json({ ok: true, storedInDb: true, revision: now, status: body.toStatus });
@@ -390,10 +397,11 @@ export async function PATCH(req: NextRequest) {
 // Content changes invalidate previous review decisions. Reporters can only
 // revise their own returned work. Published articles require withdrawal.
 export async function PUT(req: NextRequest) {
+  const adminKeyOk = hasValidAdminKeyAccess(req);
   const user = await getAuthenticatedUser(req);
-  if (!user) return NextResponse.json({ ok: false }, { status: 401 });
-  const editor = isAuthorizedEditorRole(user.role);
-  if (!editor && user.role !== "reporter") return NextResponse.json({ ok: false }, { status: 403 });
+  if (!adminKeyOk && !user) return NextResponse.json({ ok: false }, { status: 401 });
+  const editor = adminKeyOk || isAuthorizedEditorRole(user?.role);
+  if (!editor && user?.role !== "reporter") return NextResponse.json({ ok: false }, { status: 403 });
   const db = getSupabaseAdmin();
   if (!db) return unavailable();
   const parsed = z
@@ -415,7 +423,7 @@ export async function PUT(req: NextRequest) {
   const editable =
     old &&
     ((editor && ["draft", "submitted", "l1_verified", "l2_verified"].includes(old.status)) ||
-      (old.author_id === user.userId && old.status === "rejected"));
+      (old.author_id === user?.userId && old.status === "rejected"));
   if (!editable) return NextResponse.json({ ok: false }, { status: 409 });
   const { error } = await db
     .from("articles")
@@ -440,7 +448,7 @@ export async function PUT(req: NextRequest) {
   if (error) return NextResponse.json({ ok: false }, { status: 409 });
   await db.from("editorial_audit_logs").insert({
     article_id: p.id,
-    actor_id: user.userId,
+    actor_id: user?.userId || null,
     action: "revised",
     from_status: old.status,
     to_status: "submitted",

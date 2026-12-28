@@ -90,7 +90,24 @@ export default function ReporterPortalPage() {
   const [headlineTe, setHeadlineTe] = useState("");
   const [summary, setSummary] = useState("");
   const [summaryTe, setSummaryTe] = useState("");
+  const [lang, setLang] = useState<"en" | "te">("en");
+  const te = lang === "te";
+  const t = (en: string, tel: string) => (te ? tel : en);
   const [dictLang, setDictLang] = useState<"te-IN" | "en-IN">("te-IN");
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("at_lang");
+      if (saved === "te" || saved === "en") {
+        setLang(saved);
+        setDictLang(saved === "te" ? "te-IN" : "en-IN");
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
   const [listeningField, setListeningField] = useState<VoiceField>(null);
   const [interimText, setInterimText] = useState("");
   const [gps, setGps] = useState<string | null>(null);
@@ -373,10 +390,16 @@ export default function ReporterPortalPage() {
       return;
     }
     const locationTag = [gps, areaText.trim()].filter(Boolean).join(" · ");
+    const hasEnglishSummary = summary.trim().length >= 10;
     const summaryWithLoc =
-      locationTag && !finalSummaryEn.includes(locationTag)
+      hasEnglishSummary && locationTag && !finalSummaryEn.includes(locationTag)
         ? `${finalSummaryEn} [Location: ${locationTag}]`.slice(0, 900)
         : finalSummaryEn;
+    const summaryTeClean = summaryTe.trim();
+    const finalSummaryTe =
+      summaryTeClean && locationTag && !summaryTeClean.includes(locationTag)
+        ? `${summaryTeClean} [ప్రాంతం: ${locationTag}]`.slice(0, 1200)
+        : summaryTeClean || undefined;
     setUploading(true);
     setMsg(null);
 
@@ -402,7 +425,7 @@ export default function ReporterPortalPage() {
           titleEn: finalHeadlineEn,
           titleTe: headlineTe.trim() || undefined,
           summaryEn: summaryWithLoc,
-          summaryTe: summaryTe.trim() || undefined,
+          summaryTe: finalSummaryTe,
           scope: edition === "india" ? "national" : edition === "local" ? "local" : "state",
           stateId: edition === "ts" ? "ts" : "ap",
           place: edition === "local" && place ? place : undefined,
@@ -462,7 +485,7 @@ export default function ReporterPortalPage() {
           <BrandLogo inverted />
         </div>
         <span className="text-[11px] font-bold bg-[#15803D] px-2.5 py-1 rounded-full inline-flex items-center gap-1">
-          <CheckCircle2 className="w-3 h-3" /> Reporter Studio
+          <CheckCircle2 className="w-3 h-3" /> {t("Reporter Studio", "రిపోర్టర్ స్టూడియో")}
         </span>
       </header>
 
@@ -472,19 +495,19 @@ export default function ReporterPortalPage() {
             onClick={() => setTab("submit")}
             className={`py-2 rounded-lg pressable ${tab === "submit" ? "bg-[#062356] text-[#FFD000]" : "text-slate-600"}`}
           >
-            Submit News
+            {t("Submit News", "వార్త పంపండి")}
           </button>
           <button
             onClick={() => setTab("history")}
             className={`py-2 rounded-lg pressable ${tab === "history" ? "bg-[#062356] text-[#FFD000]" : "text-slate-600"}`}
           >
-            My stories
+            {t("My stories", "నా వార్తలు")}
           </button>
           <button
             onClick={() => setTab("card")}
             className={`py-2 rounded-lg pressable ${tab === "card" ? "bg-[#062356] text-[#FFD000]" : "text-slate-600"}`}
           >
-            My profile
+            {t("My profile", "నా ప్రొఫైల్")}
           </button>
         </div>
 
@@ -640,34 +663,34 @@ export default function ReporterPortalPage() {
                 </div>
               ) : (
                 <div className="grid grid-cols-3 gap-2">
-                  <label className="flex flex-col items-center justify-center gap-1.5 py-4 px-2 rounded-xl border-2 border-dashed border-[#062356]/30 bg-slate-50 hover:border-[#062356] cursor-pointer text-center">
+                  <label className="flex flex-col items-center justify-center gap-1.5 py-4 px-2 rounded-xl border-2 border-dashed border-[#062356]/30 bg-slate-50 hover:border-[#062356] focus-within:ring-2 focus-within:ring-[#062356] cursor-pointer text-center">
                     <input
                       type="file"
                       accept="image/jpeg,image/png,image/webp"
                       capture="environment"
                       onChange={handlePhoto}
-                      className="hidden"
+                      className="sr-only"
                     />
                     <Camera className="w-6 h-6 text-[#062356]" />
                     <span className="text-[11px] font-bold text-[#062356]">Take Photo</span>
                   </label>
-                  <label className="flex flex-col items-center justify-center gap-1.5 py-4 px-2 rounded-xl border-2 border-dashed border-red-300 bg-red-50/50 hover:border-red-500 cursor-pointer text-center">
+                  <label className="flex flex-col items-center justify-center gap-1.5 py-4 px-2 rounded-xl border-2 border-dashed border-red-300 bg-red-50/50 hover:border-red-500 focus-within:ring-2 focus-within:ring-red-500 cursor-pointer text-center">
                     <input
                       type="file"
                       accept="video/mp4,video/webm,video/quicktime"
                       capture="environment"
                       onChange={handlePhoto}
-                      className="hidden"
+                      className="sr-only"
                     />
                     <Video className="w-6 h-6 text-red-600" />
                     <span className="text-[11px] font-bold text-red-700">Record Video</span>
                   </label>
-                  <label className="flex flex-col items-center justify-center gap-1.5 py-4 px-2 rounded-xl border-2 border-dashed border-slate-300 bg-white hover:border-[#06A8E4] cursor-pointer text-center">
+                  <label className="flex flex-col items-center justify-center gap-1.5 py-4 px-2 rounded-xl border-2 border-dashed border-slate-300 bg-white hover:border-[#06A8E4] focus-within:ring-2 focus-within:ring-[#06A8E4] cursor-pointer text-center">
                     <input
                       type="file"
                       accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
                       onChange={handlePhoto}
-                      className="hidden"
+                      className="sr-only"
                     />
                     <Upload className="w-6 h-6 text-[#06A8E4]" />
                     <span className="text-[11px] font-bold text-slate-700">Upload File</span>
@@ -722,8 +745,8 @@ export default function ReporterPortalPage() {
             {/* 4. Headline fields with Mic button */}
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <label className="text-xs font-bold text-slate-600">
-                  Headline ({dictLang === "te-IN" ? "తెలుగు / English" : "English / తెలుగు"})
+                <label htmlFor="rep-headline" className="text-xs font-bold text-slate-600">
+                  {t("Headline", "శీర్షిక")} ({dictLang === "te-IN" ? "తెలుగు / English" : "English / తెలుగు"})
                 </label>
                 <button
                   type="button"
@@ -746,12 +769,14 @@ export default function ReporterPortalPage() {
                 </button>
               </div>
               <input
+                id="rep-headline"
                 value={headline}
                 onChange={(e) => setHeadline(e.target.value)}
                 placeholder="Headline (English) - clear and factual"
                 className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold"
               />
               <input
+                aria-label="Telugu headline"
                 value={headlineTe}
                 onChange={(e) => setHeadlineTe(e.target.value)}
                 placeholder="శీర్షిక (తెలుగు - మైక్ నొక్కి మాట్లాడండి లేదా టైప్ చేయండి)"
@@ -762,7 +787,7 @@ export default function ReporterPortalPage() {
             {/* 5. Summary fields with Mic button */}
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="text-xs font-bold text-slate-600">60-Word Summary</label>
+                <label htmlFor="rep-summary" className="text-xs font-bold text-slate-600">{t("60-Word Summary", "60-పదాల సారాంశం")}</label>
                 <button
                   type="button"
                   onClick={() => toggleVoice("summary")}
@@ -784,6 +809,7 @@ export default function ReporterPortalPage() {
                 </button>
               </div>
               <textarea
+                id="rep-summary"
                 rows={3}
                 value={summary}
                 onChange={(e) => setSummary(e.target.value)}
@@ -791,6 +817,7 @@ export default function ReporterPortalPage() {
                 className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
               />
               <textarea
+                aria-label="Telugu summary"
                 rows={3}
                 value={summaryTe}
                 onChange={(e) => setSummaryTe(e.target.value)}

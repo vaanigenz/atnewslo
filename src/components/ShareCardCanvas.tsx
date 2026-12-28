@@ -192,7 +192,13 @@ export function ShareCardModal({
       ctx.fillStyle = "#FFD000";
       ctx.font = "700 22px sans-serif";
       ctx.fillText(
-        te ? `ఏటీ న్యూస్‌లో · వార్త కోడ్ #${shortCode}` : `AT@NewsLo · Voice of the Local · Verify: #${shortCode}`,
+        shortCode
+          ? te
+            ? `ఏటీ న్యూస్‌లో · వార్త కోడ్ #${shortCode}`
+            : `AT@NewsLo · Voice of the Local · Verify: #${shortCode}`
+          : te
+            ? "ఏటీ న్యూస్‌లో · స్థానిక వార్తల వేదిక"
+            : "AT@NewsLo · Voice of the Local",
         56,
         1052,
       );
