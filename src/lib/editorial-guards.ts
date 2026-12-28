@@ -352,21 +352,29 @@ export function initialSignupRole(_requestedRole?: string | null): "reader" {
   return "reader";
 }
 
-export function headlineSimilarity(a: string, b: string): number {
-  const tokenize = (s: string) =>
-    new Set(
-      s
-        .toLowerCase()
-        .replace(/[^\p{L}\p{M}\p{N}\s]/gu, " ")
-        .split(/\s+/)
-        .filter((w) => w.length >= 3)
-    );
-  const s1 = tokenize(a);
-  const s2 = tokenize(b);
+const HEADLINE_NON_WORD_RE = /[^\p{L}\p{M}\p{N}\s]/gu;
+
+export function tokenizeHeadline(s: string): Set<string> {
+  const tokens = new Set<string>();
+  const parts = s.toLowerCase().replace(HEADLINE_NON_WORD_RE, " ").split(/\s+/);
+  for (let i = 0; i < parts.length; i++) {
+    const w = parts[i];
+    if (w.length >= 3) tokens.add(w);
+  }
+  return tokens;
+}
+
+export function tokenSimilarity(s1: Set<string>, s2: Set<string>): number {
   if (s1.size < 2 || s2.size < 2) return 0;
+  const small = s1.size <= s2.size ? s1 : s2;
+  const large = s1.size <= s2.size ? s2 : s1;
   let common = 0;
-  s1.forEach((w) => {
-    if (s2.has(w)) common += 1;
-  });
+  for (const w of small) {
+    if (large.has(w)) common += 1;
+  }
   return common / (s1.size + s2.size - common);
+}
+
+export function headlineSimilarity(a: string, b: string): number {
+  return tokenSimilarity(tokenizeHeadline(a), tokenizeHeadline(b));
 }

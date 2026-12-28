@@ -148,21 +148,40 @@ const NAMED_ENTITIES: Record<string, string> = {
   hellip: "...",
 };
 
+const HEX_ENTITY_RE = /&#x([0-9a-fA-F]+);/g;
+const DEC_ENTITY_RE = /&#(\d+);/g;
+const NAMED_ENTITY_RE = /&([a-zA-Z]+);/g;
+const RAW_TAG_REGEX_CACHE = new Map<string, RegExp>();
+const MEDIA_TAG_RE = /<(?:media:content|media:thumbnail|enclosure)[^>]+>/gi;
+const TYPE_ATTR_RE = /type=["']([^"']+)["']/i;
+const URL_ATTR_RE = /url=["']([^"']+)["']/i;
+const WIDTH_ATTR_RE = /width=["'](\d+)["']/i;
+const IMAGE_TYPE_RE = /^image\//i;
+const MEDIA_PREFIX_RE = /media:/i;
+const IMG_SRC_RE = /<img[^>]+(?:src|data-src)=["']([^"']+)["']/i;
+const CDATA_RE = /<!\[CDATA\[([\s\S]*?)\]\]>/g;
+const MARKAPUR_MANDALS_LOWER = MARKAPUR_MANDALS.map((m) => ({
+  id: m.id,
+  nameEnLower: m.nameEn.toLowerCase(),
+  nameTe: m.nameTe,
+}));
+
 export function decodeHtmlEntities(input: string): string {
+  if (!input.includes("&")) return input;
   return input
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => {
+    .replace(HEX_ENTITY_RE, (_, hex) => {
       const code = Number.parseInt(hex, 16);
       return Number.isFinite(code) && code <= 0x10ffff ? String.fromCodePoint(code) : "";
     })
-    .replace(/&#(\d+);/g, (_, dec) => {
+    .replace(DEC_ENTITY_RE, (_, dec) => {
       const code = Number.parseInt(dec, 10);
       return Number.isFinite(code) && code <= 0x10ffff ? String.fromCodePoint(code) : "";
     })
-    .replace(/&([a-zA-Z]+);/g, (full, name) => NAMED_ENTITIES[name.toLowerCase()] ?? full);
+    .replace(NAMED_ENTITY_RE, (full, name) => NAMED_ENTITIES[name.toLowerCase()] ?? full);
 }
 
 export function cleanRssText(raw: string): string {
-  const withoutCdata = raw.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1");
+  const withoutCdata = raw.replace(CDATA_RE, "$1");
   const decoded = decodeHtmlEntities(withoutCdata);
   return decoded
     .replace(/<[^>]+>/g, " ")
@@ -171,7 +190,12 @@ export function cleanRssText(raw: string): string {
 }
 
 export function getRawTag(block: string, tag: string): string {
-  const m = block.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, "i"));
+  let re = RAW_TAG_REGEX_CACHE.get(tag);
+  if (!re) {
+    re = new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, "i");
+    RAW_TAG_REGEX_CACHE.set(tag, re);
+  }
+  const m = block.match(re);
   return m ? m[1] : "";
 }
 
@@ -207,15 +231,15 @@ export function extractImageUrl(block: string, httpsOnly = false): string | null
   let bestWidth = -1;
 
   // Inspect ALL <media:content>, <media:thumbnail>, <enclosure> tags and pick the largest image
-  const mediaTags = block.match(/<(?:media:content|media:thumbnail|enclosure)[^>]+>/gi) || [];
+  const mediaTags = block.match(MEDIA_TAG_RE) || [];
   for (const tag of mediaTags) {
-    const typeMatch = tag.match(/type=["']([^"']+)["']/i);
-    if (typeMatch && !/^image\//i.test(typeMatch[1]) && !tag.toLowerCase().includes("media:")) continue;
-    const urlMatch = tag.match(/url=["']([^"']+)["']/i);
+    const typeMatch = tag.match(TYPE_ATTR_RE);
+    if (typeMatch && !IMAGE_TYPE_RE.test(typeMatch[1]) && !MEDIA_PREFIX_RE.test(tag)) continue;
+    const urlMatch = tag.match(URL_ATTR_RE);
     if (!urlMatch) continue;
     const candidate = sanitizeImageCandidate(urlMatch[1], httpsOnly);
     if (!candidate) continue;
-    const wMatch = tag.match(/width=["'](\d+)["']/i);
+    const wMatch = tag.match(WIDTH_ATTR_RE);
     const width = wMatch ? Number.parseInt(wMatch[1], 10) : 0;
     if (width > bestWidth || bestUrl === null) {
       bestWidth = width;
@@ -228,8 +252,8 @@ export function extractImageUrl(block: string, httpsOnly = false): string | null
   const htmlCandidates = [getRawTag(block, "content:encoded"), getRawTag(block, "description")];
   for (const raw of htmlCandidates) {
     if (!raw) continue;
-    const decodedHtml = decodeHtmlEntities(raw.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1"));
-    const imgMatch = decodedHtml.match(/<img[^>]+(?:src|data-src)=["']([^"']+)["']/i);
+    const decodedHtml = decodeHtmlEntities(raw.replace(CDATA_RE, "$1"));
+    const imgMatch = decodedHtml.match(IMG_SRC_RE);
     if (imgMatch) {
       const candidate = sanitizeImageCandidate(imgMatch[1], httpsOnly);
       if (candidate) return candidate;
@@ -242,8 +266,8 @@ export function detectMandalId(text: string): string | null {
   const lower = text.toLowerCase();
   if (/\bmarkapur\b|మార్కాపురం|మార్కాపురంలో/i.test(text)) return "markapuram";
   if (/గిద్దలూర/.test(text)) return "giddalur";
-  for (const m of MARKAPUR_MANDALS) {
-    if (lower.includes(m.nameEn.toLowerCase()) || text.includes(m.nameTe)) {
+  for (const m of MARKAPUR_MANDALS_LOWER) {
+    if (lower.includes(m.nameEnLower) || text.includes(m.nameTe)) {
       return m.id;
     }
   }

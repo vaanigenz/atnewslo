@@ -7,7 +7,7 @@ import {
   normalizeHeadlineKey,
   sanitizeImageCandidate,
 } from "./rss-parser";
-import { headlineSimilarity } from "./editorial-guards";
+import { tokenizeHeadline, tokenSimilarity } from "./editorial-guards";
 
 export type NewsStateFilter = "telangana" | "andhra" | "all";
 export type ArticleState = "telangana" | "andhra" | "both";
@@ -363,21 +363,32 @@ export function parseTeluguFeedXml(xml: string, feed: LiveNewsFeed, maxPerFeed =
 }
 
 export function dedupeAndSortNews(items: LiveNewsArticle[]): LiveNewsArticle[] {
-  const sorted = [...items].sort(
-    (a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt)
-  );
+  const sorted = items
+    .map((item) => ({ item, ts: Date.parse(item.publishedAt) }))
+    .sort((a, b) => b.ts - a.ts);
   const seenUrls = new Set<string>();
   const seenKeys = new Map<string, LiveNewsArticle>();
   const kept: LiveNewsArticle[] = [];
+  const keptTokens: Set<string>[] = [];
 
-  for (const item of sorted) {
+  for (const { item } of sorted) {
     if (seenUrls.has(item.url)) continue;
     seenUrls.add(item.url);
 
     const normKey = normalizeHeadlineKey(item.title);
-    const exactMatch = normKey ? seenKeys.get(normKey) : undefined;
-    const match =
-      exactMatch || kept.find((prev) => headlineSimilarity(prev.title, item.title) >= 0.58);
+    let match = normKey ? seenKeys.get(normKey) : undefined;
+    let tokens: Set<string> | undefined;
+    if (!match) {
+      tokens = tokenizeHeadline(item.title);
+      if (tokens.size >= 2) {
+        for (let i = 0; i < kept.length; i++) {
+          if (tokenSimilarity(keptTokens[i], tokens) >= 0.58) {
+            match = kept[i];
+            break;
+          }
+        }
+      }
+    }
 
     if (match) {
       // Cluster multi-outlet coverage of the same breaking event -> automatic TRENDING detection!
@@ -400,6 +411,7 @@ export function dedupeAndSortNews(items: LiveNewsArticle[]): LiveNewsArticle[] {
     };
     if (normKey) seenKeys.set(normKey, entry);
     kept.push(entry);
+    keptTokens.push(tokens ?? tokenizeHeadline(item.title));
   }
 
   return kept;
